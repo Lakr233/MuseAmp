@@ -77,6 +77,16 @@ final class CarPlayLibraryProvider {
         )
     }
 
+    func nowPlaying(limits: CarPlayListLimits) -> CarPlayListContent {
+        let snapshot = playbackController.latestSnapshot
+        return CarPlayContentBuilder.nowPlaying(
+            queue: snapshot.queue,
+            playerIndex: snapshot.playerIndex,
+            libraryAlbumID: currentAlbumID,
+            limits: limits,
+        )
+    }
+
     func searchResults(query: String, maximumCount: Int) -> [CarPlayRow] {
         let tracks: [AudioTrackRecord]
         do {
@@ -164,7 +174,7 @@ final class CarPlayLibraryProvider {
             }
             playbackController.skipToQueueTrack(at: index)
             return true
-        case .openAlbum, .openPlaylist:
+        case .openAlbum, .openPlaylist, .showNowPlaying:
             return false
         }
     }
