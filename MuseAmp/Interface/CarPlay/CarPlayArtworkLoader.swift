@@ -43,10 +43,13 @@
         }
 
         private var placeholders: [String: UIImage] = [:]
+        /// Every size artwork was cached at, so a change can drop them all.
+        private var cachedPixelSizes: Set<Int> = []
 
         /// A square tile with a note symbol, as the iPhone shows for songs
         /// without artwork. Neutral greys keep it readable in light and dark.
-        func placeholder(for artwork: CarPlayArtwork) -> UIImage? {
+        /// `size` is the image size in points, a list row's by default.
+        func placeholder(for artwork: CarPlayArtwork, size: CGSize = CPListItem.maximumImageSize) -> UIImage? {
             let key: String
             switch artwork {
             case .none:
@@ -58,34 +61,47 @@
             case let .symbol(name):
                 key = "symbol|\(name)"
             }
-            if let image = placeholders[key] {
+            let sizedKey = "\(key)|\(Int(size.width))x\(Int(size.height))"
+            if let image = placeholders[sizedKey] {
                 return image
             }
             let image = switch artwork {
             case let .symbol(name):
-                Self.makeSymbolImage(symbolName: name, carTraitCollection: carTraitCollection)
+                symbolImage(named: name, size: size)
             case .playlist:
-                Self.makePlaceholder(symbolName: "music.note.list", scale: displayScale)
+                Self.makePlaceholder(symbolName: "music.note.list", size: size, scale: displayScale)
             default:
-                Self.makePlaceholder(symbolName: "music.note", scale: displayScale)
+                Self.makePlaceholder(symbolName: "music.note", size: size, scale: displayScale)
             }
-            placeholders[key] = image
+            placeholders[sizedKey] = image
             return image
         }
 
-        private static func makePlaceholder(symbolName: String, scale: CGFloat) -> UIImage {
-            let size = CPListItem.maximumImageSize
-            return UIGraphicsImageRenderer(size: size, format: rendererFormat(scale: scale)).image { context in
+        /// An action symbol centred in a square of `size` points, in the
+        /// label colour of the car's light and dark appearances.
+        func symbolImage(named symbolName: String, size: CGSize, pointSizeRatio: CGFloat = 0.45) -> UIImage {
+            Self.makeSymbolImage(
+                symbolName: symbolName,
+                size: size,
+                pointSizeRatio: pointSizeRatio,
+                carTraitCollection: carTraitCollection,
+            )
+        }
+
+        private static func makePlaceholder(symbolName: String, size: CGSize, scale: CGFloat) -> UIImage {
+            UIGraphicsImageRenderer(size: size, format: rendererFormat(scale: scale)).image { context in
                 UIColor(white: 0.55, alpha: 0.3).setFill()
                 context.fill(CGRect(origin: .zero, size: size))
-                drawSymbol(symbolName, color: UIColor(white: 0.6, alpha: 1), pointSize: size.height * 0.42, in: size)
+                drawSymbol(symbolName, color: UIColor(white: 0.6, alpha: 1), pointSize: min(size.width, size.height) * 0.42, in: size)
             }
         }
 
-        /// An action symbol centred in a list image square, in the label
-        /// colour of the car's light and dark appearances.
-        private static func makeSymbolImage(symbolName: String, carTraitCollection: UITraitCollection) -> UIImage {
-            let size = CPListItem.maximumImageSize
+        private static func makeSymbolImage(
+            symbolName: String,
+            size: CGSize,
+            pointSizeRatio: CGFloat,
+            carTraitCollection: UITraitCollection,
+        ) -> UIImage {
             let scale = max(carTraitCollection.displayScale, 1)
             let asset = UIImageAsset()
             for style in [UIUserInterfaceStyle.light, .dark] {
@@ -95,7 +111,7 @@
                 ])
                 let color = UIColor.label.resolvedColor(with: traits)
                 let image = UIGraphicsImageRenderer(size: size, format: rendererFormat(scale: scale)).image { _ in
-                    drawSymbol(symbolName, color: color, pointSize: size.height * 0.45, in: size)
+                    drawSymbol(symbolName, color: color, pointSize: min(size.width, size.height) * pointSizeRatio, in: size)
                 }
                 asset.register(image, with: traits)
             }
@@ -123,19 +139,21 @@
             symbol.draw(in: CGRect(origin: origin, size: symbol.size))
         }
 
-        func cachedImage(for artwork: CarPlayArtwork) -> UIImage? {
-            guard let key = cacheKey(for: artwork) else { return nil }
+        func cachedImage(for artwork: CarPlayArtwork, pixelSize: CGFloat) -> UIImage? {
+            guard let key = cacheKey(for: artwork, pixelSize: pixelSize) else { return nil }
             return cache.value(forKey: key)
         }
 
         func invalidate(trackIDs: [String]) {
             for trackID in trackIDs {
-                cache.removeValue(forKey: "track|\(trackID)")
+                for size in cachedPixelSizes {
+                    cache.removeValue(forKey: "track|\(trackID)|\(size)")
+                }
             }
         }
 
         func image(for artwork: CarPlayArtwork, pixelSize: CGFloat) async -> UIImage? {
-            guard let key = cacheKey(for: artwork) else { return nil }
+            guard let key = cacheKey(for: artwork, pixelSize: pixelSize) else { return nil }
             if let cached = cache.value(forKey: key) {
                 return cached
             }
@@ -150,23 +168,31 @@
                 await playlistImage(id: id, pixelSize: pixelSize)
             }
             if let image {
+                cachedPixelSizes.insert(Self.sizeBucket(pixelSize))
                 cache.setValue(image, forKey: key)
             }
             return image
         }
 
-        private func cacheKey(for artwork: CarPlayArtwork) -> String? {
+        private static func sizeBucket(_ pixelSize: CGFloat) -> Int {
+            max(Int(pixelSize.rounded()), 1)
+        }
+
+        /// Artwork is cached per size: list rows, tiles and headers each
+        /// ask for their own.
+        private func cacheKey(for artwork: CarPlayArtwork, pixelSize: CGFloat) -> String? {
+            let size = Self.sizeBucket(pixelSize)
             switch artwork {
             case .none, .symbol:
                 return nil
             case let .track(trackID):
-                return "track|\(trackID)"
+                return "track|\(trackID)|\(size)"
             case let .url(url):
-                return "url|\(url.absoluteString)"
+                return "url|\(url.absoluteString)|\(size)"
             case let .playlist(id):
                 guard let playlist = playlistStore.playlist(for: id) else { return nil }
                 let timestamp = Int((playlist.updatedAt.timeIntervalSince1970 * 1000).rounded())
-                return "playlist|\(id.uuidString)|\(timestamp)|\(playlist.songs.count)"
+                return "playlist|\(id.uuidString)|\(timestamp)|\(playlist.songs.count)|\(size)"
             }
         }
 

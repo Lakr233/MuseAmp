@@ -28,12 +28,22 @@
             case upNext
         }
 
+        /// A place in a template that shows artwork, filled in once the
+        /// artwork is loaded at the size that place needs.
+        struct ArtworkTarget {
+            let artwork: CarPlayArtwork
+            let size: CGSize
+            let apply: (UIImage) -> Void
+        }
+
         /// A list template kept in step with its content.
         final class ManagedList {
             let source: ListSource
             weak var template: CPListTemplate?
             var appliedContent: CarPlayListContent?
+            /// Plain rows, kept for their playing indicators.
             var items: [(item: CPListItem, row: CarPlayRow)] = []
+            var artworkTargets: [ArtworkTarget] = []
             var artworkTask: Task<Void, Never>?
 
             init(source: ListSource, template: CPListTemplate) {
@@ -128,18 +138,30 @@
 
         // MARK: - Tabs
 
+        /// The tabs use the iPhone tab bar's symbols. From iOS 26 the car's
+        /// tab bar draws either a tab's title or its image, never both, so
+        /// the tabs there show only their symbols.
+        static var tabsShowSymbolsOnly: Bool {
+            if #available(iOS 26.0, *) {
+                return true
+            }
+            return false
+        }
+
+        func makeTab(_ source: ListSource, title: String, symbolName: String) -> CPListTemplate {
+            let symbolsOnly = Self.tabsShowSymbolsOnly
+            let template = makeListTemplate(for: source, showsTitle: !symbolsOnly)
+            if !symbolsOnly {
+                template.tabTitle = title
+            }
+            template.tabImage = UIImage(systemName: symbolName)
+            return template
+        }
+
         func makeTabTemplates() -> [CPTemplate] {
-            let albums = makeListTemplate(for: .albums)
-            albums.tabTitle = String(localized: "Albums")
-            albums.tabImage = UIImage(systemName: "square.stack")
-
-            let songs = makeListTemplate(for: .songs)
-            songs.tabTitle = String(localized: "Songs")
-            songs.tabImage = UIImage(systemName: "music.note")
-
-            let playlists = makeListTemplate(for: .playlists)
-            playlists.tabTitle = String(localized: "Playlists")
-            playlists.tabImage = UIImage(systemName: "music.note.list")
+            let albums = makeTab(.albums, title: String(localized: "Albums"), symbolName: "square.stack")
+            let songs = makeTab(.songs, title: String(localized: "Songs"), symbolName: "music.note")
+            let playlists = makeTab(.playlists, title: String(localized: "Playlists"), symbolName: "music.note.list")
 
             var templates: [CPTemplate] = [albums, songs, playlists]
             searchTemplate = makeSearchTab()
@@ -165,9 +187,9 @@
 
         // MARK: - Lists
 
-        func makeListTemplate(for source: ListSource) -> CPListTemplate {
+        func makeListTemplate(for source: ListSource, showsTitle: Bool = true) -> CPListTemplate {
             let content = content(for: source)
-            let template = CPListTemplate(title: content.title, sections: [])
+            let template = CPListTemplate(title: showsTitle ? content.title : nil, sections: [])
             let list = ManagedList(source: source, template: template)
             managedLists.append(list)
             apply(content, to: list)
@@ -197,24 +219,43 @@
 
             let playingTrackID = playingTrackID
             var items: [(item: CPListItem, row: CarPlayRow)] = []
-            let sections = content.sections.map { section in
+            var targets: [ArtworkTarget] = []
+            let showsHeader = applyHeader(content.header, to: template, targets: &targets)
+            var sections: [CPListSection] = []
+            for (index, section) in content.sections.enumerated() {
+                if section.style == .playbackActions, showsHeader {
+                    continue
+                }
+                // A tab without a title names its list in the first header.
+                let header = section.header ?? (index == 0 && template.title == nil ? content.title : nil)
+                if let artworkItems = makeArtworkItems(for: section, targets: &targets) {
+                    sections.append(CPListSection(items: artworkItems, header: header, sectionIndexTitle: nil))
+                    continue
+                }
                 let sectionItems = section.rows.map { row in
                     let item = makeItem(for: row, playingTrackID: playingTrackID)
                     items.append((item, row))
+                    if row.artwork.needsLoading {
+                        targets.append(ArtworkTarget(artwork: row.artwork, size: CPListItem.maximumImageSize) { [weak item] image in
+                            item?.setImage(image)
+                        })
+                    }
                     return item
                 }
-                return CPListSection(items: sectionItems, header: section.header, sectionIndexTitle: nil)
+                sections.append(CPListSection(items: sectionItems, header: header, sectionIndexTitle: nil))
             }
             template.updateSections(sections)
             template.emptyViewTitleVariants = content.emptyTitle.map { [$0] } ?? []
             template.emptyViewSubtitleVariants = content.emptySubtitle.map { [$0] } ?? []
             list.appliedContent = content
             list.items = items
+            list.artworkTargets = targets
             loadArtwork(for: list)
         }
 
         func makeItem(for row: CarPlayRow, playingTrackID: String?) -> CPListItem {
-            let image = artworkLoader.cachedImage(for: row.artwork) ?? artworkLoader.placeholder(for: row.artwork)
+            let image = artworkLoader.cachedImage(for: row.artwork, pixelSize: pixelSize(for: CPListItem.maximumImageSize))
+                ?? artworkLoader.placeholder(for: row.artwork)
             let item = CPListItem(
                 text: row.title,
                 detailText: row.detail,
@@ -235,29 +276,42 @@
             return item
         }
 
+        /// Loads the artwork the list is still showing a placeholder for.
         func loadArtwork(for list: ManagedList) {
-            let pending = list.items.filter { entry in
-                entry.row.artwork.needsLoading && artworkLoader.cachedImage(for: entry.row.artwork) == nil
+            let pending = list.artworkTargets.filter { target in
+                artworkLoader.cachedImage(for: target.artwork, pixelSize: pixelSize(for: target.size)) == nil
             }
             guard !pending.isEmpty else { return }
-            let pixelSize = artworkPixelSize
             list.artworkTask = Task { @MainActor [weak self] in
-                for entry in pending {
+                for target in pending {
                     guard let self, !Task.isCancelled else { return }
-                    guard let image = await artworkLoader.image(for: entry.row.artwork, pixelSize: pixelSize),
+                    let pixelSize = pixelSize(for: target.size)
+                    guard let image = await artworkLoader.image(for: target.artwork, pixelSize: pixelSize),
                           !Task.isCancelled
                     else {
                         continue
                     }
-                    entry.item.setImage(image)
+                    target.apply(image)
                 }
             }
         }
 
-        var artworkPixelSize: CGFloat {
+        /// The artwork shown in a target: the cached image when there is
+        /// one, otherwise a placeholder of the same size.
+        func initialImage(for artwork: CarPlayArtwork, size: CGSize) -> UIImage {
+            artworkLoader.cachedImage(for: artwork, pixelSize: pixelSize(for: size))
+                ?? artworkLoader.placeholder(for: artwork, size: size)
+                ?? UIImage()
+        }
+
+        /// The longer side of `size`, in the car display's pixels.
+        func pixelSize(for size: CGSize) -> CGFloat {
             let scale = max(interfaceController.carTraitCollection.displayScale, 1)
-            let size = CPListItem.maximumImageSize
             return max(size.width, size.height) * scale
+        }
+
+        var artworkPixelSize: CGFloat {
+            pixelSize(for: CPListItem.maximumImageSize)
         }
 
         // MARK: - Navigation
