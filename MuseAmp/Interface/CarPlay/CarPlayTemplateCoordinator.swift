@@ -148,20 +148,30 @@
             return false
         }
 
-        func makeTab(_ source: ListSource, title: String, symbolName: String) -> CPListTemplate {
+        /// The iPhone tab bar's symbol for a tab's list.
+        static func tabSymbolName(for source: ListSource) -> String? {
+            switch source {
+            case .albums: "square.stack"
+            case .songs: "music.note"
+            case .playlists: "music.note.list"
+            case .albumDetail, .playlistDetail, .upNext: nil
+            }
+        }
+
+        func makeTab(_ source: ListSource, title: String) -> CPListTemplate {
             let symbolsOnly = Self.tabsShowSymbolsOnly
             let template = makeListTemplate(for: source, showsTitle: !symbolsOnly)
             if !symbolsOnly {
                 template.tabTitle = title
             }
-            template.tabImage = UIImage(systemName: symbolName)
+            template.tabImage = Self.tabSymbolName(for: source).flatMap { UIImage(systemName: $0) }
             return template
         }
 
         func makeTabTemplates() -> [CPTemplate] {
-            let albums = makeTab(.albums, title: String(localized: "Albums"), symbolName: "square.stack")
-            let songs = makeTab(.songs, title: String(localized: "Songs"), symbolName: "music.note")
-            let playlists = makeTab(.playlists, title: String(localized: "Playlists"), symbolName: "music.note.list")
+            let albums = makeTab(.albums, title: String(localized: "Albums"))
+            let songs = makeTab(.songs, title: String(localized: "Songs"))
+            let playlists = makeTab(.playlists, title: String(localized: "Playlists"))
 
             var templates: [CPTemplate] = [albums, songs, playlists]
             searchTemplate = makeSearchTab()
@@ -226,10 +236,13 @@
                 if section.style == .playbackActions, showsHeader {
                     continue
                 }
-                // A tab without a title names its list in the first header.
-                let header = section.header ?? (index == 0 && template.title == nil ? content.title : nil)
+                // A tab without a title names its list in the first header,
+                // beside the tab's symbol.
+                let namesList = section.header == nil && index == 0 && template.title == nil
+                let header = namesList ? content.title : section.header
+                let headerSymbolName = namesList ? Self.tabSymbolName(for: list.source) : section.headerSymbolName
                 if let artworkItems = makeArtworkItems(for: section, targets: &targets) {
-                    sections.append(CPListSection(items: artworkItems, header: header, sectionIndexTitle: nil))
+                    sections.append(makeSection(items: artworkItems, header: header, symbolName: headerSymbolName))
                     continue
                 }
                 let sectionItems = section.rows.map { row in
@@ -242,7 +255,7 @@
                     }
                     return item
                 }
-                sections.append(CPListSection(items: sectionItems, header: header, sectionIndexTitle: nil))
+                sections.append(makeSection(items: sectionItems, header: header, symbolName: headerSymbolName))
             }
             template.updateSections(sections)
             template.emptyViewTitleVariants = content.emptyTitle.map { [$0] } ?? []
@@ -251,6 +264,34 @@
             list.items = items
             list.artworkTargets = targets
             loadArtwork(for: list)
+        }
+
+        /// A section whose header leads with its symbol on cars with
+        /// symbol-only tabs. The car lines a header that has an image up
+        /// with the rows below it and keeps it clear of the top edge; a
+        /// plain header sits further out and higher than artwork rows. The
+        /// symbol is drawn without padding, at the header text's size, so
+        /// its leading edge meets the content's, and the car tints it.
+        func makeSection(items: [CPListTemplateItem], header: String?, symbolName: String?) -> CPListSection {
+            guard Self.tabsShowSymbolsOnly,
+                  let header,
+                  let symbolName,
+                  let image = UIImage(systemName: symbolName, withConfiguration: Self.headerSymbolConfiguration)
+            else {
+                return CPListSection(items: items, header: header, sectionIndexTitle: nil)
+            }
+            return CPListSection(
+                items: items,
+                header: header,
+                headerSubtitle: nil,
+                headerImage: image,
+                headerButton: nil,
+                sectionIndexTitle: nil,
+            )
+        }
+
+        static var headerSymbolConfiguration: UIImage.SymbolConfiguration {
+            UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
         }
 
         func makeItem(for row: CarPlayRow, playingTrackID: String?) -> CPListItem {

@@ -27,7 +27,24 @@
                 }
             }
             nowPlaying.updateNowPlayingButtons([shuffleButton, repeatButton])
+            showsNowPlayingAsButton(nowPlaying)
             updateNowPlayingTemplate()
+        }
+
+        /// From iOS 27 the car shows a mini player with the artwork and song
+        /// name beside the tabs. Muse Amp keeps the round Now Playing button
+        /// there instead. `allowsMiniPlayer` is missing from the iOS 26 SDK,
+        /// so it is set by name where the template has it.
+        func showsNowPlayingAsButton(_ nowPlaying: CPNowPlayingTemplate) {
+            guard #available(iOS 27.0, *) else {
+                return
+            }
+            let selector = NSSelectorFromString("setAllowsMiniPlayer:")
+            guard nowPlaying.responds(to: selector) else {
+                AppLog.info(self, "allowsMiniPlayer unavailable, keeping the system default")
+                return
+            }
+            nowPlaying.setValue(false, forKey: "allowsMiniPlayer")
         }
 
         func updateNowPlayingTemplate() {
