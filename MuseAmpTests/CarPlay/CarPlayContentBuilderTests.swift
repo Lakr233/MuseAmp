@@ -111,8 +111,11 @@ struct CarPlayContentBuilderTests {
         #expect(header?.subtitle == "Aurora Fields")
         #expect(header?.detail == String(localized: "\(2) songs"))
         #expect(header?.artwork == .track(id: "t2"))
-        #expect(header?.play == .playAlbum(albumID: "alb", startTrackID: nil, shuffle: false))
-        #expect(header?.shuffle == .playAlbum(albumID: "alb", startTrackID: nil, shuffle: true))
+        #expect(header?.buttons.map(\.title) == [String(localized: "Play"), String(localized: "Shuffle")])
+        #expect(header?.buttons.map(\.action) == [
+            .playAlbum(albumID: "alb", startTrackID: nil, shuffle: false),
+            .playAlbum(albumID: "alb", startTrackID: nil, shuffle: true),
+        ])
         #expect(content.sections.map(\.style) == [.playbackActions, .list])
 
         album = makeAlbum("alb", title: "Northern Lines", artist: "")
@@ -230,8 +233,10 @@ struct CarPlayContentBuilderTests {
         #expect(content.header?.subtitle == String(localized: "\(2) songs"))
         #expect(content.header?.detail == nil)
         #expect(content.header?.artwork == .playlist(id: playlist.id))
-        #expect(content.header?.play == .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: false))
-        #expect(content.header?.shuffle == .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: true))
+        #expect(content.header?.buttons.map(\.action) == [
+            .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: false),
+            .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: true),
+        ])
         #expect(content.sections.map(\.style) == [.playbackActions, .list])
     }
 
@@ -368,6 +373,103 @@ struct CarPlayContentBuilderTests {
 
         #expect(content.isEmpty)
         #expect(content.emptyTitle == String(localized: "Queue is Empty"))
+    }
+
+    // MARK: - Now Playing
+
+    @Test
+    func `now playing shows the playing song, then the songs after it`() {
+        let queue = [
+            PlaybackTrack(id: "q0", title: "Earlier", artistName: "Artist"),
+            PlaybackTrack(id: "q1", title: "Glass Horizon", artistName: "Aurora Fields", albumName: "Northern Lines"),
+            PlaybackTrack(id: "q2", title: "Neon Exit", artistName: "Cobalt Avenue", albumName: "Night Drive"),
+            PlaybackTrack(id: "q3", title: "Tail Lights", artistName: "Cobalt Avenue"),
+        ]
+
+        let content = CarPlayContentBuilder.nowPlaying(queue: queue, playerIndex: 1, libraryAlbumID: nil, limits: roomyLimits)
+
+        #expect(content.sections.map(\.style) == [.currentSong, .list])
+        #expect(content.sections.allSatisfy { $0.header == nil })
+        let current = content.sections[0].rows
+        #expect(current.map(\.title) == ["Glass Horizon"])
+        #expect(current[0].detail == ["Aurora Fields", "Northern Lines"].joinedForDisplay)
+        #expect(current[0].action == .showNowPlaying)
+        #expect(current[0].trackID == "q1")
+        let upcoming = content.sections[1].rows
+        #expect(upcoming.map(\.title) == ["Neon Exit", "Tail Lights"])
+        #expect(upcoming.map(\.action) == [
+            .skipToQueueTrack(trackID: "q2", queueIndex: 2),
+            .skipToQueueTrack(trackID: "q3", queueIndex: 3),
+        ])
+        #expect(upcoming.map(\.trackID) == ["q2", "q3"])
+    }
+
+    @Test
+    func `now playing header carries the playing song and opens the player`() {
+        let artworkURL = URL(fileURLWithPath: "/tmp/artwork/q1.jpg")
+        let queue = [
+            PlaybackTrack(id: "q0", title: "Earlier", artistName: "Artist"),
+            PlaybackTrack(
+                id: "q1",
+                title: "Glass Horizon",
+                artistName: "Aurora Fields",
+                albumName: "Northern Lines",
+                albumID: "northern",
+                artworkURL: artworkURL,
+            ),
+        ]
+
+        let content = CarPlayContentBuilder.nowPlaying(queue: queue, playerIndex: 1, libraryAlbumID: "northern", limits: roomyLimits)
+        let header = content.header
+
+        #expect(header?.title == "Glass Horizon")
+        #expect(header?.subtitle == "Aurora Fields")
+        #expect(header?.detail == "Northern Lines")
+        #expect(header?.artwork == .url(artworkURL))
+        #expect(header?.buttons.map(\.title) == [String(localized: "Now Playing"), String(localized: "Open Album")])
+        #expect(header?.buttons.map(\.action) == [.showNowPlaying, .openAlbum(albumID: "northern")])
+    }
+
+    @Test
+    func `now playing offers no album for a song outside the library`() {
+        let queue = [PlaybackTrack(id: "remote", title: "Remote Song", artistName: "Artist")]
+
+        let content = CarPlayContentBuilder.nowPlaying(queue: queue, playerIndex: 0, libraryAlbumID: nil, limits: roomyLimits)
+
+        #expect(content.header?.buttons.map(\.action) == [.showNowPlaying])
+        #expect(content.header?.detail == nil)
+        #expect(content.header?.artwork == .track(id: "remote"))
+        // The last song in the queue has nothing after it.
+        #expect(content.sections.map(\.style) == [.currentSong])
+    }
+
+    @Test
+    func `now playing says nothing is playing without a current song`() {
+        let queue = makeQueue(["q0", "q1"])
+
+        for playerIndex in [nil, 5] as [Int?] {
+            let content = CarPlayContentBuilder.nowPlaying(queue: queue, playerIndex: playerIndex, libraryAlbumID: "a", limits: roomyLimits)
+
+            #expect(content.isEmpty)
+            #expect(content.header == nil)
+            #expect(content.emptyTitle == String(localized: "Nothing Playing"))
+            #expect(content.emptySubtitle == nil)
+        }
+        let emptyQueue = CarPlayContentBuilder.nowPlaying(queue: [], playerIndex: 0, libraryAlbumID: nil, limits: roomyLimits)
+        #expect(emptyQueue.isEmpty)
+    }
+
+    @Test
+    func `now playing stops at the car's item limit`() {
+        let queue = makeQueue((0 ..< 30).map { "q\($0)" })
+        let limits = CarPlayListLimits(maximumItemCount: 6, maximumSectionCount: 10)
+
+        let content = CarPlayContentBuilder.nowPlaying(queue: queue, playerIndex: 3, libraryAlbumID: nil, limits: limits)
+
+        #expect(content.rows.count == 6)
+        #expect(content.sections[0].rows.map(\.trackID) == ["q3"])
+        #expect(content.sections[1].rows.map(\.trackID) == ["q4", "q5", "q6", "q7", "q8"])
+        #expect(Set(content.rows.map(\.id)).count == content.rows.count)
     }
 
     // MARK: - Limits

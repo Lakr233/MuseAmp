@@ -10,9 +10,10 @@
     import UIKit
 
     /// The artwork-led layouts of newer cars, as the Music app shows them:
-    /// albums and playlists as large artwork tiles, and album and playlist
-    /// lists topped by their artwork with Play and Shuffle buttons. Older
-    /// cars show the same content as plain rows.
+    /// albums and playlists as large artwork tiles, album and playlist
+    /// lists topped by their artwork with Play and Shuffle buttons, and Now
+    /// Playing topped by the playing song. Older cars show the same content
+    /// as plain rows.
     extension CarPlayTemplateCoordinator {
         // MARK: - Tiles
 
@@ -31,7 +32,7 @@
                     let rows = Array(section.rows[start ..< min(start + perItem, section.rows.count)])
                     return makeTileItem(rows: rows, targets: &targets)
                 }
-            case .list, .playbackActions:
+            case .list, .playbackActions, .currentSong:
                 return nil
             }
         }
@@ -102,9 +103,9 @@
 
         // MARK: - Header
 
-        /// Shows the album or playlist header above the list where the car
-        /// supports it. Returns whether the header is shown, in which case
-        /// it carries the Play and Shuffle buttons.
+        /// Shows the header above the list where the car supports it.
+        /// Returns whether the header is shown, in which case it stands in
+        /// for the rows its section style says it shows.
         func applyHeader(
             _ header: CarPlayListHeader?,
             to template: CPListTemplate,
@@ -125,10 +126,9 @@
                 title: header.title,
                 subtitle: header.subtitle,
                 bodyVariants: header.detail.map { [NSAttributedString(string: $0)] } ?? [],
-                actionButtons: [
-                    makeHeaderButton(title: String(localized: "Play"), symbolName: "play.fill", action: header.play),
-                    makeHeaderButton(title: String(localized: "Shuffle"), symbolName: "shuffle", action: header.shuffle),
-                ],
+                actionButtons: header.buttons
+                    .prefix(max(CPListTemplateDetailsHeader.maximumActionButtonCount, 0))
+                    .map { makeHeaderButton($0) },
             )
             detailsHeader.wantsAdaptiveBackgroundStyle = true
             template.listHeader = detailsHeader
@@ -152,18 +152,19 @@
         }
 
         @available(iOS 26.4, *)
-        private func makeHeaderButton(title: String, symbolName: String, action: CarPlayRowAction) -> CPButton {
+        private func makeHeaderButton(_ headerButton: CarPlayListHeader.Button) -> CPButton {
             let image = artworkLoader.symbolImage(
-                named: symbolName,
+                named: headerButton.symbolName,
                 size: CPListTemplateDetailsHeader.maximumActionButtonSize,
                 pointSizeRatio: 0.5,
             )
+            let action = headerButton.action
             let button = CPButton(image: image) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.handle(action) {}
                 }
             }
-            button.title = title
+            button.title = headerButton.title
             return button
         }
     }

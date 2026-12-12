@@ -60,6 +60,8 @@ nonisolated enum CarPlayRowAction: Hashable {
     /// the row is selected, because the queue can move before the list
     /// refreshes.
     case skipToQueueTrack(trackID: String, queueIndex: Int)
+    /// Opens the full player, the shared Now Playing screen.
+    case showNowPlaying
 }
 
 /// Where a playlist row starts playback.
@@ -119,6 +121,19 @@ nonisolated struct CarPlaySection: Hashable {
         /// The Play and Shuffle rows of a detail list. A list that can
         /// show its `CarPlayListContent.header` shows them there instead.
         case playbackActions
+        /// The playing song atop Now Playing. A list that can show its
+        /// `CarPlayListContent.header` shows the song there instead.
+        case currentSong
+
+        /// Whether a list that shows its header leaves these rows out.
+        var isShownInHeader: Bool {
+            switch self {
+            case .playbackActions, .currentSong:
+                true
+            case .list, .shelf, .tiles:
+                false
+            }
+        }
     }
 
     let header: String?
@@ -132,15 +147,20 @@ nonisolated struct CarPlaySection: Hashable {
     }
 }
 
-/// The top of an album or playlist list: its artwork, names, and the
-/// Play and Shuffle actions.
+/// The top of a list: the artwork and names of an album, a playlist or
+/// the playing song, and buttons for what can be done with it.
 nonisolated struct CarPlayListHeader: Hashable {
+    struct Button: Hashable {
+        let title: String
+        let symbolName: String
+        let action: CarPlayRowAction
+    }
+
     let title: String
     let subtitle: String?
     let detail: String?
     let artwork: CarPlayArtwork
-    let play: CarPlayRowAction
-    let shuffle: CarPlayRowAction
+    let buttons: [Button]
 }
 
 nonisolated struct CarPlayListContent: Hashable {

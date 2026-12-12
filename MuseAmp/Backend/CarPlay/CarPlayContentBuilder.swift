@@ -86,8 +86,7 @@ nonisolated enum CarPlayContentBuilder {
             subtitle: album?.artistName.nilIfEmpty ?? tracks.first?.artistName.nilIfEmpty,
             detail: songCountText(tracks.count),
             artwork: .track(id: album?.artworkTrackID ?? tracks[0].trackID),
-            play: play,
-            shuffle: shuffle,
+            buttons: playbackButtons(play: play, shuffle: shuffle),
         )
         return CarPlayListContent(title: title, sections: fitted(sections, to: limits), header: header)
     }
@@ -202,8 +201,7 @@ nonisolated enum CarPlayContentBuilder {
             subtitle: songCountText(playlist.songs.count),
             detail: nil,
             artwork: .playlist(id: playlist.id),
-            play: play,
-            shuffle: shuffle,
+            buttons: playbackButtons(play: play, shuffle: shuffle),
         )
         return CarPlayListContent(title: playlist.name, sections: fitted(sections, to: limits), header: header)
     }
@@ -233,18 +231,81 @@ nonisolated enum CarPlayContentBuilder {
             )
         }
 
-        let rows = queue[playerIndex...].enumerated().map { offset, track in
-            let queueIndex = playerIndex + offset
-            return CarPlayRow(
-                id: "queue-\(queueIndex)-\(track.id)",
-                title: track.title.sanitizedTrackTitle,
-                detail: [track.artistName, track.albumName ?? ""].joinedForDisplay,
-                artwork: track.artworkURL.map(CarPlayArtwork.url) ?? .track(id: track.id),
-                action: .skipToQueueTrack(trackID: track.id, queueIndex: queueIndex),
-                trackID: track.id,
+        let rows = (playerIndex ..< queue.count).map { queueRow(queue[$0], queueIndex: $0) }
+        return CarPlayListContent(title: title, sections: fitted([CarPlaySection(rows: rows)], to: limits))
+    }
+
+    /// A queued song. Selecting it jumps there.
+    static func queueRow(_ track: PlaybackTrack, queueIndex: Int) -> CarPlayRow {
+        CarPlayRow(
+            id: "queue-\(queueIndex)-\(track.id)",
+            title: track.title.sanitizedTrackTitle,
+            detail: [track.artistName, track.albumName ?? ""].joinedForDisplay,
+            artwork: queueArtwork(for: track),
+            action: .skipToQueueTrack(trackID: track.id, queueIndex: queueIndex),
+            trackID: track.id,
+        )
+    }
+
+    static func queueArtwork(for track: PlaybackTrack) -> CarPlayArtwork {
+        track.artworkURL.map(CarPlayArtwork.url) ?? .track(id: track.id)
+    }
+
+    // MARK: - Now Playing
+
+    /// The playing song, then the songs after it, which jump there when
+    /// selected. A car that shows the header shows the song there with
+    /// its artwork, and the list holds only what comes next.
+    /// `libraryAlbumID` is the playing song's album when the library has
+    /// it, which the header offers to open.
+    static func nowPlaying(
+        queue: [PlaybackTrack],
+        playerIndex: Int?,
+        libraryAlbumID: String?,
+        limits: CarPlayListLimits,
+    ) -> CarPlayListContent {
+        let title = String(localized: "Now Playing")
+        guard let playerIndex, queue.indices.contains(playerIndex) else {
+            return CarPlayListContent(
+                title: title,
+                sections: [],
+                emptyTitle: String(localized: "Nothing Playing"),
             )
         }
-        return CarPlayListContent(title: title, sections: fitted([CarPlaySection(rows: rows)], to: limits))
+
+        let current = queue[playerIndex]
+        let currentRow = CarPlayRow(
+            id: "current-\(playerIndex)-\(current.id)",
+            title: current.title.sanitizedTrackTitle,
+            detail: [current.artistName, current.albumName ?? ""].joinedForDisplay,
+            artwork: queueArtwork(for: current),
+            action: .showNowPlaying,
+            trackID: current.id,
+        )
+        let upcomingRows = (playerIndex + 1 ..< queue.count).map { queueRow(queue[$0], queueIndex: $0) }
+        let sections = [
+            CarPlaySection(rows: [currentRow], style: .currentSong),
+            CarPlaySection(rows: upcomingRows),
+        ]
+
+        var buttons = [
+            CarPlayListHeader.Button(title: title, symbolName: "waveform", action: .showNowPlaying),
+        ]
+        if let libraryAlbumID {
+            buttons.append(CarPlayListHeader.Button(
+                title: String(localized: "Open Album"),
+                symbolName: "square.stack",
+                action: .openAlbum(albumID: libraryAlbumID),
+            ))
+        }
+        let header = CarPlayListHeader(
+            title: currentRow.title,
+            subtitle: current.artistName.nilIfEmpty,
+            detail: current.albumName?.nilIfEmpty,
+            artwork: currentRow.artwork,
+            buttons: buttons,
+        )
+        return CarPlayListContent(title: title, sections: fitted(sections, to: limits), header: header)
     }
 
     // MARK: - Selection
@@ -344,6 +405,13 @@ nonisolated enum CarPlayContentBuilder {
             CarPlayRow(id: "play", title: String(localized: "Play"), artwork: .symbol("play.fill"), action: play),
             CarPlayRow(id: "shuffle", title: String(localized: "Shuffle"), artwork: .symbol("shuffle"), action: shuffle),
         ], style: .playbackActions)
+    }
+
+    static func playbackButtons(play: CarPlayRowAction, shuffle: CarPlayRowAction) -> [CarPlayListHeader.Button] {
+        [
+            CarPlayListHeader.Button(title: String(localized: "Play"), symbolName: "play.fill", action: play),
+            CarPlayListHeader.Button(title: String(localized: "Shuffle"), symbolName: "shuffle", action: shuffle),
+        ]
     }
 
     static func songCountText(_ count: Int) -> String {

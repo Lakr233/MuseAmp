@@ -10,9 +10,9 @@
     import Combine
     import UIKit
 
-    /// Builds and updates the CarPlay templates: a tab bar with Albums,
-    /// Songs, Playlists and, where available, Search, the drill-in lists,
-    /// and the shared Now Playing template. Content comes from
+    /// Builds and updates the CarPlay templates: a tab bar with Now Playing,
+    /// Albums, Songs, Playlists and, where available, Search, the drill-in
+    /// lists, and the shared Now Playing template. Content comes from
     /// `CarPlayLibraryProvider`; this type only turns it into templates.
     @MainActor
     final class CarPlayTemplateCoordinator: NSObject {
@@ -20,12 +20,23 @@
         static let maximumTemplateDepth = 5
 
         enum ListSource: Hashable {
+            case nowPlaying
             case albums
             case songs
             case playlists
             case albumDetail(albumID: String)
             case playlistDetail(id: UUID)
             case upNext
+
+            /// Lists of the queue, which change whenever playback moves.
+            var followsPlayback: Bool {
+                switch self {
+                case .nowPlaying, .upNext:
+                    true
+                case .albums, .songs, .playlists, .albumDetail, .playlistDetail:
+                    false
+                }
+            }
         }
 
         /// A place in a template that shows artwork, filled in once the
@@ -148,9 +159,11 @@
             return false
         }
 
-        /// The iPhone tab bar's symbol for a tab's list.
+        /// The iPhone tab bar's symbol for a tab's list. Now Playing has no
+        /// tab on iPhone; it takes the symbol of the player's queue.
         static func tabSymbolName(for source: ListSource) -> String? {
             switch source {
+            case .nowPlaying: "list.bullet"
             case .albums: "square.stack"
             case .songs: "music.note"
             case .playlists: "music.note.list"
@@ -169,16 +182,33 @@
         }
 
         func makeTabTemplates() -> [CPTemplate] {
+            let nowPlaying = makeTab(.nowPlaying, title: String(localized: "Now Playing"))
             let albums = makeTab(.albums, title: String(localized: "Albums"))
             let songs = makeTab(.songs, title: String(localized: "Songs"))
             let playlists = makeTab(.playlists, title: String(localized: "Playlists"))
 
-            var templates: [CPTemplate] = [albums, songs, playlists]
+            var templates: [CPTemplate] = [nowPlaying, albums, songs, playlists]
             searchTemplate = makeSearchTab()
             if let searchTemplate {
                 templates.append(searchTemplate)
             }
-            return templates
+            return fittedTabs(templates)
+        }
+
+        /// The tabs the car has room for. A tab bar with more than
+        /// `maximumTabCount` tabs raises an exception, so the last tabs are
+        /// left out: Search first, then the library tabs from the end.
+        func fittedTabs(_ templates: [CPTemplate]) -> [CPTemplate] {
+            let maximum = max(CPTabBarTemplate.maximumTabCount, 1)
+            guard templates.count > maximum else {
+                return templates
+            }
+            AppLog.warning(self, "fittedTabs leaving out \(templates.count - maximum) of \(templates.count) tabs maximumTabCount=\(maximum)")
+            let kept = Array(templates.prefix(maximum))
+            if let searchTemplate, !kept.contains(where: { $0 === searchTemplate }) {
+                self.searchTemplate = nil
+            }
+            return kept
         }
 
         /// Adds or removes the Search tab when the server setting changes,
@@ -191,6 +221,8 @@
             if let searchTemplate {
                 templates.append(searchTemplate)
             }
+            templates = fittedTabs(templates)
+            guard !templates.elementsEqual(tabBarTemplate.templates, by: ===) else { return }
             AppLog.info(self, "updateSearchTab visible=\(searchTemplate != nil)")
             tabBarTemplate.updateTemplates(templates)
         }
@@ -208,6 +240,8 @@
 
         func content(for source: ListSource) -> CarPlayListContent {
             switch source {
+            case .nowPlaying:
+                provider.nowPlaying(limits: limits)
             case .albums:
                 provider.albums(limits: limits)
             case .songs:
@@ -233,7 +267,7 @@
             let showsHeader = applyHeader(content.header, to: template, targets: &targets)
             var sections: [CPListSection] = []
             for section in content.sections {
-                if section.style == .playbackActions, showsHeader {
+                if section.style.isShownInHeader, showsHeader {
                     continue
                 }
                 let header = section.header
@@ -332,6 +366,9 @@
                 completion()
             case let .openPlaylist(id):
                 pushList(.playlistDetail(id: id))
+                completion()
+            case .showNowPlaying:
+                showNowPlaying()
                 completion()
             case .playAlbum, .playLibrary, .playPlaylist, .playTracks, .skipToQueueTrack:
                 Task { @MainActor [weak self] in
@@ -463,7 +500,7 @@
             AppLog.verbose(self, "performRefresh scopes=\(scopes) lists=\(managedLists.count)")
             let reloadsContent = scopes.contains(.library) || scopes.contains(.artwork)
             for list in managedLists {
-                if reloadsContent || list.source == .upNext {
+                if reloadsContent || list.source.followsPlayback {
                     let content = content(for: list.source)
                     if scopes.contains(.artwork) || content != list.appliedContent {
                         apply(content, to: list)
