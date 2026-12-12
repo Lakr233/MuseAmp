@@ -272,7 +272,7 @@
                 }
                 let header = section.header
                 if let artworkItems = makeArtworkItems(for: section, targets: &targets) {
-                    sections.append(CPListSection(items: artworkItems, header: header, sectionIndexTitle: nil))
+                    sections.append(makeSection(items: artworkItems, header: header))
                     continue
                 }
                 let sectionItems = section.rows.map { row in
@@ -285,7 +285,7 @@
                     }
                     return item
                 }
-                sections.append(CPListSection(items: sectionItems, header: header, sectionIndexTitle: nil))
+                sections.append(makeSection(items: sectionItems, header: header))
             }
             template.updateSections(sections)
             template.emptyViewTitleVariants = content.emptyTitle.map { [$0] } ?? []
@@ -294,6 +294,29 @@
             list.items = items
             list.artworkTargets = targets
             loadArtwork(for: list)
+        }
+
+        /// From iOS 26 the car lays a plain section header out left of the
+        /// rows and artwork and against the top of the list, but lines a
+        /// header that has a button up with them and leaves space above it.
+        /// Headers there get a disabled button with an empty image, which
+        /// the car does not draw. A header image or subtitle would not do:
+        /// the car keeps a gap after an image, even an empty one, and a
+        /// subtitle line pushes the title up to the top edge.
+        func makeSection(items: [CPListTemplateItem], header: String?) -> CPListSection {
+            guard #available(iOS 26.0, *), let header else {
+                return CPListSection(items: items, header: header, sectionIndexTitle: nil)
+            }
+            let layoutButton = CPButton(image: UIImage(), handler: nil)
+            layoutButton.isEnabled = false
+            return CPListSection(
+                items: items,
+                header: header,
+                headerSubtitle: nil,
+                headerImage: nil,
+                headerButton: layoutButton,
+                sectionIndexTitle: nil,
+            )
         }
 
         func makeItem(for row: CarPlayRow, playingTrackID: String?) -> CPListItem {
