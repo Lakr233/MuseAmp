@@ -142,12 +142,13 @@
             return true
         }
 
+        /// A square as large as a full-height card, the largest artwork the
+        /// list shows elsewhere.
         @available(iOS 26.4, *)
         private var headerArtworkSize: CGSize {
-            if #available(iOS 27.0, *) {
-                return CPThumbnailImage.maximumImageSize(forAspectRatio: 1)
-            }
-            return CPListImageRowItemCardElement.maximumFullHeightImageSize
+            let size = CPListImageRowItemCardElement.maximumFullHeightImageSize
+            let side = max(size.width, size.height)
+            return CGSize(width: side, height: side)
         }
 
         @available(iOS 26.4, *)
