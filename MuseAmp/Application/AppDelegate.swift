@@ -7,6 +7,9 @@
 
 @preconcurrency import AlertController
 @_exported import SubsonicClientKit
+#if canImport(CarPlay) && !targetEnvironment(macCatalyst)
+    import CarPlay
+#endif
 #if targetEnvironment(macCatalyst)
     import Darwin
 #endif
@@ -14,6 +17,18 @@ import UIKit
 
 @objc(AppDelegate)
 class AppDelegate: UIResponder, UIApplicationDelegate {
+    /// Shared by the app window and the CarPlay screen, so both use one
+    /// library and one player.
+    let environmentLoader = AppEnvironmentLoader()
+
+    static var environmentLoader: AppEnvironmentLoader {
+        guard let delegate = UIApplication.shared.delegate as? AppDelegate else {
+            AppLog.error("AppDelegate", "environmentLoader requested without an AppDelegate")
+            return AppEnvironmentLoader()
+        }
+        return delegate.environmentLoader
+    }
+
     #if targetEnvironment(macCatalyst)
         private var isPresentingExitConfirmation = false
     #endif
@@ -36,6 +51,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         configurationForConnecting connectingSceneSession: UISceneSession,
         options _: UIScene.ConnectionOptions,
     ) -> UISceneConfiguration {
+        #if canImport(CarPlay) && !targetEnvironment(macCatalyst)
+            if connectingSceneSession.role == .carTemplateApplication {
+                let configuration = UISceneConfiguration(
+                    name: "CarPlay Configuration",
+                    sessionRole: connectingSceneSession.role,
+                )
+                configuration.sceneClass = CPTemplateApplicationScene.self
+                configuration.delegateClass = CarPlaySceneDelegate.self
+                return configuration
+            }
+        #endif
         let configuration = UISceneConfiguration(
             name: "Default Configuration",
             sessionRole: connectingSceneSession.role,

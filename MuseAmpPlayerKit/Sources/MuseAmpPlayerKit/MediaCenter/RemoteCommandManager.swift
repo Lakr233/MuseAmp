@@ -109,6 +109,32 @@ final class RemoteCommandManager {
         // Previous is always enabled when playing (restart current track behavior)
         commandCenter.previousTrackCommand.isEnabled = queue.nowPlaying != nil
         commandCenter.nextTrackCommand.isEnabled = !queue.upcoming.isEmpty || queue.repeatMode != .off
+        updatePlaybackModes(shuffled: queue.shuffled, repeatMode: queue.repeatMode)
+    }
+
+    /// Publishes the shuffle and repeat modes, so system interfaces such as
+    /// the CarPlay Now Playing buttons show the player's state. CarPlay reads
+    /// them from the shared command center, which differs from the now
+    /// playing session's command center, so both receive them.
+    func updatePlaybackModes(shuffled: Bool, repeatMode: RepeatMode) {
+        let shuffleType: MPShuffleType = shuffled ? .items : .off
+        let repeatType: MPRepeatType = switch repeatMode {
+        case .off:
+            .off
+        case .track:
+            .one
+        case .queue:
+            .all
+        }
+        var commandCenters = [commandCenter]
+        let sharedCommandCenter = MPRemoteCommandCenter.shared()
+        if sharedCommandCenter !== commandCenter {
+            commandCenters.append(sharedCommandCenter)
+        }
+        for center in commandCenters {
+            center.changeShuffleModeCommand.currentShuffleType = shuffleType
+            center.changeRepeatModeCommand.currentRepeatType = repeatType
+        }
     }
 
     func updateLikeCommand(

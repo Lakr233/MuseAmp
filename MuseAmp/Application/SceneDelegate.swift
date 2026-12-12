@@ -52,7 +52,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             self.window = window
         }
         window.tintColor = .accent
-        let bootController = BootProgressController()
+        let bootController = BootProgressController(environmentLoader: AppDelegate.environmentLoader)
         bootController.onBootComplete = { [weak self, weak window] environment in
             guard let self, let window else {
                 return
@@ -63,11 +63,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             mainController = mc
             Interface.transition(with: window, duration: 0.25) {
                 window.rootViewController = mc
-            }
-            Task { @MainActor [environment] in
-                _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
-                environment.downloadManager.reconcileOnLaunch()
-                environment.backfillTrackTagsIfNeeded()
             }
             drainPendingImports()
             drainPendingReceiverInfo()

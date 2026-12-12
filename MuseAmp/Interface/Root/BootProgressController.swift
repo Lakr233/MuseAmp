@@ -12,9 +12,20 @@ import UIKit
 final class BootProgressController: UIViewController {
     var onBootComplete: (AppEnvironment) -> Void = { _ in }
 
+    private let environmentLoader: AppEnvironmentLoader
     private let statusLabel = UILabel()
     private let activityIndicator = UIActivityIndicatorView(style: .medium)
     private var bootTask: Task<Void, Never>?
+
+    init(environmentLoader: AppEnvironmentLoader) {
+        self.environmentLoader = environmentLoader
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError()
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -61,8 +72,7 @@ private extension BootProgressController {
             }
 
             do {
-                let manager = try await AppEnvironment.initializeDatabaseManager()
-                let environment = AppEnvironment(databaseManager: manager)
+                let environment = try await environmentLoader.load()
                 await MainActor.run {
                     self.onBootComplete(environment)
                 }

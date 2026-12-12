@@ -33,6 +33,33 @@ struct PlaybackControllerTimeTests {
     }
 
     @Test
+    func `CarPlay keeps time updates flowing while the app window is in the background`() async throws {
+        let (controller, _) = try await makePlayingController()
+
+        controller.setUIPublishingSuspended(false, for: .carPlay)
+        controller.setUIPublishingSuspended(true)
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 42, duration: 180)
+        #expect(controller.latestSnapshot.currentTime == 42)
+
+        controller.setUIPublishingSuspended(true, for: .carPlay)
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 50, duration: 180)
+        #expect(controller.latestSnapshot.currentTime == 42)
+    }
+
+    @Test
+    func `time updates resume when the app window returns after CarPlay disconnects`() async throws {
+        let (controller, _) = try await makePlayingController()
+
+        controller.setUIPublishingSuspended(false, for: .carPlay)
+        controller.setUIPublishingSuspended(true, for: .carPlay)
+        controller.setUIPublishingSuspended(true)
+        controller.setUIPublishingSuspended(false)
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 12, duration: 180)
+
+        #expect(controller.latestSnapshot.currentTime == 12)
+    }
+
+    @Test
     func `playbackTimeSubject emits on time update`() async throws {
         let (controller, _) = try await makePlayingController()
 

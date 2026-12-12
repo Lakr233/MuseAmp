@@ -157,3 +157,44 @@ extension AppEnvironment {
         KingfisherManager.shared.defaultOptions += [.backgroundDecode]
     }
 }
+
+/// Boots the shared `AppEnvironment` once per process. The app window and
+/// the CarPlay screen can each connect first, and either may connect alone,
+/// so both ask this loader and receive the same environment.
+@MainActor
+final class AppEnvironmentLoader {
+    private var loadTask: Task<AppEnvironment, any Error>?
+
+    private(set) var environment: AppEnvironment?
+
+    func load() async throws -> AppEnvironment {
+        if let environment {
+            return environment
+        }
+        let task = loadTask ?? makeLoadTask()
+        loadTask = task
+        do {
+            return try await task.value
+        } catch {
+            if loadTask == task {
+                loadTask = nil
+            }
+            throw error
+        }
+    }
+
+    private func makeLoadTask() -> Task<AppEnvironment, any Error> {
+        Task { @MainActor [weak self] in
+            let manager = try await AppEnvironment.initializeDatabaseManager()
+            let environment = AppEnvironment(databaseManager: manager)
+            self?.environment = environment
+            AppLog.info("AppEnvironmentLoader", "environment ready")
+            Task { @MainActor [environment] in
+                _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
+                environment.downloadManager.reconcileOnLaunch()
+                environment.backfillTrackTagsIfNeeded()
+            }
+            return environment
+        }
+    }
+}

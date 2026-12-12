@@ -25,48 +25,7 @@ nonisolated enum LibraryItem: Hashable {
 }
 
 final class SongLibraryViewController: UIViewController {
-    enum SortOption: String, CaseIterable {
-        case album
-        case artist
-        case recentlyModified
-        case recentlyPlayed
-        case trackCount
-        case duration
-
-        var title: String {
-            switch self {
-            case .album:
-                String(localized: "Sort by Album")
-            case .artist:
-                String(localized: "Sort by Artist")
-            case .recentlyModified:
-                String(localized: "Sort by Recently Modified")
-            case .recentlyPlayed:
-                String(localized: "Sort by Recently Played")
-            case .trackCount:
-                String(localized: "Sort by Track Count")
-            case .duration:
-                String(localized: "Sort by Duration")
-            }
-        }
-
-        var imageName: String {
-            switch self {
-            case .album:
-                "rectangle.stack"
-            case .artist:
-                "person"
-            case .recentlyModified:
-                "clock"
-            case .recentlyPlayed:
-                "clock.arrow.circlepath"
-            case .trackCount:
-                "number"
-            case .duration:
-                "timer"
-            }
-        }
-    }
+    typealias SortOption = LibraryAlbumSortOption
 
     let environment: AppEnvironment
     let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
@@ -408,58 +367,43 @@ final class SongLibraryViewController: UIViewController {
     }
 
     func applySort() {
-        switch sortOption {
+        let lastPlayed = sortOption == .recentlyPlayed ? environment.playHistoryStore.albumLastPlayedDates() : [:]
+        albums = LibrarySortOrder.sortedAlbums(albums, by: sortOption, albumLastPlayedDates: lastPlayed)
+    }
+}
+
+extension LibraryAlbumSortOption {
+    var title: String {
+        switch self {
         case .album:
-            sortAlbumsByTitle()
+            String(localized: "Sort by Album")
         case .artist:
-            albums.sort {
-                let artistOrder = $0.artistName.localizedCaseInsensitiveCompare($1.artistName)
-                if artistOrder != .orderedSame {
-                    return artistOrder == .orderedAscending
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
+            String(localized: "Sort by Artist")
         case .recentlyModified:
-            albums.sort {
-                let lhs = $0.latestModifiedAt ?? .distantPast
-                let rhs = $1.latestModifiedAt ?? .distantPast
-                if lhs != rhs {
-                    return lhs > rhs
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
+            String(localized: "Sort by Recently Modified")
         case .recentlyPlayed:
-            // An album's recency is the latest play of any of its songs; albums
-            // never played keep the default (album title) order after the played ones.
-            sortAlbumsByTitle()
-            let lastPlayedByAlbumID = environment.playHistoryStore.albumLastPlayedDates()
-            albums = PlayHistoryStore.sortedByRecentlyPlayed(albums) {
-                lastPlayedByAlbumID[$0.albumID]
-            }
+            String(localized: "Sort by Recently Played")
         case .trackCount:
-            albums.sort {
-                if $0.trackCount != $1.trackCount {
-                    return $0.trackCount > $1.trackCount
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
+            String(localized: "Sort by Track Count")
         case .duration:
-            albums.sort {
-                if $0.totalDurationSeconds != $1.totalDurationSeconds {
-                    return $0.totalDurationSeconds > $1.totalDurationSeconds
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
+            String(localized: "Sort by Duration")
         }
     }
 
-    private func sortAlbumsByTitle() {
-        albums.sort {
-            let titleOrder = $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle)
-            if titleOrder != .orderedSame {
-                return titleOrder == .orderedAscending
-            }
-            return $0.artistName.localizedCaseInsensitiveCompare($1.artistName) == .orderedAscending
+    var imageName: String {
+        switch self {
+        case .album:
+            "rectangle.stack"
+        case .artist:
+            "person"
+        case .recentlyModified:
+            "clock"
+        case .recentlyPlayed:
+            "clock.arrow.circlepath"
+        case .trackCount:
+            "number"
+        case .duration:
+            "timer"
         }
     }
 }

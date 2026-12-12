@@ -70,6 +70,11 @@ final class PlayHistoryStore {
         entries[trackID]?.lastPlayedAt
     }
 
+    /// When each song was last played, by track ID.
+    func trackLastPlayedDates() -> [String: Date] {
+        entries.mapValues(\.lastPlayedAt)
+    }
+
     /// The latest play of any song in each album.
     func albumLastPlayedDates() -> [String: Date] {
         var result: [String: Date] = [:]
