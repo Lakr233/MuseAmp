@@ -74,6 +74,17 @@ struct CarPlayContentBuilderTests {
         #expect(played.header == nil)
     }
 
+    @Test
+    func `album section headers carry their symbols`() {
+        let albums = [makeAlbum("a", title: "Alpha")]
+
+        let played = CarPlayContentBuilder.albums(albums, recentlyPlayed: albums, limits: roomyLimits)
+        let fresh = CarPlayContentBuilder.albums(albums, recentlyPlayed: [], limits: roomyLimits)
+
+        #expect(played.sections.map(\.headerSymbolName) == ["clock", "square.stack"])
+        #expect(fresh.sections.map(\.headerSymbolName) == [nil])
+    }
+
     // MARK: - Album Detail
 
     @Test
