@@ -60,6 +60,7 @@ public final class MusicPlayer {
         set {
             playbackQueue.setShuffle(newValue)
             preloadNextItem()
+            remoteCommandManager.updateEnabledCommands(queue: queue)
             delegate?.musicPlayer(self, didChangeQueue: queue)
         }
     }
@@ -70,6 +71,7 @@ public final class MusicPlayer {
             playbackQueue.setRepeatMode(newValue)
             preloadNextItem()
             remoteCommandManager.updateEnabledCommands(queue: queue)
+            delegate?.musicPlayer(self, didChangeQueue: queue)
         }
     }
 

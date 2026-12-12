@@ -21,6 +21,13 @@ enum PlayNextResult {
     case failed
 }
 
+/// An interface that shows playback state, such as the app window or the
+/// CarPlay screen.
+nonisolated enum PlaybackInterface: Hashable {
+    case appWindow
+    case carPlay
+}
+
 @MainActor
 final class PlaybackController: ObservableObject {
     nonisolated struct QueueState {
@@ -65,7 +72,14 @@ final class PlaybackController: ObservableObject {
     nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
     nonisolated(unsafe) var playbackStatusLogTimer: Timer?
     nonisolated(unsafe) var routeChangeObserver: NSObjectProtocol?
-    var isUIPublishingSuspended = false
+    /// Interfaces currently showing playback. Snapshots and time updates
+    /// are published only while at least one of them is visible. It starts
+    /// empty because the process can launch for CarPlay alone, with no app
+    /// window. Each interface adds itself once it is on screen.
+    var visibleInterfaces: Set<PlaybackInterface> = []
+    var isUIPublishingSuspended: Bool {
+        visibleInterfaces.isEmpty
+    }
 
     init(
         apiClient _: APIClient,
@@ -87,6 +101,7 @@ final class PlaybackController: ObservableObject {
         self.sessionStore = sessionStore ?? PlaybackSessionStore(fileURL: paths.playbackStateURL)
         self.playHistoryStore = playHistoryStore
         player.delegate = self
+        player.setPeriodicTimeObserverSuspended(isUIPublishingSuspended)
         player.configureLikeCommand(
             title: String(localized: "Like"),
             shortTitle: String(localized: "Like"),
@@ -437,25 +452,32 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - UI Publishing
 
-    func setUIPublishingSuspended(_ suspended: Bool) {
-        guard isUIPublishingSuspended != suspended else {
+    func setUIPublishingSuspended(_ suspended: Bool, for interface: PlaybackInterface = .appWindow) {
+        let wasSuspended = isUIPublishingSuspended
+        if suspended {
+            visibleInterfaces.remove(interface)
+        } else {
+            visibleInterfaces.insert(interface)
+        }
+        guard isUIPublishingSuspended != wasSuspended else {
             return
         }
 
-        isUIPublishingSuspended = suspended
-        player.setPeriodicTimeObserverSuspended(suspended)
-        AppLog.info(self, "Playback UI publishing suspended=\(suspended)")
+        player.setPeriodicTimeObserverSuspended(isUIPublishingSuspended)
+        AppLog.info(self, "Playback UI publishing suspended=\(isUIPublishingSuspended)")
 
-        if suspended {
+        if isUIPublishingSuspended {
             playbackStatusLogTimer?.invalidate()
             playbackStatusLogTimer = nil
             return
         }
 
+        // The first interface can appear while the saved session is still
+        // being restored. Saving an empty queue then would erase it.
         refreshSnapshot(
             currentTime: player.currentTime,
             duration: player.duration,
-            persistState: true,
+            persistState: player.queue.nowPlaying != nil,
         )
     }
 

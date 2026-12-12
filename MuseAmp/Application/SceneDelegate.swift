@@ -52,22 +52,22 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             self.window = window
         }
         window.tintColor = .accent
-        let bootController = BootProgressController()
+        let bootController = BootProgressController(environmentLoader: AppDelegate.environmentLoader)
         bootController.onBootComplete = { [weak self, weak window] environment in
             guard let self, let window else {
                 return
             }
             self.environment = environment
+            // Activation callbacks that arrived while the environment was
+            // loading were dropped, so match the scene's current state.
+            let isVisible = SceneDelegate.isAppWindowVisible(activationState: window.windowScene?.activationState)
+            AppLog.info(self, "onBootComplete appWindowVisible=\(isVisible)")
+            environment.playbackController.setUIPublishingSuspended(!isVisible)
             let mc = MainController(environment: environment)
             mc.loadViewIfNeeded()
             mainController = mc
             Interface.transition(with: window, duration: 0.25) {
                 window.rootViewController = mc
-            }
-            Task { @MainActor [environment] in
-                _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
-                environment.downloadManager.reconcileOnLaunch()
-                environment.backfillTrackTagsIfNeeded()
             }
             drainPendingImports()
             drainPendingReceiverInfo()
@@ -99,6 +99,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #if targetEnvironment(macCatalyst)
             scheduleCatalystExitIfNeededAfterLastWindowCloses()
         #endif
+    }
+
+    /// Whether a window scene in this state shows playback to the user.
+    static func isAppWindowVisible(activationState: UIScene.ActivationState?) -> Bool {
+        activationState == .foregroundActive
     }
 }
 

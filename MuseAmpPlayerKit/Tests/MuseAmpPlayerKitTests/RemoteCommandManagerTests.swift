@@ -82,10 +82,73 @@ struct RemoteCommandManagerTests {
         resetCommandCenter()
     }
 
+    @Test func `update enabled commands publishes shuffle and repeat modes`() throws {
+        let provider = CommandProvider()
+        let manager = RemoteCommandManager(provider: provider)
+        let player = MuseAmpPlayerKit.MusicPlayer(engine: MockAudioPlaybackEngine())
+        resetCommandCenter()
+        manager.register(player: player)
+
+        let current = try PlayerItem(
+            id: "track-1",
+            url: #require(URL(string: "https://example.com/track-1.mp3")),
+            title: "Track 1",
+            artist: "Artist 1",
+            album: "Album 1",
+        )
+
+        manager.updateEnabledCommands(
+            queue: QueueSnapshot(
+                history: [],
+                nowPlaying: current,
+                upcoming: [],
+                shuffled: true,
+                repeatMode: .track,
+            ),
+        )
+        #expect(provider.commandCenter.changeShuffleModeCommand.currentShuffleType == .items)
+        #expect(provider.commandCenter.changeRepeatModeCommand.currentRepeatType == .one)
+
+        manager.updateEnabledCommands(
+            queue: QueueSnapshot(
+                history: [],
+                nowPlaying: current,
+                upcoming: [],
+                shuffled: false,
+                repeatMode: .queue,
+            ),
+        )
+        #expect(provider.commandCenter.changeShuffleModeCommand.currentShuffleType == .off)
+        #expect(provider.commandCenter.changeRepeatModeCommand.currentRepeatType == .all)
+
+        manager.updatePlaybackModes(shuffled: false, repeatMode: .off)
+        #expect(provider.commandCenter.changeRepeatModeCommand.currentRepeatType == .off)
+
+        manager.unregister()
+        resetCommandCenter()
+    }
+
+    @Test func `changing shuffle or repeat on the player publishes the modes`() {
+        let player = MuseAmpPlayerKit.MusicPlayer(engine: MockAudioPlaybackEngine())
+        let delegate = ModeChangeDelegate()
+        player.delegate = delegate
+
+        player.repeatMode = .queue
+        #expect(delegate.queueChangeCount == 1)
+        #expect(MPRemoteCommandCenter.shared().changeRepeatModeCommand.currentRepeatType == .all)
+
+        player.shuffled = true
+        #expect(delegate.queueChangeCount == 2)
+        #expect(MPRemoteCommandCenter.shared().changeShuffleModeCommand.currentShuffleType == .items)
+
+        player.shuffled = false
+        player.repeatMode = .off
+    }
+
     @Test func `unregister disables commands`() {
         let provider = CommandProvider()
         let manager = RemoteCommandManager(provider: provider)
-        let player = MusicPlayer(engine: MockAudioPlaybackEngine())
+        let player = MuseAmpPlayerKit.MusicPlayer(engine: MockAudioPlaybackEngine())
         resetCommandCenter()
         manager.register(player: player)
 
@@ -103,6 +166,20 @@ struct RemoteCommandManagerTests {
         #expect(provider.commandCenter.likeCommand.isEnabled == false)
 
         resetCommandCenter()
+    }
+
+    final class ModeChangeDelegate: MusicPlayerDelegate {
+        var queueChangeCount = 0
+
+        func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didChangeState _: PlaybackState) {}
+        func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didTransitionTo _: PlayerItem?, reason _: TransitionReason) {}
+        func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didChangeQueue _: QueueSnapshot) {
+            queueChangeCount += 1
+        }
+
+        func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didUpdateTime _: TimeInterval, duration _: TimeInterval) {}
+        func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didFailItem _: PlayerItem, error _: any Error) {}
+        func musicPlayerDidReachEndOfQueue(_: MuseAmpPlayerKit.MusicPlayer) {}
     }
 
     private func resetCommandCenter() {

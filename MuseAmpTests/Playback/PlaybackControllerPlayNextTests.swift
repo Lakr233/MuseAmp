@@ -101,6 +101,7 @@ struct PlaybackControllerPlayNextTests {
             playlistStore: playlistStore,
             player: player,
         )
+        controller.setUIPublishingSuspended(false)
 
         var tracks: [PlaybackTrack] = []
         for i in 0 ..< trackCount {

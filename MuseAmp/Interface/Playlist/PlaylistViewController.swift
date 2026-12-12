@@ -35,43 +35,7 @@ final class PlaylistDiffableDataSource: UITableViewDiffableDataSource<PlaylistSe
 }
 
 class PlaylistViewController: UIViewController {
-    enum SortOption: String, CaseIterable {
-        case name
-        case trackCount
-        case duration
-        case recentlyModified
-        case recentlyCreated
-
-        var title: String {
-            switch self {
-            case .name:
-                String(localized: "Sort by Name")
-            case .trackCount:
-                String(localized: "Sort by Track Count")
-            case .duration:
-                String(localized: "Sort by Duration")
-            case .recentlyModified:
-                String(localized: "Sort by Recently Modified")
-            case .recentlyCreated:
-                String(localized: "Sort by Recently Created")
-            }
-        }
-
-        var imageName: String {
-            switch self {
-            case .name:
-                "textformat.abc"
-            case .trackCount:
-                "number"
-            case .duration:
-                "timer"
-            case .recentlyModified:
-                "clock"
-            case .recentlyCreated:
-                "calendar"
-            }
-        }
-    }
+    typealias SortOption = LibraryPlaylistSortOption
 
     let environment: AppEnvironment?
     let store: PlaylistStore
@@ -401,43 +365,7 @@ class PlaylistViewController: UIViewController {
     }
 
     func applySort() {
-        sortedPlaylists = store.playlists
-        switch sortOption {
-        case .name:
-            sortedPlaylists.sort {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-        case .trackCount:
-            sortedPlaylists.sort {
-                if $0.songs.count != $1.songs.count {
-                    return $0.songs.count > $1.songs.count
-                }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-        case .duration:
-            sortedPlaylists.sort {
-                let d0 = $0.songs.reduce(0) { $0 + ($1.durationMillis ?? 0) }
-                let d1 = $1.songs.reduce(0) { $0 + ($1.durationMillis ?? 0) }
-                if d0 != d1 {
-                    return d0 > d1
-                }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-        case .recentlyModified:
-            sortedPlaylists.sort {
-                if $0.updatedAt != $1.updatedAt {
-                    return $0.updatedAt > $1.updatedAt
-                }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-        case .recentlyCreated:
-            sortedPlaylists.sort {
-                if $0.createdAt != $1.createdAt {
-                    return $0.createdAt > $1.createdAt
-                }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-        }
+        sortedPlaylists = LibrarySortOrder.sortedPlaylists(store.playlists, by: sortOption)
     }
 
     // MARK: - Snapshots
@@ -472,5 +400,37 @@ class PlaylistViewController: UIViewController {
         dataSource.apply(snapshot, animatingDifferences: shouldAnimate)
         hasAppliedInitialSnapshot = true
         updateEmptyState()
+    }
+}
+
+extension LibraryPlaylistSortOption {
+    var title: String {
+        switch self {
+        case .name:
+            String(localized: "Sort by Name")
+        case .trackCount:
+            String(localized: "Sort by Track Count")
+        case .duration:
+            String(localized: "Sort by Duration")
+        case .recentlyModified:
+            String(localized: "Sort by Recently Modified")
+        case .recentlyCreated:
+            String(localized: "Sort by Recently Created")
+        }
+    }
+
+    var imageName: String {
+        switch self {
+        case .name:
+            "textformat.abc"
+        case .trackCount:
+            "number"
+        case .duration:
+            "timer"
+        case .recentlyModified:
+            "clock"
+        case .recentlyCreated:
+            "calendar"
+        }
     }
 }

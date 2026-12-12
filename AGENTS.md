@@ -10,6 +10,8 @@
 - Compact root navigation currently uses first-level UIKit tabs for `Albums`, `Songs`, `Playlist`, optional `Search`, and `Settings`.
 - Relaxed/Catalyst root navigation currently uses the sidebar in `Interface/Root/MainController+Sidebar.swift`: `Search` at the top, a `Library` section with `Albums`, `Songs`, `Downloads`, and `All Playlists`, a `Playlists` section listing `Liked Songs` first and then the most recently updated playlists (eight rows at most), and `Settings` last. `Search` and `Downloads` appear only when a Subsonic server is configured.
 - `Now Playing` is presented through `LNPopupController`, not as a first-level tab.
+- CarPlay enters through `Application/CarPlaySceneDelegate.swift` (the `CPTemplateApplicationSceneSessionRoleApplication` scene). Its root is a `CPTabBarTemplate` built by `Interface/CarPlay/CarPlayTemplateCoordinator.swift` with `Albums` (a `Recently Played` section on top), `Songs` (a `Shuffle` row on top), `Playlists` (`Liked Songs` first), and `Search` only on iOS 27 or later while a Subsonic server is configured. Album and playlist drill-ins start with `Play` and `Shuffle` rows. Playback uses the shared `CPNowPlayingTemplate` with shuffle and repeat buttons, `Up Next`, and the album button. Lists follow the iPhone sort preferences through `Backend/Library/LibrarySortOrder.swift`.
+- The app window and the CarPlay screen share one `AppEnvironment`, booted once by `AppEnvironmentLoader` (`Application/AppEnvironment+Bootstrap.swift`) and reached through `AppDelegate.environmentLoader`; either may connect first or alone. `PlaybackController` publishes snapshots and time updates only while one of its `visibleInterfaces` is shown. The set starts empty. `SceneDelegate` adds `.appWindow` from the scene's activation state once boot completes, and CarPlay adds `.carPlay` while connected.
 
 ## Structure Rules
 
@@ -24,7 +26,7 @@
 
 ### Application Layer
 
-- `Application/` contains only app lifecycle and configuration: `AppDelegate.swift`, `SceneDelegate.swift`, `AppEnvironment.swift`, `AppEnvironment+Bootstrap.swift`, `AppEnvironment+Events.swift`, `AppEnvironment+Transfer.swift`, `AppPreferences.swift`.
+- `Application/` contains only app lifecycle and configuration: `AppDelegate.swift`, `SceneDelegate.swift`, `CarPlaySceneDelegate.swift`, `AppEnvironment.swift`, `AppEnvironment+Bootstrap.swift`, `AppEnvironment+Events.swift`, `AppEnvironment+Transfer.swift`, `AppPreferences.swift`.
 - `MuseAmpTV/Application/` contains only tvOS lifecycle/bootstrap and the thin TV app context. Do not move iOS shell lifecycle types here, and do not grow it into a second full app environment layer.
 - `Configuration/` (project root) contains shared Xcode build configuration files (`Base.xcconfig`, `Development.xcconfig`, `Release.xcconfig`, `Version.xcconfig`) used by both MuseAmp and MuseAmpTV targets.
 - All domain logic lives under `Backend/`, not `Application/`.
@@ -33,8 +35,9 @@
 
 - `Backend/API/`: `APIClient` and intent-level network entry points.
 - `Backend/AppleMusic/`: Apple Music (MusicKit) authorization and library reads, plus matching Apple Music songs against the catalog and importing matched playlists through `PlaylistStore`. Library access requires iOS 16 / Mac Catalyst 17; gate call sites with `#available`.
+- `Backend/CarPlay/`: framework-free CarPlay list content (`CarPlayListContent`), the pure `CarPlayContentBuilder` that turns library models into rows within the car's list limits, and `CarPlayLibraryProvider`, which reads the library in the iPhone sort order and starts playback for CarPlay rows. Nothing here imports `CarPlay`, so it compiles and is unit tested on every platform.
 - `Backend/Downloads/`: download orchestration plus persisted download records.
-- `Backend/Library/`: local and remote library data providers that bridge app services into browseable media collections.
+- `Backend/Library/`: local and remote library data providers that bridge app services into browseable media collections. `LibrarySortOrder.swift` holds the album, song, and playlist sort options and orderings shared by the iPhone lists and CarPlay.
 - `Backend/Logging/`: file-backed logging and log reading. Extend this instead of adding a second diagnostics path.
 - `Backend/Lyrics/`: lyrics fetching, parsing, and Chinese script conversion.
 - `Backend/MenuProviders/`: shared UIKit menu and action provider helpers used by feature controllers.
@@ -60,6 +63,7 @@
 - `Interface/Browse/Downloads/`: downloads browse UI and download-list presentation.
 - `Interface/Browse/Support/`: browse-only helpers that are shared across album/song/download flows.
 - `Interface/Search/`, `NowPlaying/`, `Playlist/`, `Settings/`: feature-owned UI outside the browse domain.
+- `Interface/CarPlay/`: CarPlay templates only. `CarPlayTemplateCoordinator` (plus `+NowPlaying` and `+Search` extensions) turns `Backend/CarPlay/` content into `CPListTemplate`s and keeps them updated; `CarPlayArtworkLoader` sizes row artwork for the car display. Everything here is wrapped in `#if canImport(CarPlay) && !targetEnvironment(macCatalyst)`.
 - `Interface/AppleMusicImport/`: Apple Music playlist import flow (authorization states, playlist list, import progress and result presentation), entered from Settings.
 - `Interface/Sync/`: LAN transfer UIKit flows for sender setup, receiver discovery/manual connect, QR handoff, and transfer progress.
 - `Interface/NowPlaying/Controller/`: main view controller and its responsibility-based extensions.
