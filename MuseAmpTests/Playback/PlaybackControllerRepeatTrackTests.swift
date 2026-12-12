@@ -31,6 +31,7 @@ struct PlaybackControllerRepeatTrackTests {
             playlistStore: playlistStore,
             player: player,
         )
+        controller.setUIPublishingSuspended(false)
 
         let fileURL = try makeLocalAudioFile(
             locations: locations,

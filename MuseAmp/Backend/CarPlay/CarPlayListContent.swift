@@ -47,14 +47,28 @@ nonisolated enum CarPlayRowAction: Hashable {
     case playAlbum(albumID: String, startTrackID: String?, shuffle: Bool)
     /// Plays every song in the library in the Songs order.
     case playLibrary(startTrackID: String?, shuffle: Bool)
-    /// Plays a playlist, from a position or from the start.
-    case playPlaylist(id: UUID, startIndex: Int?, shuffle: Bool)
+    /// Plays a playlist, from one of its entries or from the start. The
+    /// entry is found again when the row is selected, because the playlist
+    /// can change before the list refreshes.
+    case playPlaylist(id: UUID, startEntryID: String?, shuffle: Bool)
     /// Plays the given songs in this order from one of them.
     case playTracks(trackIDs: [String], startTrackID: String)
     case openAlbum(albumID: String)
     case openPlaylist(id: UUID)
-    /// Jumps to a position in the playback queue.
-    case skipToQueueIndex(Int)
+    /// Jumps to a song in the playback queue. The position is where the
+    /// song was when the list was built. The song is looked up again when
+    /// the row is selected, because the queue can move before the list
+    /// refreshes.
+    case skipToQueueTrack(trackID: String, queueIndex: Int)
+}
+
+/// Where a playlist row starts playback.
+nonisolated enum CarPlayPlaylistStart: Equatable {
+    /// The Play and Shuffle rows start from the top.
+    case beginning
+    case entry(index: Int)
+    /// The row's song was removed from the playlist.
+    case removed
 }
 
 nonisolated struct CarPlayRow: Hashable, Identifiable {

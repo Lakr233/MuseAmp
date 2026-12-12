@@ -73,8 +73,10 @@ final class PlaybackController: ObservableObject {
     nonisolated(unsafe) var playbackStatusLogTimer: Timer?
     nonisolated(unsafe) var routeChangeObserver: NSObjectProtocol?
     /// Interfaces currently showing playback. Snapshots and time updates
-    /// are published only while at least one of them is visible.
-    var visibleInterfaces: Set<PlaybackInterface> = [.appWindow]
+    /// are published only while at least one of them is visible. It starts
+    /// empty because the process can launch for CarPlay alone, with no app
+    /// window. Each interface adds itself once it is on screen.
+    var visibleInterfaces: Set<PlaybackInterface> = []
     var isUIPublishingSuspended: Bool {
         visibleInterfaces.isEmpty
     }
@@ -99,6 +101,7 @@ final class PlaybackController: ObservableObject {
         self.sessionStore = sessionStore ?? PlaybackSessionStore(fileURL: paths.playbackStateURL)
         self.playHistoryStore = playHistoryStore
         player.delegate = self
+        player.setPeriodicTimeObserverSuspended(isUIPublishingSuspended)
         player.configureLikeCommand(
             title: String(localized: "Like"),
             shortTitle: String(localized: "Like"),
@@ -469,10 +472,12 @@ final class PlaybackController: ObservableObject {
             return
         }
 
+        // The first interface can appear while the saved session is still
+        // being restored. Saving an empty queue then would erase it.
         refreshSnapshot(
             currentTime: player.currentTime,
             duration: player.duration,
-            persistState: true,
+            persistState: player.queue.nowPlaying != nil,
         )
     }
 

@@ -270,17 +270,7 @@
             case let .openPlaylist(id):
                 pushList(.playlistDetail(id: id))
                 completion()
-            case .skipToQueueIndex:
-                Task { @MainActor [weak self] in
-                    guard let self else {
-                        completion()
-                        return
-                    }
-                    await provider.perform(action)
-                    completion()
-                    showNowPlaying()
-                }
-            case .playAlbum, .playLibrary, .playPlaylist, .playTracks:
+            case .playAlbum, .playLibrary, .playPlaylist, .playTracks, .skipToQueueTrack:
                 Task { @MainActor [weak self] in
                     guard let self else {
                         completion()

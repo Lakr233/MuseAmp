@@ -34,15 +34,26 @@
                 placeholder.showsSpinnerWhileEmpty = true
             }
             interfaceController.setRootTemplate(placeholder, animated: false, completion: nil)
-            connectTask = Task { @MainActor [weak self, weak interfaceController] in
+            connectTask = Task { @MainActor [weak self, weak interfaceController, weak placeholder] in
                 do {
                     let environment = try await loader.load()
                     guard let self, let interfaceController, !Task.isCancelled else { return }
                     start(environment: environment, interfaceController: interfaceController)
                 } catch {
                     AppLog.error("CarPlaySceneDelegate", "environment boot failed error=\(error)")
+                    // Reconnecting CarPlay asks the loader again.
+                    guard let placeholder, !Task.isCancelled else { return }
+                    Self.showBootFailure(on: placeholder)
                 }
             }
+        }
+
+        private static func showBootFailure(on placeholder: CPListTemplate) {
+            if #available(iOS 18.4, *) {
+                placeholder.showsSpinnerWhileEmpty = false
+            }
+            placeholder.emptyViewTitleVariants = [String(localized: "Error")]
+            placeholder.emptyViewSubtitleVariants = []
         }
 
         func templateApplicationScene(

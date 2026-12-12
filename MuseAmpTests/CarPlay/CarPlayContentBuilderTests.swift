@@ -187,7 +187,7 @@ struct CarPlayContentBuilderTests {
     }
 
     @Test
-    func `playlist detail offers play and shuffle, and each song plays from its position`() {
+    func `playlist detail offers play and shuffle, and each song plays from its own entry`() {
         let playlist = Playlist(name: "Road Trip", entries: [
             makeMockPlaylistEntry(trackID: "a", title: "A"),
             makeMockPlaylistEntry(trackID: "b", title: "B"),
@@ -197,12 +197,40 @@ struct CarPlayContentBuilderTests {
         let content = CarPlayContentBuilder.playlistDetail(playlist, limits: roomyLimits)
 
         #expect(content.title == "Road Trip")
-        #expect(content.sections[0].rows[0].action == .playPlaylist(id: playlist.id, startIndex: nil, shuffle: false))
-        #expect(content.sections[0].rows[1].action == .playPlaylist(id: playlist.id, startIndex: nil, shuffle: true))
+        #expect(content.sections[0].rows[0].action == .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: false))
+        #expect(content.sections[0].rows[1].action == .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: true))
         let songs = content.sections[1].rows
         #expect(songs.map(\.title) == ["A", "B", "A"])
-        #expect(songs[2].action == .playPlaylist(id: playlist.id, startIndex: 2, shuffle: false))
+        let thirdEntryID = playlist.songs[2].entryID
+        #expect(songs[2].action == .playPlaylist(id: playlist.id, startEntryID: thirdEntryID, shuffle: false))
         #expect(Set(songs.map(\.id)).count == 3)
+    }
+
+    @Test
+    func `a playlist row still starts at its song after songs above it are removed`() {
+        let entries = [
+            makeMockPlaylistEntry(trackID: "a", title: "A"),
+            makeMockPlaylistEntry(trackID: "b", title: "B"),
+            makeMockPlaylistEntry(trackID: "c", title: "C"),
+        ]
+        let tappedEntryID = entries[2].entryID
+        let edited = Array(entries.dropFirst())
+
+        #expect(CarPlayContentBuilder.playlistStart(entryID: tappedEntryID, in: edited) == .entry(index: 1))
+        #expect(CarPlayContentBuilder.playlistStart(entryID: nil, in: edited) == .beginning)
+    }
+
+    @Test
+    func `a playlist row whose song was removed plays nothing`() {
+        let entries = [
+            makeMockPlaylistEntry(trackID: "a", title: "A"),
+            makeMockPlaylistEntry(trackID: "a", title: "A"),
+        ]
+        let removedEntryID = entries[1].entryID
+
+        let start = CarPlayContentBuilder.playlistStart(entryID: removedEntryID, in: [entries[0]])
+
+        #expect(start == .removed)
     }
 
     // MARK: - Up Next
@@ -214,8 +242,51 @@ struct CarPlayContentBuilderTests {
         let content = CarPlayContentBuilder.upNext(queue: queue, playerIndex: 1, limits: roomyLimits)
 
         #expect(content.rows.map(\.title) == ["Q1", "Q2", "Q3"])
-        #expect(content.rows.map(\.action) == [.skipToQueueIndex(1), .skipToQueueIndex(2), .skipToQueueIndex(3)])
+        #expect(content.rows.map(\.action) == [
+            .skipToQueueTrack(trackID: "q1", queueIndex: 1),
+            .skipToQueueTrack(trackID: "q2", queueIndex: 2),
+            .skipToQueueTrack(trackID: "q3", queueIndex: 3),
+        ])
         #expect(content.rows[0].trackID == "q1")
+    }
+
+    @Test
+    func `a queue row keeps its position while the queue is unchanged`() {
+        let queue = makeQueue(["q0", "q1", "q2", "q1"])
+
+        let index = CarPlayContentBuilder.queueIndex(of: "q1", near: 3, in: queue, playerIndex: 1)
+
+        #expect(index == 3)
+    }
+
+    @Test
+    func `a queue row follows its song after the queue moves`() {
+        let queue = makeQueue(["q0", "q1", "q2", "q3"])
+
+        // Built while "q3" was at 2; a song was inserted ahead of it since.
+        let moved = CarPlayContentBuilder.queueIndex(of: "q3", near: 2, in: queue, playerIndex: 1)
+        // A repeated song picks the copy nearest the tapped row.
+        let repeated = CarPlayContentBuilder.queueIndex(
+            of: "q1",
+            near: 5,
+            in: makeQueue(["q0", "q1", "q2", "q3", "q4", "q9", "q1"]),
+            playerIndex: 1,
+        )
+
+        #expect(moved == 3)
+        #expect(repeated == 6)
+    }
+
+    @Test
+    func `a queue row whose song left the list skips nowhere`() {
+        let queue = makeQueue(["q0", "q1", "q2"])
+
+        let removed = CarPlayContentBuilder.queueIndex(of: "q9", near: 2, in: queue, playerIndex: 1)
+        // Songs before the playing one are not listed, so they do not count.
+        let alreadyPlayed = CarPlayContentBuilder.queueIndex(of: "q0", near: 2, in: queue, playerIndex: 1)
+
+        #expect(removed == nil)
+        #expect(alreadyPlayed == nil)
     }
 
     @Test
@@ -245,7 +316,7 @@ struct CarPlayContentBuilderTests {
     @Test
     func `lists stop at the car's section limit`() {
         let sections = (0 ..< 5).map { index in
-            CarPlaySection(rows: [CarPlayRow(id: "\(index)", title: "\(index)", action: .skipToQueueIndex(index))])
+            CarPlaySection(rows: [CarPlayRow(id: "\(index)", title: "\(index)", action: .openAlbum(albumID: "\(index)"))])
         }
 
         let fitted = CarPlayContentBuilder.fitted(sections, to: CarPlayListLimits(maximumItemCount: 100, maximumSectionCount: 2))
@@ -258,8 +329,8 @@ struct CarPlayContentBuilderTests {
     func `sections left without rows are dropped`() {
         let sections = [
             CarPlaySection(header: "Empty", rows: []),
-            CarPlaySection(rows: [CarPlayRow(id: "a", title: "A", action: .skipToQueueIndex(0))]),
-            CarPlaySection(rows: [CarPlayRow(id: "b", title: "B", action: .skipToQueueIndex(1))]),
+            CarPlaySection(rows: [CarPlayRow(id: "a", title: "A", action: .openAlbum(albumID: "a"))]),
+            CarPlaySection(rows: [CarPlayRow(id: "b", title: "B", action: .openAlbum(albumID: "b"))]),
         ]
 
         let fitted = CarPlayContentBuilder.fitted(sections, to: CarPlayListLimits(maximumItemCount: 1, maximumSectionCount: 10))
@@ -334,6 +405,10 @@ struct CarPlayContentBuilderTests {
     }
 
     // MARK: - Helpers
+
+    private func makeQueue(_ ids: [String]) -> [PlaybackTrack] {
+        ids.map { PlaybackTrack(id: $0, title: $0.uppercased(), artistName: "Artist") }
+    }
 
     private func makeAlbum(_ id: String, title: String, artist: String = "Artist") -> AlbumGroup {
         AlbumGroup(

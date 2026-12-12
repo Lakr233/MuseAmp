@@ -98,6 +98,7 @@ struct PlaybackControllerRemoveTracksTests {
             paths: locations,
             playlistStore: playlistStore,
         )
+        controller.setUIPublishingSuspended(false)
 
         var tracks: [PlaybackTrack] = []
         for i in 0 ..< trackCount {

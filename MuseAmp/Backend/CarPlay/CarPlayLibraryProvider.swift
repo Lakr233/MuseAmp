@@ -121,13 +121,24 @@ final class CarPlayLibraryProvider {
         case let .playLibrary(startTrackID, shuffle):
             let tracks = sortedTracks().map { $0.playbackTrack(paths: environment.paths) }
             return await play(tracks, startTrackID: startTrackID, source: .library, shuffle: shuffle)
-        case let .playPlaylist(id, startIndex, shuffle):
+        case let .playPlaylist(id, startEntryID, shuffle):
             guard let playlist = environment.playlistStore.playlist(for: id) else {
                 AppLog.warning(self, "perform playlist missing id=\(id)")
                 return false
             }
+            let start: Int?
+            switch CarPlayContentBuilder.playlistStart(entryID: startEntryID, in: playlist.songs) {
+            case .beginning:
+                start = nil
+            case let .entry(index):
+                start = index
+            case .removed:
+                // Playing a neighbour instead would be a song the driver
+                // did not pick. The list refreshes without the row.
+                AppLog.warning(self, "perform playlist entry removed id=\(id) entryID=\(startEntryID ?? "nil")")
+                return false
+            }
             let tracks = playlist.songs.map(playbackTrack(for:))
-            let start = startIndex.flatMap { tracks.indices.contains($0) ? $0 : nil }
             guard !tracks.isEmpty else { return false }
             return await playbackController.play(
                 tracks: tracks,
@@ -140,7 +151,17 @@ final class CarPlayLibraryProvider {
                 .compactMap { environment.libraryDatabase.trackOrNil(byID: $0) }
                 .map { $0.playbackTrack(paths: environment.paths) }
             return await play(tracks, startTrackID: startTrackID, source: .library, shuffle: false)
-        case let .skipToQueueIndex(index):
+        case let .skipToQueueTrack(trackID, previousIndex):
+            let snapshot = playbackController.latestSnapshot
+            guard let index = CarPlayContentBuilder.queueIndex(
+                of: trackID,
+                near: previousIndex,
+                in: snapshot.queue,
+                playerIndex: snapshot.playerIndex,
+            ) else {
+                AppLog.warning(self, "perform queue song no longer queued trackID=\(trackID)")
+                return false
+            }
             playbackController.skipToQueueTrack(at: index)
             return true
         case .openAlbum, .openPlaylist:

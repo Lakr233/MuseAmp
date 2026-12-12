@@ -80,6 +80,7 @@ struct PreviousPlayerControlButtonTests {
             playlistStore: PlaylistStore(database: database),
             player: MusicPlayer(engine: engine),
         )
+        controller.setUIPublishingSuspended(false)
 
         let fileURL = locations.absoluteAudioURL(for: "Artist/Album/First.wav")
         try FileManager.default.createDirectory(

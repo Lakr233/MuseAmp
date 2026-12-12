@@ -180,14 +180,14 @@ nonisolated enum CarPlayContentBuilder {
                 title: entry.title.sanitizedTrackTitle,
                 detail: [entry.artistName, entry.albumTitle ?? ""].joinedForDisplay,
                 artwork: .track(id: entry.trackID),
-                action: .playPlaylist(id: playlist.id, startIndex: index, shuffle: false),
+                action: .playPlaylist(id: playlist.id, startEntryID: entry.entryID, shuffle: false),
                 trackID: entry.trackID,
             )
         }
         let sections = [
             playbackSection(
-                play: .playPlaylist(id: playlist.id, startIndex: nil, shuffle: false),
-                shuffle: .playPlaylist(id: playlist.id, startIndex: nil, shuffle: true),
+                play: .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: false),
+                shuffle: .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: true),
             ),
             CarPlaySection(rows: songRows),
         ]
@@ -226,11 +226,48 @@ nonisolated enum CarPlayContentBuilder {
                 title: track.title.sanitizedTrackTitle,
                 detail: [track.artistName, track.albumName ?? ""].joinedForDisplay,
                 artwork: track.artworkURL.map(CarPlayArtwork.url) ?? .track(id: track.id),
-                action: .skipToQueueIndex(queueIndex),
+                action: .skipToQueueTrack(trackID: track.id, queueIndex: queueIndex),
                 trackID: track.id,
             )
         }
         return CarPlayListContent(title: title, sections: fitted([CarPlaySection(rows: rows)], to: limits))
+    }
+
+    // MARK: - Selection
+
+    /// Where a playlist starts for a row, looked up by entry so that a
+    /// playlist edited since the list was built still plays the right song.
+    static func playlistStart(
+        entryID: String?,
+        in entries: [PlaylistEntry],
+    ) -> CarPlayPlaylistStart {
+        guard let entryID else {
+            return .beginning
+        }
+        guard let index = entries.firstIndex(where: { $0.entryID == entryID }) else {
+            return .removed
+        }
+        return .entry(index: index)
+    }
+
+    /// Where a queue row's song is now. The song stays at its old position
+    /// unless the queue changed. Otherwise the copy of the song nearest
+    /// its old position, from the playing song on, is used, since earlier
+    /// songs are not in the list. Returns nil when the song is no longer
+    /// queued there.
+    static func queueIndex(
+        of trackID: String,
+        near previousIndex: Int,
+        in queue: [PlaybackTrack],
+        playerIndex: Int?,
+    ) -> Int? {
+        if queue.indices.contains(previousIndex), queue[previousIndex].id == trackID {
+            return previousIndex
+        }
+        let firstListed = playerIndex ?? 0
+        return queue.indices
+            .filter { $0 >= firstListed && queue[$0].id == trackID }
+            .min { abs($0 - previousIndex) < abs($1 - previousIndex) }
     }
 
     // MARK: - Search
