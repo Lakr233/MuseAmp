@@ -27,6 +27,10 @@
                 }
             }
             nowPlaying.updateNowPlayingButtons([shuffleButton, repeatButton])
+            if #available(iOS 27.0, *) {
+                // The system mini player in the other templates, as in Music.
+                nowPlaying.allowsMiniPlayer = true
+            }
             updateNowPlayingTemplate()
         }
 

@@ -62,6 +62,18 @@ struct CarPlayContentBuilderTests {
         #expect(content.emptySubtitle == String(localized: "Albums you save will appear here"))
     }
 
+    @Test
+    func `albums show recently played as a shelf and every album as tiles`() {
+        let albums = [makeAlbum("a", title: "Alpha"), makeAlbum("b", title: "Beta")]
+
+        let played = CarPlayContentBuilder.albums(albums, recentlyPlayed: [albums[0]], limits: roomyLimits)
+        let fresh = CarPlayContentBuilder.albums(albums, recentlyPlayed: [], limits: roomyLimits)
+
+        #expect(played.sections.map(\.style) == [.shelf, .tiles])
+        #expect(fresh.sections.map(\.style) == [.tiles])
+        #expect(played.header == nil)
+    }
+
     // MARK: - Album Detail
 
     @Test
@@ -82,6 +94,38 @@ struct CarPlayContentBuilderTests {
         #expect(content.sections[0].rows.map(\.artwork) == [.symbol("play.fill"), .symbol("shuffle")])
         #expect(content.sections[1].rows.map(\.title) == ["First", "Second"])
         #expect(content.sections[1].rows[1].action == .playAlbum(albumID: "alb", startTrackID: "t2", shuffle: false))
+    }
+
+    @Test
+    func `album detail header carries the album artwork, names and playback actions`() {
+        var album = makeAlbum("alb", title: "Northern Lines", artist: "Aurora Fields", artworkTrackID: "t2")
+        let tracks = [
+            makeTrack("t1", title: "First", artist: "Aurora Fields", albumID: "alb"),
+            makeTrack("t2", title: "Second", artist: "Aurora Fields", albumID: "alb"),
+        ]
+
+        let content = CarPlayContentBuilder.albumDetail(album: album, albumID: "alb", tracks: tracks, limits: roomyLimits)
+        let header = content.header
+
+        #expect(header?.title == "Northern Lines")
+        #expect(header?.subtitle == "Aurora Fields")
+        #expect(header?.detail == String(localized: "\(2) songs"))
+        #expect(header?.artwork == .track(id: "t2"))
+        #expect(header?.play == .playAlbum(albumID: "alb", startTrackID: nil, shuffle: false))
+        #expect(header?.shuffle == .playAlbum(albumID: "alb", startTrackID: nil, shuffle: true))
+        #expect(content.sections.map(\.style) == [.playbackActions, .list])
+
+        album = makeAlbum("alb", title: "Northern Lines", artist: "")
+        let fallback = CarPlayContentBuilder.albumDetail(album: album, albumID: "alb", tracks: tracks, limits: roomyLimits)
+        #expect(fallback.header?.subtitle == "Aurora Fields")
+        #expect(fallback.header?.artwork == .track(id: "t1"))
+    }
+
+    @Test
+    func `album detail without songs has no header`() {
+        let content = CarPlayContentBuilder.albumDetail(album: nil, albumID: "alb", tracks: [], limits: roomyLimits)
+
+        #expect(content.header == nil)
     }
 
     @Test
@@ -130,6 +174,8 @@ struct CarPlayContentBuilderTests {
         #expect(content.sections[0].rows[0].action == .playLibrary(startTrackID: nil, shuffle: true))
         #expect(content.sections[1].rows.map(\.title) == ["One", "Two"])
         #expect(content.sections[1].rows[1].action == .playLibrary(startTrackID: "t2", shuffle: false))
+        #expect(content.sections.map(\.style) == [.list, .list])
+        #expect(content.header == nil)
     }
 
     @Test
@@ -162,6 +208,31 @@ struct CarPlayContentBuilderTests {
 
         #expect(content.rows.map(\.title) == ["Liked Songs", "Road Trip", "Focus"])
         #expect(!content.rows.contains { !$0.opensDetail })
+    }
+
+    @Test
+    func `playlists show as tiles`() {
+        let content = CarPlayContentBuilder.playlists([Playlist(name: "Road Trip")], limits: roomyLimits)
+
+        #expect(content.sections.map(\.style) == [.tiles])
+    }
+
+    @Test
+    func `playlist detail header carries the cover, song count and playback actions`() {
+        let playlist = Playlist(name: "Road Trip", entries: [
+            makeMockPlaylistEntry(trackID: "a", title: "A"),
+            makeMockPlaylistEntry(trackID: "b", title: "B"),
+        ])
+
+        let content = CarPlayContentBuilder.playlistDetail(playlist, limits: roomyLimits)
+
+        #expect(content.header?.title == "Road Trip")
+        #expect(content.header?.subtitle == String(localized: "\(2) songs"))
+        #expect(content.header?.detail == nil)
+        #expect(content.header?.artwork == .playlist(id: playlist.id))
+        #expect(content.header?.play == .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: false))
+        #expect(content.header?.shuffle == .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: true))
+        #expect(content.sections.map(\.style) == [.playbackActions, .list])
     }
 
     @Test
@@ -410,12 +481,18 @@ struct CarPlayContentBuilderTests {
         ids.map { PlaybackTrack(id: $0, title: $0.uppercased(), artistName: "Artist") }
     }
 
-    private func makeAlbum(_ id: String, title: String, artist: String = "Artist") -> AlbumGroup {
+    private func makeAlbum(
+        _ id: String,
+        title: String,
+        artist: String = "Artist",
+        artworkTrackID: String? = nil,
+    ) -> AlbumGroup {
         AlbumGroup(
             albumID: id,
             albumTitle: title,
             artistName: artist,
             trackCount: 1,
+            artworkTrackID: artworkTrackID,
             totalDurationSeconds: 180,
         )
     }

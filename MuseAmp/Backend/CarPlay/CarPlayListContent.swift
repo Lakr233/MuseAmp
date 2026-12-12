@@ -107,13 +107,40 @@ nonisolated struct CarPlayRow: Hashable, Identifiable {
 }
 
 nonisolated struct CarPlaySection: Hashable {
+    /// How the rows of a section are laid out. Cars that cannot show a
+    /// style show its rows as a plain list.
+    enum Style: Hashable {
+        /// One row per item.
+        case list
+        /// A single horizontal line of large artwork, as for recent items.
+        case shelf
+        /// Large artwork tiles wrapping over several lines.
+        case tiles
+        /// The Play and Shuffle rows of a detail list. A list that can
+        /// show its `CarPlayListContent.header` shows them there instead.
+        case playbackActions
+    }
+
     let header: String?
     var rows: [CarPlayRow]
+    let style: Style
 
-    init(header: String? = nil, rows: [CarPlayRow]) {
+    init(header: String? = nil, rows: [CarPlayRow], style: Style = .list) {
         self.header = header
         self.rows = rows
+        self.style = style
     }
+}
+
+/// The top of an album or playlist list: its artwork, names, and the
+/// Play and Shuffle actions.
+nonisolated struct CarPlayListHeader: Hashable {
+    let title: String
+    let subtitle: String?
+    let detail: String?
+    let artwork: CarPlayArtwork
+    let play: CarPlayRowAction
+    let shuffle: CarPlayRowAction
 }
 
 nonisolated struct CarPlayListContent: Hashable {
@@ -122,17 +149,20 @@ nonisolated struct CarPlayListContent: Hashable {
     /// Shown by the template when there are no rows.
     var emptyTitle: String?
     var emptySubtitle: String?
+    var header: CarPlayListHeader?
 
     init(
         title: String,
         sections: [CarPlaySection],
         emptyTitle: String? = nil,
         emptySubtitle: String? = nil,
+        header: CarPlayListHeader? = nil,
     ) {
         self.title = title
         self.sections = sections
         self.emptyTitle = emptyTitle
         self.emptySubtitle = emptySubtitle
+        self.header = header
     }
 
     var rows: [CarPlayRow] {

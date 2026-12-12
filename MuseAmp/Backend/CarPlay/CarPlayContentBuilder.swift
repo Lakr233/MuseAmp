@@ -38,11 +38,11 @@ nonisolated enum CarPlayContentBuilder {
         let albumRows = albums.map { albumRow($0, idPrefix: "album") }
 
         let sections: [CarPlaySection] = if recentRows.isEmpty {
-            [CarPlaySection(rows: albumRows)]
+            [CarPlaySection(rows: albumRows, style: .tiles)]
         } else {
             [
-                CarPlaySection(header: String(localized: "Recently Played"), rows: recentRows),
-                CarPlaySection(header: title, rows: albumRows),
+                CarPlaySection(header: String(localized: "Recently Played"), rows: recentRows, style: .shelf),
+                CarPlaySection(header: title, rows: albumRows, style: .tiles),
             ]
         }
         return CarPlayListContent(title: title, sections: fitted(sections, to: limits))
@@ -75,14 +75,21 @@ nonisolated enum CarPlayContentBuilder {
                 trackID: track.trackID,
             )
         }
+        let play = CarPlayRowAction.playAlbum(albumID: albumID, startTrackID: nil, shuffle: false)
+        let shuffle = CarPlayRowAction.playAlbum(albumID: albumID, startTrackID: nil, shuffle: true)
         let sections = [
-            playbackSection(
-                play: .playAlbum(albumID: albumID, startTrackID: nil, shuffle: false),
-                shuffle: .playAlbum(albumID: albumID, startTrackID: nil, shuffle: true),
-            ),
+            playbackSection(play: play, shuffle: shuffle),
             CarPlaySection(rows: trackRows),
         ]
-        return CarPlayListContent(title: title, sections: fitted(sections, to: limits))
+        let header = CarPlayListHeader(
+            title: title,
+            subtitle: album?.artistName.nilIfEmpty ?? tracks.first?.artistName.nilIfEmpty,
+            detail: songCountText(tracks.count),
+            artwork: .track(id: album?.artworkTrackID ?? tracks[0].trackID),
+            play: play,
+            shuffle: shuffle,
+        )
+        return CarPlayListContent(title: title, sections: fitted(sections, to: limits), header: header)
     }
 
     static func albumRow(_ album: AlbumGroup, idPrefix: String) -> CarPlayRow {
@@ -159,7 +166,7 @@ nonisolated enum CarPlayContentBuilder {
                 action: .openPlaylist(id: playlist.id),
             )
         }
-        return CarPlayListContent(title: title, sections: fitted([CarPlaySection(rows: rows)], to: limits))
+        return CarPlayListContent(title: title, sections: fitted([CarPlaySection(rows: rows, style: .tiles)], to: limits))
     }
 
     static func playlistDetail(
@@ -184,14 +191,21 @@ nonisolated enum CarPlayContentBuilder {
                 trackID: entry.trackID,
             )
         }
+        let play = CarPlayRowAction.playPlaylist(id: playlist.id, startEntryID: nil, shuffle: false)
+        let shuffle = CarPlayRowAction.playPlaylist(id: playlist.id, startEntryID: nil, shuffle: true)
         let sections = [
-            playbackSection(
-                play: .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: false),
-                shuffle: .playPlaylist(id: playlist.id, startEntryID: nil, shuffle: true),
-            ),
+            playbackSection(play: play, shuffle: shuffle),
             CarPlaySection(rows: songRows),
         ]
-        return CarPlayListContent(title: playlist.name, sections: fitted(sections, to: limits))
+        let header = CarPlayListHeader(
+            title: playlist.name,
+            subtitle: songCountText(playlist.songs.count),
+            detail: nil,
+            artwork: .playlist(id: playlist.id),
+            play: play,
+            shuffle: shuffle,
+        )
+        return CarPlayListContent(title: playlist.name, sections: fitted(sections, to: limits), header: header)
     }
 
     /// Liked Songs leads, the rest keep the order they arrive in.
@@ -329,7 +343,7 @@ nonisolated enum CarPlayContentBuilder {
         CarPlaySection(rows: [
             CarPlayRow(id: "play", title: String(localized: "Play"), artwork: .symbol("play.fill"), action: play),
             CarPlayRow(id: "shuffle", title: String(localized: "Shuffle"), artwork: .symbol("shuffle"), action: shuffle),
-        ])
+        ], style: .playbackActions)
     }
 
     static func songCountText(_ count: Int) -> String {

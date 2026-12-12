@@ -41,7 +41,9 @@
             }
             let search = CPSearchTemplate()
             search.delegate = self
-            search.tabTitle = String(localized: "Search")
+            if !Self.tabsShowSymbolsOnly {
+                search.tabTitle = String(localized: "Search")
+            }
             search.tabImage = UIImage(systemName: "magnifyingglass")
             return search
         }
@@ -57,7 +59,7 @@
             Task { @MainActor [weak self] in
                 for (item, row) in zip(items, rows) where row.artwork.needsLoading {
                     guard let self,
-                          artworkLoader.cachedImage(for: row.artwork) == nil,
+                          artworkLoader.cachedImage(for: row.artwork, pixelSize: pixelSize) == nil,
                           let image = await artworkLoader.image(for: row.artwork, pixelSize: pixelSize)
                     else {
                         continue
