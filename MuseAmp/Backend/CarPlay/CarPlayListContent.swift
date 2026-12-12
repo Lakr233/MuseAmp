@@ -122,14 +122,11 @@ nonisolated struct CarPlaySection: Hashable {
     }
 
     let header: String?
-    /// A symbol shown beside the header where the car draws one.
-    let headerSymbolName: String?
     var rows: [CarPlayRow]
     let style: Style
 
-    init(header: String? = nil, headerSymbolName: String? = nil, rows: [CarPlayRow], style: Style = .list) {
+    init(header: String? = nil, rows: [CarPlayRow], style: Style = .list) {
         self.header = header
-        self.headerSymbolName = headerSymbolName
         self.rows = rows
         self.style = style
     }

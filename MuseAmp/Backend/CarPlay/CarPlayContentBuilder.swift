@@ -41,13 +41,8 @@ nonisolated enum CarPlayContentBuilder {
             [CarPlaySection(rows: albumRows, style: .tiles)]
         } else {
             [
-                CarPlaySection(
-                    header: String(localized: "Recently Played"),
-                    headerSymbolName: "clock",
-                    rows: recentRows,
-                    style: .shelf,
-                ),
-                CarPlaySection(header: title, headerSymbolName: "square.stack", rows: albumRows, style: .tiles),
+                CarPlaySection(header: String(localized: "Recently Played"), rows: recentRows, style: .shelf),
+                CarPlaySection(header: title, rows: albumRows, style: .tiles),
             ]
         }
         return CarPlayListContent(title: title, sections: fitted(sections, to: limits))
