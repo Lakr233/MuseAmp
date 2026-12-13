@@ -345,59 +345,6 @@ nonisolated enum CarPlayContentBuilder {
             .min { abs($0 - previousIndex) < abs($1 - previousIndex) }
     }
 
-    // MARK: - Search
-
-    /// Albums, then playlists, then songs matching the query. Songs play
-    /// in the order of the results.
-    static func searchResults(
-        query: String,
-        albums: [AlbumGroup],
-        playlists: [Playlist],
-        matchingTracks: [AudioTrackRecord],
-        maximumCount: Int,
-    ) -> [CarPlayRow] {
-        let queryForms = SearchTextMatcher.normalizedQueryForms(
-            for: query.trimmingCharacters(in: .whitespacesAndNewlines),
-        )
-        guard !queryForms.isEmpty, maximumCount > 0 else {
-            return []
-        }
-
-        let albumRows = albums
-            .filter {
-                SearchTextMatcher.matches($0.albumTitle, queryForms: queryForms)
-                    || SearchTextMatcher.matches($0.artistName, queryForms: queryForms)
-            }
-            .prefix(searchGroupLimit)
-            .map { albumRow($0, idPrefix: "search-album") }
-        let playlistRows = likedSongsFirst(playlists)
-            .filter { SearchTextMatcher.matches($0.name, queryForms: queryForms) }
-            .prefix(searchGroupLimit)
-            .map { playlist in
-                CarPlayRow(
-                    id: "search-playlist-\(playlist.id.uuidString)",
-                    title: playlist.name,
-                    detail: songCountText(playlist.songs.count),
-                    artwork: .playlist(id: playlist.id),
-                    action: .openPlaylist(id: playlist.id),
-                )
-            }
-        let trackIDs = matchingTracks.map(\.trackID)
-        let songRows = matchingTracks.map { track in
-            CarPlayRow(
-                id: "search-song-\(track.trackID)",
-                title: track.title.sanitizedTrackTitle,
-                detail: [track.artistName, track.albumTitle].joinedForDisplay,
-                artwork: .track(id: track.trackID),
-                action: .playTracks(trackIDs: trackIDs, startTrackID: track.trackID),
-                trackID: track.trackID,
-            )
-        }
-        return Array((albumRows + playlistRows + songRows).prefix(maximumCount))
-    }
-
-    static let searchGroupLimit = 5
-
     // MARK: - Shared
 
     static func playbackSection(play: CarPlayRowAction, shuffle: CarPlayRowAction) -> CarPlaySection {
