@@ -51,8 +51,6 @@ nonisolated enum CarPlayRowAction: Hashable {
     /// entry is found again when the row is selected, because the playlist
     /// can change before the list refreshes.
     case playPlaylist(id: UUID, startEntryID: String?, shuffle: Bool)
-    /// Plays the given songs in this order from one of them.
-    case playTracks(trackIDs: [String], startTrackID: String)
     case openAlbum(albumID: String)
     case openPlaylist(id: UUID)
     /// Jumps to a song in the playback queue. The position is where the

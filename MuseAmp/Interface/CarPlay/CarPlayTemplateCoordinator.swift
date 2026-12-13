@@ -11,9 +11,9 @@
     import UIKit
 
     /// Builds and updates the CarPlay templates: a tab bar with Now Playing,
-    /// Albums, Songs, Playlists and, where available, Search, the drill-in
-    /// lists, and the shared Now Playing template. Content comes from
-    /// `CarPlayLibraryProvider`; this type only turns it into templates.
+    /// Albums, Songs and Playlists, the drill-in lists, and the shared Now
+    /// Playing template. Content comes from `CarPlayLibraryProvider`; this
+    /// type only turns it into templates.
     @MainActor
     final class CarPlayTemplateCoordinator: NSObject {
         /// The stack depth CarPlay allows audio apps, root included.
@@ -74,9 +74,6 @@
         let provider: CarPlayLibraryProvider
         let artworkLoader: CarPlayArtworkLoader
         var managedLists: [ManagedList] = []
-        var tabBarTemplate: CPTabBarTemplate?
-        var searchTemplate: CPTemplate?
-        var searchState = SearchState()
         var cancellables: Set<AnyCancellable> = []
         var notificationTokens: [NSObjectProtocol] = []
         var pendingRefreshScopes: Set<RefreshScope> = []
@@ -114,7 +111,6 @@
 
             let tabBar = CPTabBarTemplate(templates: makeTabTemplates())
             tabBar.delegate = self
-            tabBarTemplate = tabBar
             interfaceController.setRootTemplate(tabBar, animated: false) { _, error in
                 if let error {
                     AppLog.error(CarPlayTemplateCoordinator.self, "setRootTemplate failed error=\(error)")
@@ -128,7 +124,6 @@
         func stop() {
             refreshTask?.cancel()
             refreshTask = nil
-            searchState.cancel()
             for list in managedLists {
                 list.artworkTask?.cancel()
             }
@@ -181,50 +176,26 @@
             return template
         }
 
-        func makeTabTemplates() -> [CPTemplate] {
-            let nowPlaying = makeTab(.nowPlaying, title: String(localized: "Now Playing"))
-            let albums = makeTab(.albums, title: String(localized: "Albums"))
-            let songs = makeTab(.songs, title: String(localized: "Songs"))
-            let playlists = makeTab(.playlists, title: String(localized: "Playlists"))
-
-            var templates: [CPTemplate] = [nowPlaying, albums, songs, playlists]
-            searchTemplate = makeSearchTab()
-            if let searchTemplate {
-                templates.append(searchTemplate)
-            }
-            return fittedTabs(templates)
+        /// The tabs are list templates only: a tab bar accepts nothing but
+        /// list and grid templates, so CarPlay has no Search tab.
+        func makeTabTemplates() -> [CPListTemplate] {
+            fittedTabs([
+                makeTab(.nowPlaying, title: String(localized: "Now Playing")),
+                makeTab(.albums, title: String(localized: "Albums")),
+                makeTab(.songs, title: String(localized: "Songs")),
+                makeTab(.playlists, title: String(localized: "Playlists")),
+            ])
         }
 
-        /// The tabs the car has room for. A tab bar with more than
-        /// `maximumTabCount` tabs raises an exception, so the last tabs are
-        /// left out: Search first, then the library tabs from the end.
-        func fittedTabs(_ templates: [CPTemplate]) -> [CPTemplate] {
+        /// A tab bar with more than `maximumTabCount` tabs raises an
+        /// exception, so tabs past it are left out from the end.
+        func fittedTabs(_ templates: [CPListTemplate]) -> [CPListTemplate] {
             let maximum = max(CPTabBarTemplate.maximumTabCount, 1)
             guard templates.count > maximum else {
                 return templates
             }
-            AppLog.warning(self, "fittedTabs leaving out \(templates.count - maximum) of \(templates.count) tabs maximumTabCount=\(maximum)")
-            let kept = Array(templates.prefix(maximum))
-            if let searchTemplate, !kept.contains(where: { $0 === searchTemplate }) {
-                self.searchTemplate = nil
-            }
-            return kept
-        }
-
-        /// Adds or removes the Search tab when the server setting changes,
-        /// as the iPhone tab bar does.
-        func updateSearchTabIfNeeded() {
-            guard let tabBarTemplate else { return }
-            guard wantsSearchTab != (searchTemplate != nil) else { return }
-            var templates = tabBarTemplate.templates.filter { $0 !== searchTemplate }
-            searchTemplate = makeSearchTab()
-            if let searchTemplate {
-                templates.append(searchTemplate)
-            }
-            templates = fittedTabs(templates)
-            guard !templates.elementsEqual(tabBarTemplate.templates, by: ===) else { return }
-            AppLog.info(self, "updateSearchTab visible=\(searchTemplate != nil)")
-            tabBarTemplate.updateTemplates(templates)
+            AppLog.warning(self, "fittedTabs keeping \(maximum) of \(templates.count) tabs")
+            return Array(templates.prefix(maximum))
         }
 
         // MARK: - Lists
@@ -376,10 +347,6 @@
             return max(size.width, size.height) * scale
         }
 
-        var artworkPixelSize: CGFloat {
-            pixelSize(for: CPListItem.maximumImageSize)
-        }
-
         // MARK: - Navigation
 
         func handle(_ action: CarPlayRowAction, completion: @escaping () -> Void) {
@@ -393,7 +360,7 @@
             case .showNowPlaying:
                 showNowPlaying()
                 completion()
-            case .playAlbum, .playLibrary, .playPlaylist, .playTracks, .skipToQueueTrack:
+            case .playAlbum, .playLibrary, .playPlaylist, .skipToQueueTrack:
                 Task { @MainActor [weak self] in
                     guard let self else {
                         completion()
@@ -476,15 +443,6 @@
                 MainActor.assumeIsolated {
                     self?.artworkLoader.invalidate(trackIDs: trackIDs)
                     self?.scheduleRefresh(.artwork)
-                }
-            })
-            notificationTokens.append(center.addObserver(
-                forName: .serverConfigurationDidChange,
-                object: nil,
-                queue: .main,
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.updateSearchTabIfNeeded()
                 }
             })
 

@@ -24,11 +24,6 @@ final class CarPlayLibraryProvider {
         environment.playbackController
     }
 
-    /// The iPhone shows Search only while a Subsonic server is configured.
-    var isSearchAvailable: Bool {
-        AppPreferences.currentSubsonicConfiguration != nil
-    }
-
     // MARK: - Content
 
     func albums(limits: CarPlayListLimits) -> CarPlayListContent {
@@ -87,23 +82,6 @@ final class CarPlayLibraryProvider {
         )
     }
 
-    func searchResults(query: String, maximumCount: Int) -> [CarPlayRow] {
-        let tracks: [AudioTrackRecord]
-        do {
-            tracks = try environment.libraryDatabase.searchTracks(query: query)
-        } catch {
-            AppLog.error(self, "searchResults track search failed error=\(error)")
-            tracks = []
-        }
-        return CarPlayContentBuilder.searchResults(
-            query: query,
-            albums: sortedAlbums(),
-            playlists: sortedPlaylists(),
-            matchingTracks: tracks,
-            maximumCount: maximumCount,
-        )
-    }
-
     /// The album of the playing song when it is in the library.
     var currentAlbumID: String? {
         guard let albumID = playbackController.latestSnapshot.currentTrack?.albumID,
@@ -156,11 +134,6 @@ final class CarPlayLibraryProvider {
                 source: .playlist(id),
                 shuffle: shuffle,
             )
-        case let .playTracks(trackIDs, startTrackID):
-            let tracks = trackIDs
-                .compactMap { environment.libraryDatabase.trackOrNil(byID: $0) }
-                .map { $0.playbackTrack(paths: environment.paths) }
-            return await play(tracks, startTrackID: startTrackID, source: .library, shuffle: false)
         case let .skipToQueueTrack(trackID, previousIndex):
             let snapshot = playbackController.latestSnapshot
             guard let index = CarPlayContentBuilder.queueIndex(
