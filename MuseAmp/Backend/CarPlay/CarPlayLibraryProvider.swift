@@ -77,7 +77,6 @@ final class CarPlayLibraryProvider {
         return CarPlayContentBuilder.nowPlaying(
             queue: snapshot.queue,
             playerIndex: snapshot.playerIndex,
-            libraryAlbumID: currentAlbumID,
             limits: limits,
         )
     }
