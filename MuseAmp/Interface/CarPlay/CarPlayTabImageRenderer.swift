@@ -10,7 +10,7 @@
 
     /// Draws the tabs of the CarPlay root list's tab strip like the car's
     /// own tab bar: the tab's symbol alone, white, and for the chosen tab
-    /// blue on a soft pill. CarPlay takes no custom views, so each tab is an
+    /// the same symbol on a soft pill. CarPlay takes no custom views, so each tab is an
     /// image, carrying a light and a dark look picked by the car's
     /// appearance.
     @MainActor
@@ -38,7 +38,6 @@
 
         private struct Look {
             let glyph: UIColor
-            let selectedGlyph: UIColor
             let pill: UIColor
         }
 
@@ -47,13 +46,11 @@
             if style == .dark {
                 Look(
                     glyph: .white,
-                    selectedGlyph: UIColor(red: 0.08, green: 0.62, blue: 0.98, alpha: 1),
                     pill: UIColor(red: 0.85, green: 0.87, blue: 1, alpha: 0.16),
                 )
             } else {
                 Look(
                     glyph: UIColor(white: 0, alpha: 0.85),
-                    selectedGlyph: UIColor(red: 0, green: 0.48, blue: 1, alpha: 1),
                     pill: UIColor(white: 0, alpha: 0.08),
                 )
             }
@@ -92,9 +89,8 @@
                         look.pill.setFill()
                         UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).fill()
                     }
-                    let color = isSelected ? look.selectedGlyph : look.glyph
                     guard let symbol = UIImage(systemName: symbolName, withConfiguration: configuration)?
-                        .withTintColor(color, renderingMode: .alwaysOriginal)
+                        .withTintColor(look.glyph, renderingMode: .alwaysOriginal)
                     else {
                         return
                     }

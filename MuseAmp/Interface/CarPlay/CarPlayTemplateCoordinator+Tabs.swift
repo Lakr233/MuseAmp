@@ -11,7 +11,7 @@
 
     /// The tab strip atop the root list, drawn like the car's own tab bar:
     /// each tab is the iPhone tab bar's symbol alone, white, and the chosen
-    /// one is blue on a soft pill. From iOS 26 the tabs are the list's
+    /// one sits on a soft pill. From iOS 26 the tabs are the list's
     /// header grid buttons, which the car draws above everything else in
     /// the list; earlier cars show them as the list's first row. Choosing a
     /// tab swaps the root list's content in place, so nothing is pushed.
