@@ -8,25 +8,17 @@
 import Foundation
 
 /// The pages of the CarPlay root list, in the order its tab strip shows
-/// them. They are named as on iPhone.
+/// them.
 nonisolated enum CarPlayRootTab: CaseIterable, Hashable {
     case nowPlaying
     case albums
     case songs
     case playlists
 
-    var title: String {
-        switch self {
-        case .nowPlaying:
-            String(localized: "Now Playing")
-        case .albums:
-            String(localized: "Albums")
-        case .songs:
-            String(localized: "Songs")
-        case .playlists:
-            String(localized: "Playlists")
-        }
-    }
+    /// The title on every tab of the strip. The strip shows symbols alone,
+    /// like the car's tab bar, but CarPlay only promises to show a grid
+    /// button whose title has a character, so it is a single space.
+    static let stripTitle = " "
 }
 
 /// The page the CarPlay root list shows. It starts on the first tab and

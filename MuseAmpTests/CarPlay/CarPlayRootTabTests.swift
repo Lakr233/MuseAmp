@@ -12,23 +12,11 @@ struct CarPlayRootTabTests {
     }
 
     @Test
-    func `tabs carry the iPhone's names`() {
-        #expect(CarPlayRootTab.allCases.map(\.title) == [
-            String(localized: "Now Playing"),
-            String(localized: "Albums"),
-            String(localized: "Songs"),
-            String(localized: "Playlists"),
-        ])
-    }
+    func `tabs show no name but keep a title the car still draws`() {
+        let isBlank = CarPlayRootTab.stripTitle.allSatisfy(\.isWhitespace)
 
-    @Test
-    func `each tab is named like the page it shows`() {
-        let limits = CarPlayListLimits.fallback
-
-        #expect(CarPlayRootTab.nowPlaying.title == CarPlayContentBuilder.nowPlaying(queue: [], playerIndex: nil, limits: limits).title)
-        #expect(CarPlayRootTab.albums.title == CarPlayContentBuilder.albums([], recentlyPlayed: [], limits: limits).title)
-        #expect(CarPlayRootTab.songs.title == CarPlayContentBuilder.songs([], limits: limits).title)
-        #expect(CarPlayRootTab.playlists.title == CarPlayContentBuilder.playlists([], limits: limits).title)
+        #expect(!CarPlayRootTab.stripTitle.isEmpty)
+        #expect(isBlank)
     }
 
     // MARK: - Selection
