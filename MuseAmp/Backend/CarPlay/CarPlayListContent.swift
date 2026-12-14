@@ -16,6 +16,15 @@ nonisolated struct CarPlayListLimits: Equatable {
 
     /// Used before a car reports its own limits.
     static let fallback = CarPlayListLimits(maximumItemCount: 100, maximumSectionCount: 10)
+
+    /// The limits left for content after `items` rows in `sections`
+    /// sections are taken by something else in the same list.
+    func reserving(items: Int, sections: Int) -> CarPlayListLimits {
+        CarPlayListLimits(
+            maximumItemCount: max(maximumItemCount - items, 0),
+            maximumSectionCount: max(maximumSectionCount - sections, 0),
+        )
+    }
 }
 
 /// Artwork a row shows, resolved to an image by the CarPlay interface.
@@ -119,14 +128,11 @@ nonisolated struct CarPlaySection: Hashable {
         /// The Play and Shuffle rows of a detail list. A list that can
         /// show its `CarPlayListContent.header` shows them there instead.
         case playbackActions
-        /// The playing song atop Now Playing. A list that can show its
-        /// `CarPlayListContent.header` shows the song there instead.
-        case currentSong
 
         /// Whether a list that shows its header leaves these rows out.
         var isShownInHeader: Bool {
             switch self {
-            case .playbackActions, .currentSong:
+            case .playbackActions:
                 true
             case .list, .shelf, .tiles:
                 false

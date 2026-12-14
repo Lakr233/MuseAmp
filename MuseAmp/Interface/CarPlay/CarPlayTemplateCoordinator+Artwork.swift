@@ -10,10 +10,9 @@
     import UIKit
 
     /// The artwork-led layouts of newer cars, as the Music app shows them:
-    /// albums and playlists as large artwork tiles, album and playlist
-    /// lists topped by their artwork with Play and Shuffle buttons, and Now
-    /// Playing topped by the playing song. Older cars show the same content
-    /// as plain rows.
+    /// albums and playlists as large artwork tiles, and album and playlist
+    /// lists topped by their artwork with Play and Shuffle buttons. Older
+    /// cars show the same content as plain rows.
     extension CarPlayTemplateCoordinator {
         // MARK: - Tiles
 
@@ -32,7 +31,7 @@
                     let rows = Array(section.rows[start ..< min(start + perItem, section.rows.count)])
                     return makeTileItem(rows: rows, targets: &targets)
                 }
-            case .list, .playbackActions, .currentSong:
+            case .list, .playbackActions:
                 return nil
             }
         }

@@ -253,15 +253,11 @@ nonisolated enum CarPlayContentBuilder {
 
     // MARK: - Now Playing
 
-    /// The playing song, then the songs after it, which jump there when
-    /// selected. A car that shows the header shows the song there with
-    /// its artwork, and the list holds only what comes next.
-    /// `libraryAlbumID` is the playing song's album when the library has
-    /// it, which the header offers to open.
+    /// The playing song, which opens the player when selected, then the
+    /// songs after it, which jump there when selected.
     static func nowPlaying(
         queue: [PlaybackTrack],
         playerIndex: Int?,
-        libraryAlbumID: String?,
         limits: CarPlayListLimits,
     ) -> CarPlayListContent {
         let title = String(localized: "Now Playing")
@@ -284,28 +280,10 @@ nonisolated enum CarPlayContentBuilder {
         )
         let upcomingRows = (playerIndex + 1 ..< queue.count).map { queueRow(queue[$0], queueIndex: $0) }
         let sections = [
-            CarPlaySection(rows: [currentRow], style: .currentSong),
+            CarPlaySection(rows: [currentRow]),
             CarPlaySection(rows: upcomingRows),
         ]
-
-        var buttons = [
-            CarPlayListHeader.Button(title: title, symbolName: "waveform", action: .showNowPlaying),
-        ]
-        if let libraryAlbumID {
-            buttons.append(CarPlayListHeader.Button(
-                title: String(localized: "Open Album"),
-                symbolName: "square.stack",
-                action: .openAlbum(albumID: libraryAlbumID),
-            ))
-        }
-        let header = CarPlayListHeader(
-            title: currentRow.title,
-            subtitle: current.artistName.nilIfEmpty,
-            detail: current.albumName?.nilIfEmpty,
-            artwork: currentRow.artwork,
-            buttons: buttons,
-        )
-        return CarPlayListContent(title: title, sections: fitted(sections, to: limits), header: header)
+        return CarPlayListContent(title: title, sections: fitted(sections, to: limits))
     }
 
     // MARK: - Selection

@@ -10,10 +10,11 @@
     import Combine
     import UIKit
 
-    /// Builds and updates the CarPlay templates: a tab bar with Now Playing,
-    /// Albums, Songs and Playlists, the drill-in lists, and the shared Now
-    /// Playing template. Content comes from `CarPlayLibraryProvider`; this
-    /// type only turns it into templates.
+    /// Builds and updates the CarPlay templates: one root list whose tab
+    /// strip switches it between Now Playing, Albums, Songs and Playlists,
+    /// the drill-in lists, and the shared Now Playing template. Content
+    /// comes from `CarPlayLibraryProvider`; this type only turns it into
+    /// templates.
     @MainActor
     final class CarPlayTemplateCoordinator: NSObject {
         /// The stack depth CarPlay allows audio apps, root included.
@@ -27,6 +28,19 @@
             case albumDetail(albumID: String)
             case playlistDetail(id: UUID)
             case upNext
+
+            init(tab: CarPlayRootTab) {
+                switch tab {
+                case .nowPlaying:
+                    self = .nowPlaying
+                case .albums:
+                    self = .albums
+                case .songs:
+                    self = .songs
+                case .playlists:
+                    self = .playlists
+                }
+            }
 
             /// Lists of the queue, which change whenever playback moves.
             var followsPlayback: Bool {
@@ -49,7 +63,10 @@
 
         /// A list template kept in step with its content.
         final class ManagedList {
-            let source: ListSource
+            /// What the list shows. The root list changes it with its tab.
+            var source: ListSource
+            /// The root list, which carries the tab strip.
+            let isRoot: Bool
             weak var template: CPListTemplate?
             var appliedContent: CarPlayListContent?
             /// Plain rows, kept for their playing indicators.
@@ -57,9 +74,10 @@
             var artworkTargets: [ArtworkTarget] = []
             var artworkTask: Task<Void, Never>?
 
-            init(source: ListSource, template: CPListTemplate) {
+            init(source: ListSource, template: CPListTemplate, isRoot: Bool = false) {
                 self.source = source
                 self.template = template
+                self.isRoot = isRoot
             }
         }
 
@@ -74,6 +92,7 @@
         let provider: CarPlayLibraryProvider
         let artworkLoader: CarPlayArtworkLoader
         var managedLists: [ManagedList] = []
+        var tabSelection = CarPlayTabSelection()
         var cancellables: Set<AnyCancellable> = []
         var notificationTokens: [NSObjectProtocol] = []
         var pendingRefreshScopes: Set<RefreshScope> = []
@@ -103,15 +122,14 @@
         func start() {
             AppLog.info(
                 self,
-                "start maximumItemCount=\(CPListTemplate.maximumItemCount) maximumSectionCount=\(CPListTemplate.maximumSectionCount) maximumTabCount=\(CPTabBarTemplate.maximumTabCount)",
+                "start maximumItemCount=\(CPListTemplate.maximumItemCount) maximumSectionCount=\(CPListTemplate.maximumSectionCount)",
             )
             environment.playbackController.setUIPublishingSuspended(false, for: .carPlay)
             environment.playlistStore.reload()
             artworkLoader.carTraitCollection = interfaceController.carTraitCollection
 
-            let tabBar = CPTabBarTemplate(templates: makeTabTemplates())
-            tabBar.delegate = self
-            interfaceController.setRootTemplate(tabBar, animated: false) { _, error in
+            let root = makeRootTemplate()
+            interfaceController.setRootTemplate(root, animated: false) { _, error in
                 if let error {
                     AppLog.error(CarPlayTemplateCoordinator.self, "setRootTemplate failed error=\(error)")
                 }
@@ -142,74 +160,38 @@
             environment.playbackController.persistPlaybackState()
         }
 
-        // MARK: - Tabs
+        // MARK: - Lists
 
-        /// The tabs use the iPhone tab bar's symbols. From iOS 26 the car's
-        /// tab bar draws either a tab's title or its image, never both, so
-        /// the tabs there show only their symbols.
-        static var tabsShowSymbolsOnly: Bool {
-            if #available(iOS 26.0, *) {
-                return true
-            }
-            return false
-        }
-
-        /// The iPhone tab bar's symbol for a tab's list. Now Playing has no
-        /// tab on iPhone; it takes the symbol of the player's queue.
-        static func tabSymbolName(for source: ListSource) -> String? {
-            switch source {
-            case .nowPlaying: "list.bullet"
-            case .albums: "square.stack"
-            case .songs: "music.note"
-            case .playlists: "music.note.list"
-            case .albumDetail, .playlistDetail, .upNext: nil
-            }
-        }
-
-        func makeTab(_ source: ListSource, title: String) -> CPListTemplate {
-            let symbolsOnly = Self.tabsShowSymbolsOnly
-            let template = makeListTemplate(for: source, showsTitle: !symbolsOnly)
-            if !symbolsOnly {
-                template.tabTitle = title
-            }
-            template.tabImage = Self.tabSymbolName(for: source).flatMap { UIImage(systemName: $0) }
+        /// The root list. It shows the selected tab's content below the tab
+        /// strip and changes in place when another tab is chosen, so the
+        /// navigation stack stays as it is. Its title cannot change after it
+        /// is made, so it has none: the tab strip names the page.
+        func makeRootTemplate() -> CPListTemplate {
+            let template = CPListTemplate(title: nil, sections: [])
+            let list = ManagedList(source: ListSource(tab: tabSelection.selectedTab), template: template, isRoot: true)
+            managedLists.append(list)
+            apply(content(for: list), to: list)
             return template
         }
 
-        /// The tabs are list templates only: a tab bar accepts nothing but
-        /// list and grid templates, so CarPlay has no Search tab.
-        func makeTabTemplates() -> [CPListTemplate] {
-            fittedTabs([
-                makeTab(.nowPlaying, title: String(localized: "Now Playing")),
-                makeTab(.albums, title: String(localized: "Albums")),
-                makeTab(.songs, title: String(localized: "Songs")),
-                makeTab(.playlists, title: String(localized: "Playlists")),
-            ])
+        var rootList: ManagedList? {
+            managedLists.first { $0.isRoot && $0.template != nil }
         }
 
-        /// A tab bar with more than `maximumTabCount` tabs raises an
-        /// exception, so tabs past it are left out from the end.
-        func fittedTabs(_ templates: [CPListTemplate]) -> [CPListTemplate] {
-            let maximum = max(CPTabBarTemplate.maximumTabCount, 1)
-            guard templates.count > maximum else {
-                return templates
-            }
-            AppLog.warning(self, "fittedTabs keeping \(maximum) of \(templates.count) tabs")
-            return Array(templates.prefix(maximum))
-        }
-
-        // MARK: - Lists
-
-        func makeListTemplate(for source: ListSource, showsTitle: Bool = true) -> CPListTemplate {
-            let content = content(for: source)
-            let template = CPListTemplate(title: showsTitle ? content.title : nil, sections: [])
+        func makeListTemplate(for source: ListSource) -> CPListTemplate {
+            let content = content(for: source, limits: limits)
+            let template = CPListTemplate(title: content.title, sections: [])
             let list = ManagedList(source: source, template: template)
             managedLists.append(list)
             apply(content, to: list)
             return template
         }
 
-        func content(for source: ListSource) -> CarPlayListContent {
+        func content(for list: ManagedList) -> CarPlayListContent {
+            content(for: list.source, limits: list.isRoot ? rootContentLimits : limits)
+        }
+
+        func content(for source: ListSource, limits: CarPlayListLimits) -> CarPlayListContent {
             switch source {
             case .nowPlaying:
                 provider.nowPlaying(limits: limits)
@@ -236,7 +218,7 @@
             var items: [(item: CPListItem, row: CarPlayRow)] = []
             var targets: [ArtworkTarget] = []
             let showsHeader = applyHeader(content.header, to: template, targets: &targets)
-            var sections: [CPListSection] = []
+            var sections: [CPListSection] = list.isRoot ? tabStripSections(for: content, in: template) : []
             for section in content.sections {
                 if section.style.isShownInHeader, showsHeader {
                     continue
@@ -482,7 +464,7 @@
             let reloadsContent = scopes.contains(.library) || scopes.contains(.artwork)
             for list in managedLists {
                 if reloadsContent || list.source.followsPlayback {
-                    let content = content(for: list.source)
+                    let content = content(for: list)
                     if scopes.contains(.artwork) || content != list.appliedContent {
                         apply(content, to: list)
                         continue
@@ -503,19 +485,6 @@
                     entry.item.isPlaying = isPlaying
                 }
             }
-        }
-    }
-
-    // MARK: - CPTabBarTemplateDelegate
-
-    extension CarPlayTemplateCoordinator: CPTabBarTemplateDelegate {
-        /// Sort order can change on iPhone, so a tab is brought up to date
-        /// whenever it is chosen.
-        func tabBarTemplate(_: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
-            guard let list = managedLists.first(where: { $0.template === selectedTemplate }) else { return }
-            let content = content(for: list.source)
-            guard content != list.appliedContent else { return }
-            apply(content, to: list)
         }
     }
 #endif
