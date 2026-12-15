@@ -12,30 +12,16 @@ import MuseAmpDatabaseKit
 import UIKit
 
 extension SettingsViewController {
-    func openPrivacyPolicy() {
-        let vc = TextViewerController(
-            title: String(localized: "Privacy Policy"),
-            text: aboutDocumentText(for: .privacyPolicy),
-        )
-        navigationController?.pushViewController(vc, animated: true)
-    }
-
-    func openOpenSourceLicenses() {
-        let vc = TextViewerController(
-            title: String(localized: "Open Source Licenses"),
-            text: aboutDocumentText(for: .openSourceLicenses),
-        )
-        navigationController?.pushViewController(vc, animated: true)
-    }
-
     func makePrivacyPolicyObject() -> ConfigurableObject {
         ConfigurableObject(
             icon: "lock.shield",
             title: "Privacy Policy",
             explain: "How Muse Amp handles server settings, local music files, transfers, and on-device data.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                openPrivacyPolicy()
+            ephemeralAnnotation: .page {
+                TextViewerController(
+                    title: String(localized: "Privacy Policy"),
+                    text: Self.aboutDocumentText(named: "PrivacyPolicy"),
+                )
             },
         )
     }
@@ -45,25 +31,13 @@ extension SettingsViewController {
             icon: "flag.filled.and.flag.crossed",
             title: "Open Source Licenses",
             explain: "Third-party libraries and their license terms.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                openOpenSourceLicenses()
+            ephemeralAnnotation: .page {
+                TextViewerController(
+                    title: String(localized: "Open Source Licenses"),
+                    text: Self.aboutDocumentText(named: "OpenSourceLicenses"),
+                )
             },
         )
-    }
-
-    func openDownloads() {
-        let controller = DownloadsViewController(
-            downloadManager: environment.downloadManager,
-            playlistStore: environment.playlistStore,
-            environment: environment,
-        )
-        navigationController?.pushViewController(controller, animated: true)
-    }
-
-    func openLogs() {
-        let controller = LogViewerController()
-        navigationController?.pushViewController(controller, animated: true)
     }
 
     func makeTransferObject() -> ConfigurableObject {
@@ -71,15 +45,10 @@ extension SettingsViewController {
             icon: "arrow.triangle.2.circlepath.circle",
             title: "Transfer Songs",
             explain: "Send or receive songs with another device on the same network.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                self?.openTransfer()
+            ephemeralAnnotation: .page { [environment] in
+                SyncRoleSelectionViewController(environment: environment)
             },
         )
-    }
-
-    func openTransfer() {
-        let controller = SyncRoleSelectionViewController(environment: environment)
-        navigationController?.pushViewController(controller, animated: true)
     }
 
     @available(iOS 16.0, macCatalyst 17.0, *)
@@ -88,17 +57,10 @@ extension SettingsViewController {
             icon: "music.note.house",
             title: "Import from Apple Music",
             explain: "Connect your Apple Music library and import playlists by matching songs against this library.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                openAppleMusicImport()
+            ephemeralAnnotation: .page { [environment] in
+                AppleMusicImportViewController(environment: environment)
             },
         )
-    }
-
-    @available(iOS 16.0, macCatalyst 17.0, *)
-    func openAppleMusicImport() {
-        let controller = AppleMusicImportViewController(environment: environment)
-        navigationController?.pushViewController(controller, animated: true)
     }
 
     func makeClearPlayHistoryObject() -> ConfigurableObject {
@@ -107,8 +69,7 @@ extension SettingsViewController {
             title: "Clear Play History",
             explain: "Used to sort by Recently Played. Stored only on this device.",
             ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                confirmClearPlayHistory()
+                self?.confirmClearPlayHistory()
             },
         )
     }
@@ -131,8 +92,7 @@ extension SettingsViewController {
             title: "Rebuild Database",
             explain: "Force-rescan all local audio files, re-extract artwork, and repair database mismatches.",
             ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                confirmRebuildDatabase()
+                self?.confirmRebuildDatabase()
             },
         )
     }
@@ -154,8 +114,7 @@ extension SettingsViewController {
             title: "Rebuild All Lyrics Index",
             explain: "List every song, fetch its lyrics again, and rewrite the lyrics index. Songs whose lyrics can't be fetched keep the lyrics they have.",
             ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                confirmRebuildAllLyricsIndex()
+                self?.confirmRebuildAllLyricsIndex()
             },
         )
     }
@@ -172,55 +131,37 @@ extension SettingsViewController {
     }
 
     func rebuildDatabase() {
-        let progressAlert = AlertProgressIndicatorViewController(
-            title: "Rebuilding Database",
-            message: "Scanning local files...",
-        )
-        present(progressAlert, animated: true)
-
-        Task { @MainActor [weak self, weak progressAlert, env = environment] in
-            do {
+        ProgressActionPresenter.runWithProgress(
+            on: self,
+            title: String(localized: "Rebuilding Database"),
+            message: String(localized: "Scanning local files..."),
+            action: { [env = environment] updateMessage in
                 ImageCache.default.clearMemoryCache()
                 await withCheckedContinuation { continuation in
                     ImageCache.default.clearDiskCache { continuation.resume() }
                 }
                 Self.removeOldAPICacheDirectory()
 
-                guard let progressAlert else { return }
-                let result = try await env.rebuildLibraryDatabase(
-                    forceArtwork: true,
-                    progressCallback: { current, total in
-                        DispatchQueue.main.async {
-                            progressAlert.progressContext.purpose(
-                                message: String(
-                                    format: String(localized: "Processing %d/%d..."),
-                                    current + 1, total,
-                                ),
-                            )
-                        }
-                    },
-                )
-                progressAlert.dismiss(animated: true) {
-                    guard let self else { return }
-                    self.presentRebuildResult(result)
+                return try await env.libraryDatabase.syncLibrary(forceArtwork: true) { current, total in
+                    updateMessage(String(format: String(localized: "Processing %d/%d..."), current + 1, total))
                 }
-            } catch {
+            },
+            onSuccess: { [weak self] result in
+                self?.presentRebuildResult(result)
+            },
+            onFailure: { [weak self] error in
                 AppLog.error("SettingsViewController", "rebuildDatabase failed: \(error.localizedDescription)")
-                progressAlert?.dismiss(animated: true) {
-                    guard let self else { return }
-                    let alert = AlertViewController(
-                        title: "Rebuild Failed",
-                        message: .init(error.localizedDescription),
-                    ) { context in
-                        context.addAction(title: "OK", attribute: .accent) { context.dispose() }
-                    }
-                    self.present(alert, animated: true)
-                }
-            }
-        }
+                guard let self else { return }
+                ConfirmationAlertPresenter.presentNotice(
+                    on: self,
+                    title: String(localized: "Rebuild Failed"),
+                    message: error.localizedDescription,
+                )
+            },
+        )
     }
 
-    func presentRebuildResult(_ result: SongLibraryIndexer.SyncResult) {
+    func presentRebuildResult(_ result: MusicLibraryDatabase.SyncResult) {
         var message = String(
             format: String(localized: "Scanned %1$lld, updated %2$lld, removed %3$lld."),
             result.filesScanned, result.upserts, result.deletions,
@@ -258,7 +199,7 @@ extension SettingsViewController {
         }
         let listController = SkippedSongsViewController(
             items: items,
-            trackRemovalService: nil,
+            libraryDatabase: nil,
             title: String(localized: "Deleted Files"),
         )
         let navigationController = UINavigationController(rootViewController: listController)
@@ -267,59 +208,43 @@ extension SettingsViewController {
     }
 
     func rebuildAllLyricsIndex() {
-        let progressAlert = AlertProgressIndicatorViewController(
-            title: "Rebuilding Lyrics Index",
-            message: "Listing songs...",
-        )
-        present(progressAlert, animated: true)
-
-        Task { @MainActor [weak self, env = environment] in
-            do {
-                let result = try await env.rebuildAllLyricsIndex(
-                    progressCallback: { current, total, trackTitle in
-                        DispatchQueue.main.async {
-                            progressAlert.progressContext.purpose(
-                                message: String(
-                                    format: String(localized: "Refreshing %d/%d...\n%@"),
-                                    current + 1, total, trackTitle,
-                                ),
-                            )
-                        }
-                    },
+        ProgressActionPresenter.runWithProgress(
+            on: self,
+            title: String(localized: "Rebuilding Lyrics Index"),
+            message: String(localized: "Listing songs..."),
+            action: { [env = environment] updateMessage in
+                try await env.lyricsReloadService.rebuildAllLyricsIndex { current, total, trackTitle in
+                    updateMessage(String(
+                        format: String(localized: "Refreshing %d/%d...\n%@"),
+                        current + 1, total, trackTitle,
+                    ))
+                }
+            },
+            onSuccess: { [weak self] result in
+                guard let self else { return }
+                ConfirmationAlertPresenter.presentNotice(
+                    on: self,
+                    title: String(localized: "Lyrics Rebuild Complete"),
+                    message: String(
+                        format: String(localized: "Processed %d, refreshed %d, failed %d"),
+                        result.tracksProcessed, result.tracksSucceeded, result.tracksFailed,
+                    ),
                 )
-                progressAlert.dismiss(animated: true) {
-                    guard let self else { return }
-                    let alert = AlertViewController(
-                        title: "Lyrics Rebuild Complete",
-                        message: .init(String(
-                            format: String(localized: "Processed %d, refreshed %d, failed %d"),
-                            result.tracksProcessed, result.tracksSucceeded, result.tracksFailed,
-                        )),
-                    ) { context in
-                        context.addAction(title: "OK", attribute: .accent) { context.dispose() }
-                    }
-                    self.present(alert, animated: true)
-                }
-            } catch {
+            },
+            onFailure: { [weak self] error in
                 AppLog.error("SettingsViewController", "rebuildAllLyricsIndex failed: \(error.localizedDescription)")
-                progressAlert.dismiss(animated: true) {
-                    guard let self else { return }
-                    let alert = AlertViewController(
-                        title: "Lyrics Rebuild Failed",
-                        message: .init(error.localizedDescription),
-                    ) { context in
-                        context.addAction(title: "OK", attribute: .accent) { context.dispose() }
-                    }
-                    self.present(alert, animated: true)
-                }
-            }
-        }
+                guard let self else { return }
+                ConfirmationAlertPresenter.presentNotice(
+                    on: self,
+                    title: String(localized: "Lyrics Rebuild Failed"),
+                    message: error.localizedDescription,
+                )
+            },
+        )
     }
 
     private static func removeOldAPICacheDirectory() {
-        guard let cachesURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
-            return
-        }
+        guard let cachesURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
         let cacheDir = cachesURL.appendingPathComponent("APIResponseCache", isDirectory: true)
         guard FileManager.default.fileExists(atPath: cacheDir.path) else { return }
         do {
@@ -329,29 +254,12 @@ extension SettingsViewController {
             AppLog.warning("SettingsViewController", "failed to remove APIResponseCache: \(error.localizedDescription)")
         }
     }
-}
 
-private extension SettingsViewController {
-    enum AboutDocumentSection {
-        case privacyPolicy
-        case openSourceLicenses
-
-        var resourceName: String {
-            switch self {
-            case .privacyPolicy:
-                "PrivacyPolicy"
-            case .openSourceLicenses:
-                "OpenSourceLicenses"
-            }
-        }
-    }
-
-    func aboutDocumentText(for section: AboutDocumentSection) -> String {
-        let fallback = String(localized: "Resource not found, please check your installation.")
-        guard let url = Bundle.main.url(forResource: section.resourceName, withExtension: "md"),
-              let content = try? String(contentsOf: url)
+    private static func aboutDocumentText(named resourceName: String) -> String {
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "md"),
+              let content = try? String(contentsOf: url, encoding: .utf8)
         else {
-            return fallback
+            return String(localized: "Resource not found, please check your installation.")
         }
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }

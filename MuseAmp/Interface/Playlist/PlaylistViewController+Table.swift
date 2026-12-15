@@ -8,60 +8,11 @@
 import MuseAmpDatabaseKit
 import UIKit
 
-// MARK: - UITableViewDelegate
-
-extension PlaylistViewController: UITableViewDelegate {
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
-
-        if isEditing {
-            updateNavigationItems()
-            return
-        }
-
-        tableView.deselectRow(at: indexPath, animated: true)
-
-        switch item {
-        case let .playlist(id), let .searchResult(id):
-            openPlaylistDetail(for: id)
-        }
-    }
-
-    func tableView(_: UITableView, didDeselectRowAt _: IndexPath) {
-        guard isEditing else { return }
-        updateNavigationItems()
-    }
-
-    func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt _: IndexPath) -> Bool {
-        !isSearchActive
-    }
-
-    func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
-        setEditing(true, animated: true)
-    }
-
-    func tableViewDidEndMultipleSelectionInteraction(_: UITableView) {
-        updateNavigationItems()
-    }
-
-    func tableView(
-        _: UITableView,
-        contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
-    ) -> UIContextMenuConfiguration? {
-        guard !isEditing,
-              let item = dataSource.itemIdentifier(for: indexPath)
-        else { return nil }
-
-        let id: UUID = switch item {
-        case let .playlist(uuid), let .searchResult(uuid):
-            uuid
-        }
-
-        guard playlistsByID[id] != nil else { return nil }
-
+extension PlaylistViewController {
+    func buildContextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+        guard let id = UUID(uuidString: item.identifier), playlistsByID[id] != nil else { return nil }
         return UIContextMenuConfiguration(
-            identifier: id.uuidString as NSString,
+            identifier: indexPath as NSIndexPath,
             previewProvider: { [weak self] in
                 self?.makePlaylistDetailViewController(for: id)
             },
@@ -70,103 +21,22 @@ extension PlaylistViewController: UITableViewDelegate {
         }
     }
 
-    func tableView(
-        _: UITableView,
-        previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
-    ) -> UITargetedPreview? {
-        targetedPreview(for: configuration)
-    }
-
-    func tableView(
-        _: UITableView,
-        previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
-    ) -> UITargetedPreview? {
-        targetedPreview(for: configuration)
-    }
-
-    func tableView(
-        _: UITableView,
-        willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
-        animator: any UIContextMenuInteractionCommitAnimating,
-    ) {
-        animator.addCompletion { [weak self] in
-            if let detailViewController = animator.previewViewController as? PlaylistDetailViewController {
-                self?.navigationController?.pushViewController(detailViewController, animated: true)
-                return
-            }
-            guard let playlist = self?.playlist(with: configuration.identifier) else { return }
-            self?.openPlaylistDetail(for: playlist.id)
-        }
-    }
-}
-
-// MARK: - Navigation & Preview Helpers
-
-extension PlaylistViewController {
-    func playlist(with identifier: NSCopying?) -> Playlist? {
-        guard let identifier = identifier as? NSString,
-              let playlistID = UUID(uuidString: identifier as String)
-        else { return nil }
-        return store.playlist(for: playlistID)
-    }
-
     func openPlaylistDetail(for playlistID: UUID) {
-        let detailVC = if let environment {
-            PlaylistDetailViewController(playlistID: playlistID, environment: environment)
-        } else {
-            PlaylistDetailViewController(playlistID: playlistID, store: store)
-        }
-        navigationController?.pushViewController(detailVC, animated: true)
+        navigationController?.pushViewController(makePlaylistDetailViewController(for: playlistID), animated: true)
     }
 
     func makePlaylistDetailViewController(for playlistID: UUID) -> PlaylistDetailViewController {
-        if let environment {
-            return PlaylistDetailViewController(playlistID: playlistID, environment: environment)
-        }
-        return PlaylistDetailViewController(playlistID: playlistID, store: store)
+        PlaylistDetailViewController(playlistID: playlistID, environment: environment)
     }
 
     func contextMenu(for playlistID: UUID) -> UIMenu? {
-        playlistMenuProvider.menu(
-            playlistProvider: { [weak self] in
-                self?.store.playlist(for: playlistID)
-            },
-            onOpen: { [weak self] playlist in
-                self?.openPlaylistDetail(for: playlist.id)
-            },
-            onImport: { [weak self] in
-                self?.playlistTransferCoordinator.presentImportPicker()
-            },
-            onShare: { [weak self] playlist in
-                self?.playlistTransferCoordinator.share(playlist: playlist)
-            },
-            onRename: { [weak self] _ in
-                self?.reloadPlaylists()
-            },
-            onDuplicate: { [weak self] _ in
-                self?.reloadPlaylists()
-            },
-            onClear: { [weak self] _ in
-                self?.reloadPlaylists()
-            },
-            onDelete: { [weak self] _ in
-                self?.reloadPlaylists()
-            },
+        playlistContextMenuProvider.menu(
+            playlistProvider: { [weak self] in self?.store.playlist(for: playlistID) },
+            onOpen: { [weak self] playlist in self?.openPlaylistDetail(for: playlist.id) },
+            onImport: { [weak self] in self?.playlistTransferCoordinator.presentImportPicker() },
+            onShare: { [weak self] playlist in self?.playlistTransferCoordinator.share(playlist: playlist) },
+            onDidChange: { [weak self] in self?.reloadPlaylists() },
         )
-    }
-
-    func targetedPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        guard let playlist = playlist(with: configuration.identifier),
-              let row = sortedPlaylists.firstIndex(where: { $0.id == playlist.id })
-        else { return nil }
-
-        let indexPath = IndexPath(row: row, section: 0)
-        guard let cell = tableView.cellForRow(at: indexPath) else { return nil }
-
-        let parameters = UIPreviewParameters()
-        parameters.backgroundColor = .secondarySystemBackground
-        parameters.visiblePath = UIBezierPath(roundedRect: cell.bounds, cornerRadius: 14)
-        return UITargetedPreview(view: cell, parameters: parameters)
     }
 }
 
@@ -176,8 +46,7 @@ extension PlaylistViewController {
     func playlistSubtitle(for playlist: Playlist) -> String {
         var parts: [String] = []
 
-        let artists = uniqueArtistNames(for: playlist)
-        if let artistSummary = playlistArtistSummary(from: artists) {
+        if let artistSummary = playlistArtistSummary(from: uniqueArtistNames(for: playlist)) {
             parts.append(artistSummary)
         }
 
@@ -191,7 +60,7 @@ extension PlaylistViewController {
         return parts.joinedForDisplay
     }
 
-    func uniqueArtistNames(for playlist: Playlist) -> [String] {
+    private func uniqueArtistNames(for playlist: Playlist) -> [String] {
         var seen = Set<String>()
         return playlist.songs.compactMap { song in
             let name = song.artistName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -202,21 +71,20 @@ extension PlaylistViewController {
         }
     }
 
-    func playlistArtistSummary(from artists: [String]) -> String? {
+    private func playlistArtistSummary(from artists: [String]) -> String? {
         switch artists.count {
         case 0:
-            return nil
+            nil
         case 1:
-            return artists[0]
+            artists[0]
         case 2:
-            return artists.joined(separator: ", ")
+            artists.joined(separator: ", ")
         default:
-            let preview = artists.prefix(2).joined(separator: ", ")
-            return String(localized: "\(preview) + \(artists.count - 2) artists")
+            String(localized: "\(artists.prefix(2).joined(separator: ", ")) + \(artists.count - 2) artists")
         }
     }
 
-    func playlistDurationSummary(for playlist: Playlist) -> String? {
+    private func playlistDurationSummary(for playlist: Playlist) -> String? {
         let totalSeconds = playlist.songs.compactMap(\.durationMillis).reduce(0, +) / 1000
         guard totalSeconds > 0 else { return nil }
 

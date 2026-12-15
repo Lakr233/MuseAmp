@@ -42,9 +42,10 @@ final class AudioSessionManager {
                     "configured audio session category=\(session.category.rawValue) mode=\(session.mode.rawValue) routeSharingPolicy=\(session.routeSharingPolicy.rawValue)",
                 )
             } catch {
+                let nsError = error as NSError
                 log(
                     .warning,
-                    "failed to configure long-form audio route sharing policy error=\(describe(error: error))",
+                    "failed to configure long-form audio route sharing policy error=domain=\(nsError.domain) code=\(nsError.code) description=\(nsError.localizedDescription)",
                 )
                 try? session.setCategory(.playback, mode: .default)
                 log(
@@ -96,37 +97,20 @@ final class AudioSessionManager {
         #endif
     }
 
-    func activate() {
-        #if os(iOS) || os(tvOS) || os(watchOS)
-            let logger = logger
-            Self.sessionQueue.async {
-                do {
-                    try AVAudioSession.sharedInstance().setActive(true)
-                } catch {
-                    logger.log(
-                        level: .warning,
-                        component: "AudioSessionManager",
-                        message: "failed to activate audio session error=\(error.localizedDescription)",
-                    )
-                }
-            }
-        #endif
-    }
-
-    func deactivate() {
+    func setActive(_ active: Bool) {
         #if os(iOS) || os(tvOS) || os(watchOS)
             let logger = logger
             Self.sessionQueue.async {
                 do {
                     try AVAudioSession.sharedInstance().setActive(
-                        false,
-                        options: .notifyOthersOnDeactivation,
+                        active,
+                        options: active ? [] : .notifyOthersOnDeactivation,
                     )
                 } catch {
                     logger.log(
                         level: .warning,
                         component: "AudioSessionManager",
-                        message: "failed to deactivate audio session error=\(error.localizedDescription)",
+                        message: "failed to \(active ? "activate" : "deactivate") audio session error=\(error.localizedDescription)",
                     )
                 }
             }
@@ -135,10 +119,5 @@ final class AudioSessionManager {
 
     private func log(_ level: MusicPlayerLogLevel, _ message: String) {
         logger.log(level: level, component: "AudioSessionManager", message: message)
-    }
-
-    private func describe(error: any Error) -> String {
-        let nsError = error as NSError
-        return "domain=\(nsError.domain) code=\(nsError.code) description=\(nsError.localizedDescription)"
     }
 }

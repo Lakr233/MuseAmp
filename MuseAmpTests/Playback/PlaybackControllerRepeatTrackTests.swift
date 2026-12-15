@@ -15,17 +15,13 @@ struct PlaybackControllerRepeatTrackTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
         let engine = PlaybackControllerMockAudioPlaybackEngine()
         let player = MusicPlayer(engine: engine)
 
         let metadataReader = EmbeddedMetadataReader()
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: metadataReader,
             paths: locations,
             playlistStore: playlistStore,

@@ -80,61 +80,73 @@
         /// An action symbol centred in a square of `size` points, in the
         /// label colour of the car's light and dark appearances.
         func symbolImage(named symbolName: String, size: CGSize, pointSizeRatio: CGFloat = 0.45) -> UIImage {
-            Self.makeSymbolImage(
-                symbolName: symbolName,
-                size: size,
-                pointSizeRatio: pointSizeRatio,
-                carTraitCollection: carTraitCollection,
-            )
+            Self.makeDynamicImage(size: size, traitCollection: carTraitCollection) { _, traits in
+                Self.drawSymbol(
+                    symbolName,
+                    color: UIColor.label.resolvedColor(with: traits),
+                    pointSize: min(size.width, size.height) * pointSizeRatio,
+                    in: CGRect(origin: .zero, size: size),
+                )
+            }
         }
 
         private static func makePlaceholder(symbolName: String, size: CGSize, scale: CGFloat) -> UIImage {
             UIGraphicsImageRenderer(size: size, format: rendererFormat(scale: scale)).image { context in
                 UIColor(white: 0.55, alpha: 0.3).setFill()
                 context.fill(CGRect(origin: .zero, size: size))
-                drawSymbol(symbolName, color: UIColor(white: 0.6, alpha: 1), pointSize: min(size.width, size.height) * 0.42, in: size)
+                drawSymbol(
+                    symbolName,
+                    color: UIColor(white: 0.6, alpha: 1),
+                    pointSize: min(size.width, size.height) * 0.42,
+                    in: CGRect(origin: .zero, size: size),
+                )
             }
         }
 
-        private static func makeSymbolImage(
-            symbolName: String,
+        static func makeDynamicImage(
             size: CGSize,
-            pointSizeRatio: CGFloat,
-            carTraitCollection: UITraitCollection,
+            traitCollection: UITraitCollection,
+            draw: (UIUserInterfaceStyle, UITraitCollection) -> Void,
         ) -> UIImage {
-            let scale = max(carTraitCollection.displayScale, 1)
+            let scale = max(traitCollection.displayScale, 1)
+            let format = rendererFormat(scale: scale)
             let asset = UIImageAsset()
             for style in [UIUserInterfaceStyle.light, .dark] {
                 let traits = UITraitCollection(traitsFrom: [
                     UITraitCollection(userInterfaceStyle: style),
                     UITraitCollection(displayScale: scale),
                 ])
-                let color = UIColor.label.resolvedColor(with: traits)
-                let image = UIGraphicsImageRenderer(size: size, format: rendererFormat(scale: scale)).image { _ in
-                    drawSymbol(symbolName, color: color, pointSize: min(size.width, size.height) * pointSizeRatio, in: size)
+                let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                    draw(style, traits)
                 }
                 asset.register(image, with: traits)
             }
-            return asset.image(with: carTraitCollection)
+            return asset.image(with: traitCollection)
         }
 
-        private static func rendererFormat(scale: CGFloat) -> UIGraphicsImageRendererFormat {
+        static func rendererFormat(scale: CGFloat) -> UIGraphicsImageRendererFormat {
             let format = UIGraphicsImageRendererFormat()
             format.scale = max(scale, 1)
             format.opaque = false
             return format
         }
 
-        private static func drawSymbol(_ name: String, color: UIColor, pointSize: CGFloat, in size: CGSize) {
-            let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        static func drawSymbol(
+            _ name: String,
+            color: UIColor,
+            pointSize: CGFloat,
+            weight: UIImage.SymbolWeight = .medium,
+            in rect: CGRect,
+        ) {
+            let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
             guard let symbol = UIImage(systemName: name, withConfiguration: configuration)?
                 .withTintColor(color, renderingMode: .alwaysOriginal)
             else {
                 return
             }
             let origin = CGPoint(
-                x: (size.width - symbol.size.width) / 2,
-                y: (size.height - symbol.size.height) / 2,
+                x: rect.midX - symbol.size.width / 2,
+                y: rect.midY - symbol.size.height / 2,
             )
             symbol.draw(in: CGRect(origin: origin, size: symbol.size))
         }
@@ -174,7 +186,7 @@
             return image
         }
 
-        private static func sizeBucket(_ pixelSize: CGFloat) -> Int {
+        private nonisolated static func sizeBucket(_ pixelSize: CGFloat) -> Int {
             max(Int(pixelSize.rounded()), 1)
         }
 
@@ -215,40 +227,35 @@
         private func playlistImage(id: UUID, pixelSize: CGFloat) async -> UIImage? {
             guard let playlist = playlistStore.playlist(for: id) else { return nil }
             if let coverData = playlist.coverImageData {
-                return await Self.downscaledImage(data: coverData, pixelSize: pixelSize)
+                return await Self.downscaledImage(pixelSize: pixelSize) {
+                    CGImageSourceCreateWithData(coverData as CFData, nil)
+                }
             }
             guard !playlist.songs.isEmpty else { return nil }
             let paths = paths
             let apiBaseURL = apiBaseURL
-            return await playlistCoverArtworkCache.image(
+            return await playlistCoverArtworkCache.cachedOrRenderedImage(
                 for: playlist,
                 sideLength: pixelSize,
                 scale: 1,
-            ) { entry, width, height in
-                let localURL = paths.artworkCacheURL(for: entry.trackID)
-                if FileManager.default.fileExists(atPath: localURL.path) {
-                    return localURL
-                }
-                return APIClient.resolveMediaURL(entry.artworkURL, width: width, height: height, baseURL: apiBaseURL)
-            }
+                paths: paths,
+                apiBaseURL: apiBaseURL,
+            )
         }
 
         private nonisolated static func downscaledImage(at url: URL, pixelSize: CGFloat) async -> UIImage? {
-            await Task.detached(priority: .utility) {
-                guard FileManager.default.fileExists(atPath: url.path),
-                      let source = CGImageSourceCreateWithURL(url as CFURL, nil)
-                else {
-                    return nil
-                }
-                return thumbnail(from: source, pixelSize: pixelSize)
-            }.value
+            await downscaledImage(pixelSize: pixelSize) {
+                guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+                return CGImageSourceCreateWithURL(url as CFURL, nil)
+            }
         }
 
-        private nonisolated static func downscaledImage(data: Data, pixelSize: CGFloat) async -> UIImage? {
+        private nonisolated static func downscaledImage(
+            pixelSize: CGFloat,
+            makeSource: @escaping @Sendable () -> CGImageSource?,
+        ) async -> UIImage? {
             await Task.detached(priority: .utility) {
-                guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-                    return nil
-                }
+                guard let source = makeSource() else { return nil }
                 return thumbnail(from: source, pixelSize: pixelSize)
             }.value
         }
@@ -258,7 +265,7 @@
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: max(Int(pixelSize.rounded()), 1),
+                kCGImageSourceThumbnailMaxPixelSize: sizeBucket(pixelSize),
             ]
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
                 return nil

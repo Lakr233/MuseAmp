@@ -46,16 +46,7 @@ final class TestLibrarySandbox {
         }
         let manager = DatabaseManager(
             baseDirectory: baseDirectory,
-            dependencies: RuntimeDependencies(
-                resolveDownloadURL: { _ in
-                    URL(fileURLWithPath: "/dev/null")
-                },
-                requestHeaders: { _ in [:] },
-                fetchLyrics: { _ in nil },
-                fetchArtworkData: { _ in nil },
-                inspectAudioFile: inspect,
-                setScreenAwake: { _ in },
-            ),
+            dependencies: RuntimeDependencies(inspectAudioFile: inspect),
             logSink: nil,
         )
         try manager.initializeSynchronously()
@@ -270,22 +261,5 @@ extension MusicLibraryDatabase {
 
     func playlistItemCount(for playlistID: UUID) throws -> Int {
         try fetchPlaylist(id: playlistID)?.entries.count ?? 0
-    }
-}
-
-extension AudioFileImporter {
-    convenience init(
-        paths: LibraryPaths,
-        database: MusicLibraryDatabase,
-        metadataReader: EmbeddedMetadataReader,
-        libraryIndexer _: SongLibraryIndexer,
-        apiClient: APIClient,
-    ) {
-        self.init(
-            paths: paths,
-            database: database,
-            metadataReader: metadataReader,
-            apiClient: apiClient,
-        )
     }
 }

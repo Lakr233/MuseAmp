@@ -1,3 +1,4 @@
+import Foundation
 import Kingfisher
 import UIKit
 
@@ -12,7 +13,8 @@ extension MuseAmpImageView {
         guard let url else {
             invalidateCurrentLoad()
             currentURL = nil
-            handleTransientStateReset()
+            pendingPreviewImage = nil
+            pendingPreviewSourceURL = nil
             showPlaceholderState()
             return
         }
@@ -52,10 +54,7 @@ extension MuseAmpImageView {
         Self.diskLoadQueue.async { [weak self] in
             guard let self else { return }
             guard cache.imageCachedType(forKey: key) == .disk else {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, loadID == ticket else { return }
-                    startNetworkLoad(url: url, ticket: ticket)
-                }
+                runIfCurrent(ticket: ticket) { $0.startNetworkLoad(url: url, ticket: ticket) }
                 return
             }
             decodeDiskImage(url: url, key: key, ticket: ticket, cache: cache)
@@ -68,33 +67,37 @@ extension MuseAmpImageView {
         ticket: UInt,
         cache: ImageCache,
     ) {
-        let redacted = Self.redactedURLDescription(for: url)
+        let redacted = url.redactedLogDescription
         cache.retrieveImageInDiskCache(forKey: key) { [weak self] result in
             switch result {
             case let .success(image):
                 guard let image else {
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, loadID == ticket else { return }
-                        startNetworkLoad(url: url, ticket: ticket)
-                    }
+                    self?.runIfCurrent(ticket: ticket) { $0.startNetworkLoad(url: url, ticket: ticket) }
                     return
                 }
 
                 image.prepareForDisplay { [weak self] decoded in
                     let finalImage = decoded ?? image
                     cache.store(finalImage, forKey: key, toDisk: false)
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, loadID == ticket else { return }
-                        applyLoadedImage(finalImage, from: url)
-                    }
+                    self?.runIfCurrent(ticket: ticket) { $0.applyLoadedImage(finalImage, from: url) }
                 }
             case let .failure(error):
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, loadID == ticket else { return }
-                    logWarning("disk cache retrieval failed url=\(redacted) error=\(error.localizedDescription)")
-                    startNetworkLoad(url: url, ticket: ticket)
+                let message = error.localizedDescription
+                self?.runIfCurrent(ticket: ticket) { view in
+                    AppLog.warning(view, "disk cache retrieval failed url=\(redacted) error=\(message)")
+                    view.startNetworkLoad(url: url, ticket: ticket)
                 }
             }
+        }
+    }
+
+    private nonisolated func runIfCurrent(
+        ticket: UInt,
+        _ action: @escaping @MainActor (MuseAmpImageView) -> Void,
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, loadID == ticket else { return }
+            action(self)
         }
     }
 
@@ -110,7 +113,7 @@ extension MuseAmpImageView {
             case let .success(value):
                 applyLoadedImage(value.image, from: url)
             case let .failure(error):
-                logError("loadImage failure url=\(Self.redactedURLDescription(for: url)) error=\(error.localizedDescription)")
+                AppLog.error(self, "loadImage failure url=\(url.redactedLogDescription) error=\(error.localizedDescription)")
                 if existingImage != nil {
                     showImageState()
                 } else {
@@ -122,14 +125,20 @@ extension MuseAmpImageView {
 
     func applyLoadedImage(_ image: UIImage, from url: URL) {
         imageView.image = image
-        handleLoadedImageApplied(image, sourceURL: url)
+        pendingPreviewImage = image
+        pendingPreviewSourceURL = url
         onImageLoaded(url, image)
         showImageState()
     }
+}
 
-    private nonisolated static func redactedURLDescription(for url: URL) -> String {
-        let host = url.host ?? "local"
-        let pathComponent = url.lastPathComponent.isEmpty ? "/" : url.lastPathComponent
+nonisolated extension URL {
+    var redactedLogDescription: String {
+        if isFileURL {
+            return "file:\(lastPathComponent)"
+        }
+        let host = host ?? "remote"
+        let pathComponent = lastPathComponent.isEmpty ? "/" : lastPathComponent
         return "\(host)/\(pathComponent)"
     }
 }

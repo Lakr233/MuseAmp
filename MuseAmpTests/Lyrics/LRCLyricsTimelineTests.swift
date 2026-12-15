@@ -66,48 +66,43 @@ struct LyricTimelineTests {
     }
 
     @Test
-    func `LRC timeline has no active progress before first real line`() {
+    func `LRC timeline has no active real line before first timestamp`() {
         let timeline = LyricTimeline(lrc: """
         [00:05.00]Intro
         [00:10.00]Verse
         """)
 
-        let progress = timeline.progress(at: 4.99)
+        let range = timeline.activeLineRange(at: 4.99)
 
-        #expect(progress?.index == 0)
-        #expect(progress?.line == LyricLine(time: 0, text: ""))
+        #expect(range == 0 ..< 1)
+        #expect(timeline.lines[0] == LyricLine(time: 0, text: ""))
     }
 
     @Test
-    func `LRC timeline resolves active line progress between timestamps`() {
+    func `LRC timeline resolves active line range between timestamps`() {
         let timeline = LyricTimeline(lrc: """
         [00:05.00]Intro
         [00:10.00]Verse
         [00:20.00]Chorus
         """)
 
-        let progress = timeline.progress(at: 15)
+        let range = timeline.activeLineRange(at: 15)
 
-        #expect(progress?.index == 2)
-        #expect(progress?.line == LyricLine(time: 10, text: "Verse"))
-        #expect(progress?.elapsed == 5)
-        #expect(progress?.duration == 10)
-        #expect(progress?.progress == 0.5)
+        #expect(range == 2 ..< 3)
+        #expect(timeline.lines[2] == LyricLine(time: 10, text: "Verse"))
     }
 
     @Test
-    func `LRC timeline marks final line complete after it starts`() {
+    func `LRC timeline keeps final line active after it starts`() {
         let timeline = LyricTimeline(lrc: """
         [00:05.00]Intro
         [00:10.00]Outro
         """)
 
-        let progress = timeline.progress(at: 30)
+        let range = timeline.activeLineRange(at: 30)
 
-        #expect(progress?.index == 2)
-        #expect(progress?.line == LyricLine(time: 10, text: "Outro"))
-        #expect(progress?.duration == nil)
-        #expect(progress?.progress == 1)
+        #expect(range == 2 ..< 3)
+        #expect(timeline.lines[2] == LyricLine(time: 10, text: "Outro"))
     }
 
     // MARK: - Continuation line splitting
@@ -186,9 +181,6 @@ struct LyricTimelineTests {
         """)
 
         #expect(timeline.activeLineRange(at: 7) == 1 ..< 3)
-        let progress = timeline.progress(at: 7)
-        #expect(progress?.index == 1)
-        #expect(progress?.duration == 5)
         #expect(timeline.activeLineRange(at: 12) == 3 ..< 4)
     }
 

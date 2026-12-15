@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import MuseAmpPlayerKit
 import UIKit
 
 // MARK: - UITableViewDelegate
@@ -64,46 +63,31 @@ extension AlbumDetailViewController: UITableViewDelegate {
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        contextMenuTargetedPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        contextMenuTargetedPreview(for: configuration)
     }
 
     func playTrack(at index: Int) {
-        guard tracks.indices.contains(index) else {
-            return
-        }
+        guard tracks.indices.contains(index) else { return }
         let track = tracks[index]
         guard let playbackTrack = downloadedPlaybackTrack(for: track) else {
             presentDownloadTrackAlert(for: track)
             return
         }
-        if environment.playbackController.latestSnapshot.state == .playing
-            || environment.playbackController.latestSnapshot.state == .buffering
-        {
-            if playbackTrack.id == environment.playbackController.latestSnapshot.currentTrack?.id {
-                environment.playbackController.seek(to: 0)
-                return
-            }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let result = await environment.playbackController.playNext([playbackTrack])
-                switch result {
-                case .alreadyQueued:
-                    environment.playbackController.next()
-                case .queued:
-                    PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: [playbackTrack])
-                default:
-                    break
-                }
-            }
-        } else {
-            playAlbumStarting(with: playbackTrack)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await LibraryUI.handleTrackTap(
+                playbackTrack,
+                in: { downloadedAlbumPlaybackTracks() },
+                source: .album(id: album.id),
+                playbackController: environment.playbackController,
+            )
         }
     }
 }

@@ -235,14 +235,19 @@ nonisolated enum CarPlayContentBuilder {
         return CarPlayListContent(title: title, sections: fitted([CarPlaySection(rows: rows)], to: limits))
     }
 
-    /// A queued song. Selecting it jumps there.
-    static func queueRow(_ track: PlaybackTrack, queueIndex: Int) -> CarPlayRow {
+    /// A queued song. Selecting it jumps there unless `action` overrides it.
+    static func queueRow(
+        _ track: PlaybackTrack,
+        queueIndex: Int,
+        idPrefix: String = "queue",
+        action: CarPlayRowAction? = nil,
+    ) -> CarPlayRow {
         CarPlayRow(
-            id: "queue-\(queueIndex)-\(track.id)",
+            id: "\(idPrefix)-\(queueIndex)-\(track.id)",
             title: track.title.sanitizedTrackTitle,
             detail: [track.artistName, track.albumName ?? ""].joinedForDisplay,
             artwork: queueArtwork(for: track),
-            action: .skipToQueueTrack(trackID: track.id, queueIndex: queueIndex),
+            action: action ?? .skipToQueueTrack(trackID: track.id, queueIndex: queueIndex),
             trackID: track.id,
         )
     }
@@ -269,14 +274,11 @@ nonisolated enum CarPlayContentBuilder {
             )
         }
 
-        let current = queue[playerIndex]
-        let currentRow = CarPlayRow(
-            id: "current-\(playerIndex)-\(current.id)",
-            title: current.title.sanitizedTrackTitle,
-            detail: [current.artistName, current.albumName ?? ""].joinedForDisplay,
-            artwork: queueArtwork(for: current),
+        let currentRow = queueRow(
+            queue[playerIndex],
+            queueIndex: playerIndex,
+            idPrefix: "current",
             action: .showNowPlaying,
-            trackID: current.id,
         )
         let upcomingRows = (playerIndex + 1 ..< queue.count).map { queueRow(queue[$0], queueIndex: $0) }
         let sections = [
@@ -326,10 +328,10 @@ nonisolated enum CarPlayContentBuilder {
     // MARK: - Shared
 
     static func playbackSection(play: CarPlayRowAction, shuffle: CarPlayRowAction) -> CarPlaySection {
-        CarPlaySection(rows: [
-            CarPlayRow(id: "play", title: String(localized: "Play"), artwork: .symbol("play.fill"), action: play),
-            CarPlayRow(id: "shuffle", title: String(localized: "Shuffle"), artwork: .symbol("shuffle"), action: shuffle),
-        ], style: .playbackActions)
+        let rows = zip(["play", "shuffle"], playbackButtons(play: play, shuffle: shuffle)).map { id, button in
+            CarPlayRow(id: id, title: button.title, artwork: .symbol(button.symbolName), action: button.action)
+        }
+        return CarPlaySection(rows: rows, style: .playbackActions)
     }
 
     static func playbackButtons(play: CarPlayRowAction, shuffle: CarPlayRowAction) -> [CarPlayListHeader.Button] {

@@ -1,4 +1,3 @@
-@preconcurrency import AVFoundation
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
@@ -23,26 +22,13 @@ struct LyricsReloadServiceTests {
             makeMockTrack(trackID: "1692905594"),
             into: database,
         )
-        let fileURL = paths.absoluteAudioURL(for: ingested.relativePath)
         let embeddedLyrics = "[00:01.00]Line one\n[00:05.00]Line two"
-        try await ExportMetadataProcessor.embedExportMetadata(
-            ExportMetadataProcessor.ExportInfo(
-                trackID: "1692905594",
-                albumID: "1692905593",
-                artworkURL: nil,
-                lyrics: embeddedLyrics,
-                title: ingested.title,
-                artistName: ingested.artistName,
-                albumName: ingested.albumTitle,
-            ),
-            into: fileURL,
-        )
+        try await embedLyrics(embeddedLyrics, into: ingested, paths: paths)
 
         let service = LyricsReloadService(
             apiClient: apiClient,
             lyricsCacheStore: store,
             database: database,
-            paths: paths,
         )
 
         let expectation = NotificationExpectation(name: .lyricsDidUpdate)
@@ -69,20 +55,8 @@ struct LyricsReloadServiceTests {
             makeMockTrack(trackID: "1692905595"),
             into: database,
         )
-        let fileURL = paths.absoluteAudioURL(for: ingested.relativePath)
         let freshLyrics = "[00:10.00]Fresh line"
-        try await ExportMetadataProcessor.embedExportMetadata(
-            ExportMetadataProcessor.ExportInfo(
-                trackID: "1692905595",
-                albumID: "1692905593",
-                artworkURL: nil,
-                lyrics: freshLyrics,
-                title: ingested.title,
-                artistName: ingested.artistName,
-                albumName: ingested.albumTitle,
-            ),
-            into: fileURL,
-        )
+        try await embedLyrics(freshLyrics, into: ingested, paths: paths)
 
         try store.saveLyrics("[00:00.00]Stale line", for: ingested.trackID)
 
@@ -90,7 +64,6 @@ struct LyricsReloadServiceTests {
             apiClient: apiClient,
             lyricsCacheStore: store,
             database: database,
-            paths: paths,
         )
 
         _ = try await service.reloadLyrics(for: ingested.trackID)
@@ -112,7 +85,6 @@ struct LyricsReloadServiceTests {
             apiClient: makeAPIClient(),
             lyricsCacheStore: store,
             database: database,
-            paths: paths,
         )
         let result = try await service.rebuildAllLyricsIndex()
 
@@ -135,7 +107,6 @@ struct LyricsReloadServiceTests {
             apiClient: makeAPIClient(),
             lyricsCacheStore: store,
             database: database,
-            paths: paths,
         )
         _ = try await service.rebuildAllLyricsIndex()
 
@@ -159,7 +130,6 @@ struct LyricsReloadServiceTests {
             apiClient: server.makeAPIClient(),
             lyricsCacheStore: store,
             database: database,
-            paths: paths,
         )
         let result = try await service.rebuildAllLyricsIndex()
 
@@ -189,7 +159,6 @@ struct LyricsReloadServiceTests {
             apiClient: apiClient,
             lyricsCacheStore: store,
             database: database,
-            paths: paths,
         )
         let result = try await service.reloadLyrics(for: ingested.trackID, forceRemoteFetch: true)
 
@@ -211,7 +180,6 @@ struct LyricsReloadServiceTests {
             apiClient: makeAPIClient(),
             lyricsCacheStore: store,
             database: database,
-            paths: paths,
         )
         _ = try await service.rebuildAllLyricsIndex()
 
@@ -227,7 +195,7 @@ struct LyricsReloadServiceTests {
             title: "Song",
             artistName: "Artist",
         )
-        let menu = providerWithout.menu(for: entry, context: .library)
+        let menu = providerWithout.menu(for: entry)
         let titles = collectMenuActionTitles(menu)
         #expect(!titles.contains(String(localized: "Reload Lyrics")))
     }
@@ -267,8 +235,7 @@ private final class NotificationExpectation: @unchecked Sendable {
 }
 
 @MainActor
-private func collectMenuActionTitles(_ menu: UIMenu?) -> [String] {
-    guard let menu else { return [] }
+private func collectMenuActionTitles(_ menu: UIMenu) -> [String] {
     var titles: [String] = []
     for element in menu.children {
         if let action = element as? UIAction {

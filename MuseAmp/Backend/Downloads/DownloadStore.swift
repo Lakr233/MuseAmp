@@ -19,48 +19,37 @@ final nonisolated class DownloadStore {
 
     // MARK: - Download Jobs (active/in-progress only)
 
-    func allRecords() -> [DownloadJob] {
-        do { return try database.allDownloadJobs() }
-        catch { AppLog.error(self, "allRecords failed: \(error)"); return [] }
-    }
-
     func activeRecords() -> [DownloadJob] {
-        do { return try database.activeDownloadJobs() }
-        catch { AppLog.error(self, "activeRecords failed: \(error)"); return [] }
+        query("activeRecords failed", fallback: []) {
+            try database.databaseManager.activeDownloads()
+        }
     }
 
     func failedRecords() -> [DownloadJob] {
-        do { return try database.failedDownloadJobs() }
-        catch { AppLog.error(self, "failedRecords failed: \(error)"); return [] }
-    }
-
-    func activeCount() -> Int {
-        activeRecords().count
-    }
-
-    func hasRecord(trackID: String) -> Bool {
-        do { return try database.hasDownloadRecord(trackID: trackID) }
-        catch { AppLog.error(self, "hasRecord failed trackID=\(trackID): \(error)"); return false }
-    }
-
-    func record(id: String) -> DownloadJob? {
-        do { return try database.downloadJob(id: id) }
-        catch { AppLog.error(self, "record(id:) failed id=\(id): \(error)"); return nil }
+        query("failedRecords failed", fallback: []) {
+            try database.databaseManager.failedDownloads()
+        }
     }
 
     func record(trackID: String) -> DownloadJob? {
-        do { return try database.downloadJob(trackID: trackID) }
-        catch { AppLog.error(self, "record(trackID:) failed trackID=\(trackID): \(error)"); return nil }
+        query("record(trackID:) failed trackID=\(trackID)", fallback: nil) {
+            try database.databaseManager.allDownloads().first(where: { $0.trackID == trackID })
+        }
     }
 
     func upsert(_ job: DownloadJob) {
-        do { try database.upsertDownloadJob(job) }
-        catch { AppLog.error(self, "upsert failed id=\(job.jobID): \(error)") }
+        query("upsert failed id=\(job.jobID)", fallback: ()) {
+            _ = try database.databaseManager.sendSynchronously(.upsertDownloadJob(job))
+        }
     }
 
     func deleteRecords(trackIDs: [String]) {
-        do { try database.deleteDownloadRecords(trackIDs: trackIDs) }
-        catch { AppLog.error(self, "deleteRecords failed count=\(trackIDs.count): \(error)") }
+        guard !trackIDs.isEmpty else {
+            return
+        }
+        query("deleteRecords failed count=\(trackIDs.count)", fallback: ()) {
+            _ = try database.databaseManager.sendSynchronously(.deleteDownloadJobs(trackIDs: trackIDs))
+        }
     }
 
     // MARK: - Downloaded Status (from tracks table)
@@ -78,36 +67,34 @@ final nonisolated class DownloadStore {
         return exists
     }
 
-    func storageSize(forTrackIDs trackIDs: Set<String>, audioDirectory _: URL) -> Int64 {
-        do {
-            let allTracks = try database.allTracks()
-            var total: Int64 = 0
-            for track in allTracks where trackIDs.contains(track.trackID) {
-                let fileURL = paths.absoluteAudioURL(for: track.relativePath)
-                guard FileManager.default.fileExists(atPath: fileURL.path) else {
-                    continue
-                }
-                total += track.fileSizeBytes
-            }
-            return total
-        } catch {
-            AppLog.error(self, "storageSize failed: \(error)")
-            return 0
-        }
+    func storageSize(forTrackIDs trackIDs: Set<String>) -> Int64 {
+        storageSize("storageSize failed") { trackIDs.contains($0.trackID) }
     }
 
     func localLibraryStorageSize() -> Int64 {
-        do {
-            return try database.allTracks().reduce(into: Int64.zero) { total, track in
-                let fileURL = paths.absoluteAudioURL(for: track.relativePath)
-                guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        storageSize("localLibraryStorageSize failed") { _ in true }
+    }
+
+    private func storageSize(_ label: String, matching predicate: (AudioTrackRecord) -> Bool) -> Int64 {
+        query(label, fallback: 0) {
+            try database.allTracks().reduce(into: Int64.zero) { total, track in
+                guard predicate(track) else {
                     return
                 }
-                total += track.fileSizeBytes
+                let fileURL = paths.absoluteAudioURL(for: track.relativePath)
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    total += track.fileSizeBytes
+                }
             }
+        }
+    }
+
+    private func query<T>(_ label: String, fallback: T, _ body: () throws -> T) -> T {
+        do {
+            return try body()
         } catch {
-            AppLog.error(self, "localLibraryStorageSize failed: \(error)")
-            return 0
+            AppLog.error(self, "\(label): \(error)")
+            return fallback
         }
     }
 }

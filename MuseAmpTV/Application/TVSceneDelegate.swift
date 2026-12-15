@@ -44,12 +44,9 @@ final class TVSceneDelegate: UIResponder, UIWindowSceneDelegate {
             bindPlaybackActivityHold(using: context)
             let rootController = TVRootViewController(context: context)
             rootController.loadViewIfNeeded()
-            UIView.transition(
-                with: window,
-                duration: 0.35,
-                options: [.transitionCrossDissolve, .beginFromCurrentState, .allowUserInteraction],
-                animations: { window.rootViewController = rootController },
-            )
+            Interface.transition(with: window, duration: 0.35) {
+                window.rootViewController = rootController
+            }
         }
         window.rootViewController = bootController
         window.makeKeyAndVisible()

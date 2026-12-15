@@ -70,54 +70,21 @@ nonisolated enum LibrarySortOrder {
     ) -> [AlbumGroup] {
         switch option {
         case .album:
-            sortedAlbumsByTitle(albums)
+            sortByText(albums, keys: [\.albumTitle, \.artistName])
         case .artist:
-            albums.sorted {
-                let artistOrder = $0.artistName.localizedCaseInsensitiveCompare($1.artistName)
-                if artistOrder != .orderedSame {
-                    return artistOrder == .orderedAscending
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
+            sortByText(albums, keys: [\.artistName, \.albumTitle])
         case .recentlyModified:
-            albums.sorted {
-                let lhs = $0.latestModifiedAt ?? .distantPast
-                let rhs = $1.latestModifiedAt ?? .distantPast
-                if lhs != rhs {
-                    return lhs > rhs
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
+            sortByDescending(albums, value: { $0.latestModifiedAt ?? .distantPast }, tieBreaker: \.albumTitle)
         case .recentlyPlayed:
             // An album's recency is the latest play of any of its songs; albums
             // never played keep the default (album title) order after the played ones.
-            PlayHistoryStore.sortedByRecentlyPlayed(sortedAlbumsByTitle(albums)) {
+            PlayHistoryStore.sortedByRecentlyPlayed(sortByText(albums, keys: [\.albumTitle, \.artistName])) {
                 albumLastPlayedDates[$0.albumID]
             }
         case .trackCount:
-            albums.sorted {
-                if $0.trackCount != $1.trackCount {
-                    return $0.trackCount > $1.trackCount
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
+            sortByDescending(albums, value: \.trackCount, tieBreaker: \.albumTitle)
         case .duration:
-            albums.sorted {
-                if $0.totalDurationSeconds != $1.totalDurationSeconds {
-                    return $0.totalDurationSeconds > $1.totalDurationSeconds
-                }
-                return $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle) == .orderedAscending
-            }
-        }
-    }
-
-    private static func sortedAlbumsByTitle(_ albums: [AlbumGroup]) -> [AlbumGroup] {
-        albums.sorted {
-            let titleOrder = $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle)
-            if titleOrder != .orderedSame {
-                return titleOrder == .orderedAscending
-            }
-            return $0.artistName.localizedCaseInsensitiveCompare($1.artistName) == .orderedAscending
+            sortByDescending(albums, value: \.totalDurationSeconds, tieBreaker: \.albumTitle)
         }
     }
 
@@ -130,19 +97,9 @@ nonisolated enum LibrarySortOrder {
     ) -> [AudioTrackRecord] {
         switch option {
         case .title:
-            sortedTracksByTitle(tracks)
+            sortByText(tracks, keys: [\.title, \.artistName])
         case .artist:
-            tracks.sorted {
-                let artistOrder = $0.artistName.localizedCaseInsensitiveCompare($1.artistName)
-                if artistOrder != .orderedSame {
-                    return artistOrder == .orderedAscending
-                }
-                let albumOrder = $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle)
-                if albumOrder != .orderedSame {
-                    return albumOrder == .orderedAscending
-                }
-                return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-            }
+            sortByText(tracks, keys: [\.artistName, \.albumTitle, \.title])
         case .album:
             tracks.sorted {
                 let albumOrder = $0.albumTitle.localizedCaseInsensitiveCompare($1.albumTitle)
@@ -159,26 +116,11 @@ nonisolated enum LibrarySortOrder {
             tracks.sorted { $0.fileModifiedAt > $1.fileModifiedAt }
         case .recentlyPlayed:
             // Songs never played keep the default (title) order after the played ones.
-            PlayHistoryStore.sortedByRecentlyPlayed(sortedTracksByTitle(tracks)) {
+            PlayHistoryStore.sortedByRecentlyPlayed(sortByText(tracks, keys: [\.title, \.artistName])) {
                 trackLastPlayedDates[$0.trackID]
             }
         case .duration:
-            tracks.sorted {
-                if $0.durationSeconds != $1.durationSeconds {
-                    return $0.durationSeconds > $1.durationSeconds
-                }
-                return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-            }
-        }
-    }
-
-    private static func sortedTracksByTitle(_ tracks: [AudioTrackRecord]) -> [AudioTrackRecord] {
-        tracks.sorted {
-            let titleOrder = $0.title.localizedCaseInsensitiveCompare($1.title)
-            if titleOrder != .orderedSame {
-                return titleOrder == .orderedAscending
-            }
-            return $0.artistName.localizedCaseInsensitiveCompare($1.artistName) == .orderedAscending
+            sortByDescending(tracks, value: \.durationSeconds, tieBreaker: \.title)
         }
     }
 
@@ -190,39 +132,46 @@ nonisolated enum LibrarySortOrder {
     ) -> [Playlist] {
         switch option {
         case .name:
-            playlists.sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
+            sortByText(playlists, keys: [\.name])
         case .trackCount:
-            playlists.sorted {
-                if $0.songs.count != $1.songs.count {
-                    return $0.songs.count > $1.songs.count
-                }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
+            sortByDescending(playlists, value: { $0.songs.count }, tieBreaker: \.name)
         case .duration:
-            playlists.sorted {
-                let d0 = $0.songs.reduce(0) { $0 + ($1.durationMillis ?? 0) }
-                let d1 = $1.songs.reduce(0) { $0 + ($1.durationMillis ?? 0) }
-                if d0 != d1 {
-                    return d0 > d1
-                }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
+            sortByDescending(
+                playlists,
+                value: { $0.songs.reduce(0) { $0 + ($1.durationMillis ?? 0) } },
+                tieBreaker: \.name,
+            )
         case .recentlyModified:
-            playlists.sorted {
-                if $0.updatedAt != $1.updatedAt {
-                    return $0.updatedAt > $1.updatedAt
-                }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
+            sortByDescending(playlists, value: \.updatedAt, tieBreaker: \.name)
         case .recentlyCreated:
-            playlists.sorted {
-                if $0.createdAt != $1.createdAt {
-                    return $0.createdAt > $1.createdAt
+            sortByDescending(playlists, value: \.createdAt, tieBreaker: \.name)
+        }
+    }
+
+    private static func sortByText<T>(_ items: [T], keys: [(T) -> String]) -> [T] {
+        items.sorted { lhs, rhs in
+            for key in keys {
+                let order = key(lhs).localizedCaseInsensitiveCompare(key(rhs))
+                if order != .orderedSame {
+                    return order == .orderedAscending
                 }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
+            return false
+        }
+    }
+
+    private static func sortByDescending<T>(
+        _ items: [T],
+        value: (T) -> some Comparable,
+        tieBreaker: (T) -> String,
+    ) -> [T] {
+        items.sorted { lhs, rhs in
+            let leftValue = value(lhs)
+            let rightValue = value(rhs)
+            if leftValue != rightValue {
+                return leftValue > rightValue
+            }
+            return tieBreaker(lhs).localizedCaseInsensitiveCompare(tieBreaker(rhs)) == .orderedAscending
         }
     }
 }

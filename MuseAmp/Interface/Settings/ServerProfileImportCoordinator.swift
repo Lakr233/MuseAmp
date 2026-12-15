@@ -5,50 +5,27 @@
 //  Created by OpenAI on 2026/04/15.
 //
 
-import AlertController
 import UIKit
 import UniformTypeIdentifiers
 
 @MainActor
 final class ServerProfileImportCoordinator: NSObject {
     private weak var viewController: UIViewController?
+    private let environment: AppEnvironment
     private let onConfigurationChanged: @MainActor () -> Void
-    private let validateConfiguration: @MainActor (SubsonicConfiguration) async throws -> Void
 
     init(
         viewController: UIViewController?,
-        environment: AppEnvironment?,
+        environment: AppEnvironment,
         onConfigurationChanged: @escaping @MainActor () -> Void = {},
-        validateConfiguration: (@MainActor (SubsonicConfiguration) async throws -> Void)? = nil,
     ) {
         self.viewController = viewController
+        self.environment = environment
         self.onConfigurationChanged = onConfigurationChanged
-        self.validateConfiguration = validateConfiguration ?? { [weak environment] configuration in
-            guard let environment else {
-                throw ServerProfileImportFlowError.servicesUnavailable
-            }
-
-            let previousConfiguration = AppPreferences.currentSubsonicConfiguration
-            AppPreferences.setSubsonicConfiguration(configuration)
-
-            do {
-                try await environment.apiClient.ping()
-            } catch {
-                if let previousConfiguration {
-                    AppPreferences.setSubsonicConfiguration(previousConfiguration)
-                } else {
-                    AppPreferences.clearSubsonicConfiguration()
-                }
-                throw error
-            }
-        }
     }
 
     func presentImportPicker() {
-        guard let viewController else {
-            return
-        }
-
+        guard let viewController else { return }
         let subsonicType = UTType("wiki.qaq.museamp.subsonicconfig") ?? .json
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, subsonicType])
         picker.delegate = self
@@ -57,10 +34,7 @@ final class ServerProfileImportCoordinator: NSObject {
     }
 
     func presentImportConfirmation(forFileURL url: URL) {
-        guard let viewController else {
-            return
-        }
-
+        guard let viewController else { return }
         ConfirmationAlertPresenter.present(
             on: viewController,
             title: String(localized: "Server Profile"),
@@ -74,12 +48,7 @@ final class ServerProfileImportCoordinator: NSObject {
     }
 
     func importServerProfile(fromJSONText text: String) async {
-        do {
-            let configuration = try parseServerProfile(from: Data(text.utf8))
-            try await validateAndPersistServerProfile(configuration)
-        } catch {
-            presentServerProfileError(error)
-        }
+        await importServerProfile(from: Data(text.utf8))
     }
 
     func importServerProfile(fromFileURL url: URL) async {
@@ -91,9 +60,7 @@ final class ServerProfileImportCoordinator: NSObject {
         }
 
         do {
-            let data = try Data(contentsOf: url)
-            let configuration = try parseServerProfile(from: data)
-            try await validateAndPersistServerProfile(configuration)
+            try await importServerProfileThrowing(from: Data(contentsOf: url))
         } catch {
             presentServerProfileError(error)
         }
@@ -110,23 +77,19 @@ final class ServerProfileImportCoordinator: NSObject {
             jsonObject["profile"] as? [String: Any],
         ].compactMap(\.self)
 
-        let serverValue = firstStringValue(
+        guard let serverValue = firstStringValue(
             for: ["serverurl", "server", "baseurl", "url", "host"],
             in: candidateObjects,
-        )
-        let username = firstStringValue(for: ["username", "user"], in: candidateObjects)
-        let password = firstStringValue(for: ["password", "pass"], in: candidateObjects)
-
-        guard let serverValue else {
+        ) else {
             throw ServerProfileImportError.missingServerURL
         }
         guard let baseURL = AppPreferences.normalizeSubsonicServerURL(serverValue) else {
             throw ServerProfileImportError.invalidServerURL
         }
-        guard let username else {
+        guard let username = firstStringValue(for: ["username", "user"], in: candidateObjects) else {
             throw ServerProfileImportError.missingUsername
         }
-        guard let password else {
+        guard let password = firstStringValue(for: ["password", "pass"], in: candidateObjects) else {
             throw ServerProfileImportError.missingPassword
         }
 
@@ -136,9 +99,7 @@ final class ServerProfileImportCoordinator: NSObject {
     func exportServerConfiguration() {
         guard let viewController,
               let configuration = AppPreferences.currentSubsonicConfiguration
-        else {
-            return
-        }
+        else { return }
 
         do {
             let json: [String: Any] = [
@@ -149,27 +110,16 @@ final class ServerProfileImportCoordinator: NSObject {
                 ],
             ]
             let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
-
-            let tempDir = FileManager.default.temporaryDirectory
-            let fileURL = tempDir.appendingPathComponent("server.subsonicconfig")
+            let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("server.subsonicconfig")
             try data.write(to: fileURL)
-
-            let activityVC = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-            if let popover = activityVC.popoverPresentationController {
-                popover.sourceView = viewController.view
-                popover.sourceRect = viewController.view.bounds
-            }
-            viewController.present(activityVC, animated: true)
+            ActivitySheetPresenter.present(on: viewController, items: [fileURL])
         } catch {
             presentServerProfileError(error)
         }
     }
 
     func confirmClearServerProfile() {
-        guard let viewController else {
-            return
-        }
-
+        guard let viewController else { return }
         ConfirmationAlertPresenter.present(
             on: viewController,
             title: String(localized: "Delete Configuration"),
@@ -192,10 +142,7 @@ final class ServerProfileImportCoordinator: NSObject {
 
 extension ServerProfileImportCoordinator: UIDocumentPickerDelegate {
     func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else {
-            return
-        }
-
+        guard let url = urls.first else { return }
         Task { @MainActor [weak self] in
             await self?.importServerProfile(fromFileURL: url)
         }
@@ -203,28 +150,50 @@ extension ServerProfileImportCoordinator: UIDocumentPickerDelegate {
 }
 
 private extension ServerProfileImportCoordinator {
+    func importServerProfile(from data: Data) async {
+        do {
+            try await importServerProfileThrowing(from: data)
+        } catch {
+            presentServerProfileError(error)
+        }
+    }
+
+    func importServerProfileThrowing(from data: Data) async throws {
+        let configuration = try parseServerProfile(from: data)
+        let previousConfiguration = AppPreferences.currentSubsonicConfiguration
+        AppPreferences.setSubsonicConfiguration(configuration)
+
+        do {
+            try await environment.apiClient.ping()
+        } catch {
+            if let previousConfiguration {
+                AppPreferences.setSubsonicConfiguration(previousConfiguration)
+            } else {
+                AppPreferences.clearSubsonicConfiguration()
+            }
+            throw error
+        }
+
+        onConfigurationChanged()
+        presentServerProfileAlert(
+            title: String(localized: "Server Verified"),
+            message: String(localized: "The Subsonic server profile was imported and verified."),
+        )
+    }
+
     func firstStringValue(for keys: [String], in objects: [[String: Any]]) -> String? {
         for object in objects {
             let normalized = Dictionary(uniqueKeysWithValues: object.map { ($0.key.lowercased(), $0.value) })
             for key in keys {
                 if let value = normalized[key] as? String {
                     let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.isEmpty == false {
+                    if !trimmed.isEmpty {
                         return trimmed
                     }
                 }
             }
         }
         return nil
-    }
-
-    func validateAndPersistServerProfile(_ configuration: SubsonicConfiguration) async throws {
-        try await validateConfiguration(configuration)
-        onConfigurationChanged()
-        presentServerProfileAlert(
-            title: String(localized: "Server Verified"),
-            message: String(localized: "The Subsonic server profile was imported and verified."),
-        )
     }
 
     func presentServerProfileError(_ error: Error) {
@@ -235,16 +204,8 @@ private extension ServerProfileImportCoordinator {
     }
 
     func presentServerProfileAlert(title: String, message: String) {
-        guard let viewController else {
-            return
-        }
-
-        let alert = AlertViewController(title: .init(title), message: .init(message)) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
-        }
-        viewController.present(alert, animated: true)
+        guard let viewController else { return }
+        ConfirmationAlertPresenter.presentNotice(on: viewController, title: title, message: message)
     }
 }
 
@@ -267,17 +228,6 @@ private enum ServerProfileImportError: LocalizedError {
             String(localized: "The imported JSON must include a username field.")
         case .missingPassword:
             String(localized: "The imported JSON must include a password field.")
-        }
-    }
-}
-
-private enum ServerProfileImportFlowError: LocalizedError {
-    case servicesUnavailable
-
-    var errorDescription: String? {
-        switch self {
-        case .servicesUnavailable:
-            String(localized: "Server profile import is unavailable because the app services are not ready.")
         }
     }
 }

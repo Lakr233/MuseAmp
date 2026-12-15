@@ -6,69 +6,28 @@
 //
 
 import MuseAmpDatabaseKit
+import SnapKit
 import SubsonicClientKit
 import UIKit
 
-extension SearchViewController: UITableViewDelegate, UITableViewDataSource {
-    func numberOfSections(in tableView: UITableView) -> Int {
-        guard tableView === historyTableView else { return 0 }
-        return 1
-    }
-
-    func tableView(_ tableView: UITableView, numberOfRowsInSection _: Int) -> Int {
-        guard tableView === historyTableView else { return 0 }
-        return searchHistory.count
-    }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "HistoryCell", for: indexPath)
-        guard searchHistory.indices.contains(indexPath.row) else {
-            return cell
-        }
-        var config = cell.defaultContentConfiguration()
-        config.image = UIImage(systemName: "clock.arrow.circlepath")
-        config.text = searchHistory[indexPath.row]
-        config.imageProperties.tintColor = .secondaryLabel
-        cell.contentConfiguration = config
-        return cell
-    }
-
+extension SearchViewController: UITableViewDelegate {
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         if tableView === historyTableView {
             guard !searchHistory.isEmpty else { return nil }
             let headerView = tableView.dequeueReusableHeaderFooterView(
                 withIdentifier: SearchSectionHeaderView.reuseID,
             ) as! SearchSectionHeaderView
-            headerView.configure(
-                title: String(localized: "Recent"),
-                accessoryTitle: String(localized: "Clear"),
-            )
-            headerView.setAccessoryAction(UIAction { [weak self] _ in
-                self?.clearHistory()
-            })
+            headerView.configure(title: String(localized: "Recent"), accessoryTitle: String(localized: "Clear"))
+            headerView.setAccessoryAction(UIAction { [weak self] _ in self?.clearHistory() })
             return headerView
         }
 
-        guard diffableDataSource.snapshot().sectionIdentifiers.indices.contains(section) else {
-            return nil
-        }
-
-        let title: String
-        switch diffableDataSource.snapshot().sectionIdentifiers[section] {
-        case .albums:
-            title = String(localized: "Albums")
-        case .songs:
-            title = String(localized: "Songs")
-        case .lyrics:
-            title = String(localized: "Lyrics")
-        case .loading:
-            return nil
-        }
-
+        let sections = diffableDataSource.snapshot().sectionIdentifiers
+        guard sections.indices.contains(section) else { return nil }
         let headerView = tableView.dequeueReusableHeaderFooterView(
             withIdentifier: SearchSectionHeaderView.reuseID,
         ) as! SearchSectionHeaderView
-        headerView.configure(title: title)
+        headerView.configure(title: sections[section].title)
         return headerView
     }
 
@@ -76,10 +35,7 @@ extension SearchViewController: UITableViewDelegate, UITableViewDataSource {
         tableView.deselectRow(at: indexPath, animated: true)
 
         if tableView === historyTableView {
-            guard searchHistory.indices.contains(indexPath.row) else {
-                return
-            }
-            let query = searchHistory[indexPath.row]
+            guard let query = historyDataSource.itemIdentifier(for: indexPath) else { return }
             searchController.searchBar.text = query
             searchController.isActive = true
             performSearch(query: query)
@@ -89,16 +45,14 @@ extension SearchViewController: UITableViewDelegate, UITableViewDataSource {
 
         guard let item = diffableDataSource.itemIdentifier(for: indexPath) else { return }
         switch item {
-        case .loadingIndicator:
-            break
         case let .showMore(section):
             loadMore(section: section)
         case let .album(id):
             guard let album = searchState.albums.items.first(where: { $0.id == id }) else { return }
-            navigationController?.pushViewController(AlbumDetailViewController(album: album, environment: environment), animated: true)
+            menus.albumNavigation.pushAlbumDetail(album: album)
         case let .song(id):
             guard let song = searchState.songs.items.first(where: { $0.id == id }) else { return }
-            openAlbumForSong(song)
+            menus.albumNavigation.pushAlbumDetail(forCatalogSong: song)
         case let .lyricsMatch(id):
             guard let match = searchState.lyricsMatches.first(where: { $0.track.trackID == id }) else { return }
             playLyricsMatch(match)
@@ -112,9 +66,8 @@ extension SearchViewController: UITableViewDelegate, UITableViewDataSource {
     ) -> UIContextMenuConfiguration? {
         guard tableView === self.tableView,
               let item = diffableDataSource.itemIdentifier(for: indexPath)
-        else {
-            return nil
-        }
+        else { return nil }
+
         switch item {
         case let .song(id):
             guard let song = searchState.songs.items.first(where: { $0.id == id }) else { return nil }
@@ -126,7 +79,7 @@ extension SearchViewController: UITableViewDelegate, UITableViewDataSource {
             return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
                 self?.buildLyricsMatchMenu(for: match.track)
             }
-        case .album, .showMore, .loadingIndicator:
+        case .album, .showMore:
             return nil
         }
     }
@@ -148,12 +101,15 @@ extension SearchViewController: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard tableView === historyTableView else { return nil }
+        guard tableView === historyTableView,
+              let query = historyDataSource.itemIdentifier(for: indexPath)
+        else { return nil }
+
         let delete = UIContextualAction(style: .destructive, title: String(localized: "Delete")) { [weak self] _, _, completion in
             guard let self else { return completion(false) }
-            searchHistory.remove(at: indexPath.row)
+            searchHistory.removeAll { $0 == query }
             historyStore.save(searchHistory)
-            historyTableView.deleteRows(at: [indexPath], with: .automatic)
+            applyHistorySnapshot(animating: true)
             completion(true)
         }
         return UISwipeActionsConfiguration(actions: [delete])
@@ -162,73 +118,54 @@ extension SearchViewController: UITableViewDelegate, UITableViewDataSource {
 
 extension SearchViewController {
     func buildSongMenu(for song: CatalogSong) -> UIMenu {
-        let entry = song.playlistEntry()
-        var repairAction: UIAction?
-        if let localTrack = environment.libraryDatabase.trackOrNil(byID: song.id),
-           localTrack.trackID.isCatalogID || localTrack.albumID.isCatalogID
-        {
-            repairAction = TrackArtworkRepairPresenter.makeMenuAction { [weak self] _ in
-                guard let self else { return }
-                TrackArtworkRepairPresenter.present(
-                    on: self,
-                    track: localTrack,
-                    repairService: environment.trackArtworkRepairService,
-                )
-            }
-        }
-        return songContextMenuProvider.menu(
-            for: entry,
-            context: .search,
-            configuration: .init(
-                availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                showInAlbum: { [weak self] in
-                    self?.openAlbumForSong(song)
-                },
-                primaryActions: playbackMenuProvider.songPrimaryActions(
-                    trackProvider: { [weak self] in
-                        guard let self else { return nil }
-                        return song.playbackTrack(apiClient: apiClient)
-                    },
-                    queueProvider: { [weak self] in
-                        self?.searchPlaybackTracks() ?? []
-                    },
-                    sourceProvider: { [weak self] in
-                        .search(query: self?.searchState.currentQuery.nilIfEmpty)
-                    },
-                ),
-                secondaryActions: repairAction.map { [$0] } ?? [],
-            ),
-        ) ?? UIMenu()
+        buildTrackMenu(
+            for: song.playlistEntry(),
+            showInAlbum: { [weak self] in self?.menus.albumNavigation.pushAlbumDetail(forCatalogSong: song) },
+            trackProvider: { [weak self] in self.map { song.playbackTrack(apiClient: $0.apiClient) } },
+            queueProvider: { [weak self] in
+                guard let self else { return [] }
+                return searchState.songs.items.map { $0.playbackTrack(apiClient: apiClient) }
+            },
+            repairAction: LibraryUI.repairArtworkAction(forTrackID: song.id, on: self, environment: environment),
+        )
     }
 
     func buildLyricsMatchMenu(for track: AudioTrackRecord) -> UIMenu {
-        songContextMenuProvider.menu(
+        buildTrackMenu(
             for: track.playlistEntry,
-            context: .search,
+            showInAlbum: { [weak self] in
+                self?.menus.albumNavigation.pushAlbumDetail(
+                    songID: track.trackID,
+                    albumID: track.albumID,
+                    albumName: track.albumTitle,
+                    artistName: track.artistName,
+                )
+            },
+            trackProvider: { [weak self] in self.map { track.playbackTrack(paths: $0.environment.paths) } },
+            queueProvider: { [weak self] in self?.lyricsMatchPlaybackTracks() ?? [] },
+        )
+    }
+
+    private func buildTrackMenu(
+        for entry: PlaylistEntry,
+        showInAlbum: @escaping () -> Void,
+        trackProvider: @escaping () -> PlaybackTrack?,
+        queueProvider: @escaping () -> [PlaybackTrack],
+        repairAction: UIAction? = nil,
+    ) -> UIMenu {
+        menus.songContext.menu(
+            for: entry,
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                showInAlbum: { [weak self] in
-                    self?.albumNavigationHelper.pushAlbumDetail(
-                        songID: track.trackID,
-                        albumID: track.albumID,
-                        albumName: track.albumTitle,
-                        artistName: track.artistName,
-                    )
-                },
-                primaryActions: playbackMenuProvider.songPrimaryActions(
-                    trackProvider: { [weak self] in
-                        guard let self else { return nil }
-                        return track.playbackTrack(paths: environment.paths)
-                    },
-                    queueProvider: { [weak self] in
-                        self?.lyricsMatchPlaybackTracks() ?? []
-                    },
-                    sourceProvider: { [weak self] in
-                        .search(query: self?.searchState.currentQuery.nilIfEmpty)
-                    },
+                showInAlbum: showInAlbum,
+                primaryActions: menus.playback.songPrimaryActions(
+                    trackProvider: trackProvider,
+                    queueProvider: queueProvider,
+                    sourceProvider: { [weak self] in .search(query: self?.searchState.currentQuery.nilIfEmpty) },
                 ),
+                secondaryActions: repairAction.map { [$0] } ?? [],
             ),
-        ) ?? UIMenu()
+        )
     }
 
     func playLyricsMatch(_ match: LyricsSearchService.Match) {
@@ -249,34 +186,135 @@ extension SearchViewController {
         searchState.lyricsMatches.map { $0.track.playbackTrack(paths: environment.paths) }
     }
 
-    func openAlbumForSong(_ song: CatalogSong) {
-        albumNavigationHelper.pushAlbumDetail(forCatalogSong: song)
-    }
-
-    func searchPlaybackTracks() -> [PlaybackTrack] {
-        searchState.songs.items.map { $0.playbackTrack(apiClient: apiClient) }
-    }
-
     func loadHistory() {
-        searchHistory = historyStore.load()
+        var seen = Set<String>()
+        searchHistory = historyStore.load().filter { seen.insert($0).inserted }
+        applyHistorySnapshot(animating: false)
         updateHistoryVisibility()
     }
 
     func saveQuery(_ query: String) {
         searchHistory = historyStore.record(query, in: searchHistory)
-        historyTableView.reloadData()
+        applyHistorySnapshot(animating: false)
     }
 
     func clearHistory() {
         searchHistory.removeAll()
         historyStore.clear()
-        historyTableView.reloadData()
+        applyHistorySnapshot(animating: false)
         updateHistoryVisibility()
+    }
+
+    func applyHistorySnapshot(animating: Bool) {
+        var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+        if !searchHistory.isEmpty {
+            snapshot.appendSections([0])
+            snapshot.appendItems(searchHistory, toSection: 0)
+        }
+        historyDataSource.apply(snapshot, animatingDifferences: animating)
     }
 
     func updateHistoryVisibility() {
         let hasQuery = !(searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         historyTableView.isHidden = hasQuery
         tableView.isHidden = !hasQuery
+    }
+}
+
+// MARK: - Search Table Components
+
+@MainActor
+final class SearchHistoryCell: TableBaseCell {}
+
+@MainActor
+final class ShowMoreCell: TableBaseCell {
+    private let label: UILabel = {
+        let label = UILabel()
+        label.font = .systemFont(ofSize: 15, weight: .medium)
+        label.textColor = .tintColor
+        label.textAlignment = .center
+        label.text = String(localized: "Show More")
+        return label
+    }()
+
+    private let spinner: UIActivityIndicatorView = {
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.hidesWhenStopped = true
+        return spinner
+    }()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        contentView.addSubview(label)
+        contentView.addSubview(spinner)
+
+        label.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+            make.top.bottom.equalToSuperview().inset(InterfaceStyle.Spacing.small)
+        }
+        spinner.snp.makeConstraints { $0.center.equalToSuperview() }
+    }
+
+    func configure(isLoading: Bool) {
+        label.isHidden = isLoading
+        if isLoading {
+            spinner.startAnimating()
+        } else {
+            spinner.stopAnimating()
+        }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        spinner.stopAnimating()
+        label.isHidden = false
+    }
+}
+
+@MainActor
+final class SearchSectionHeaderView: UITableViewHeaderFooterView {
+    static let reuseID = "SearchSectionHeaderView"
+
+    private let accessoryButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.titleLabel?.font = .systemFont(ofSize: 15)
+        button.isHidden = true
+        return button
+    }()
+
+    override init(reuseIdentifier: String?) {
+        super.init(reuseIdentifier: reuseIdentifier)
+        contentView.addSubview(accessoryButton)
+        accessoryButton.snp.makeConstraints { make in
+            make.trailing.equalTo(contentView.layoutMarginsGuide.snp.trailing)
+            make.centerY.equalToSuperview()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError()
+    }
+
+    func configure(title: String, accessoryTitle: String? = nil) {
+        var config = defaultContentConfiguration()
+        config.text = title
+        config.textProperties.font = .systemFont(ofSize: 20, weight: .bold)
+        config.textProperties.color = .label
+        contentConfiguration = config
+
+        accessoryButton.setTitle(accessoryTitle, for: .normal)
+        accessoryButton.isHidden = accessoryTitle == nil
+    }
+
+    func setAccessoryAction(_ action: UIAction) {
+        accessoryButton.removeTarget(nil, action: nil, for: .allEvents)
+        accessoryButton.addAction(action, for: .touchUpInside)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        accessoryButton.removeTarget(nil, action: nil, for: .allEvents)
+        accessoryButton.isHidden = true
     }
 }

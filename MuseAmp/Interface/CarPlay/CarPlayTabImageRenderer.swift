@@ -63,7 +63,6 @@
             layout: Layout,
             traitCollection: UITraitCollection,
         ) -> UIImage {
-            let scale = max(traitCollection.displayScale, 1)
             let topInset = size.height * layout.topInset
             let band = CGRect(x: 0, y: topInset, width: size.width, height: size.height - topInset)
             let pill = CGRect(
@@ -72,37 +71,21 @@
                 width: band.width * layout.pillWidth,
                 height: band.height * layout.pillHeight,
             )
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = scale
-            format.opaque = false
-            let configuration = UIImage.SymbolConfiguration(pointSize: size.height * layout.glyphSize, weight: .regular)
-
-            let asset = UIImageAsset()
-            for style in [UIUserInterfaceStyle.light, .dark] {
-                let traits = UITraitCollection(traitsFrom: [
-                    UITraitCollection(userInterfaceStyle: style),
-                    UITraitCollection(displayScale: scale),
-                ])
+            let pointSize = size.height * layout.glyphSize
+            return CarPlayArtworkLoader.makeDynamicImage(size: size, traitCollection: traitCollection) { style, _ in
                 let look = look(for: style)
-                let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-                    if isSelected {
-                        look.pill.setFill()
-                        UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).fill()
-                    }
-                    guard let symbol = UIImage(systemName: symbolName, withConfiguration: configuration)?
-                        .withTintColor(look.glyph, renderingMode: .alwaysOriginal)
-                    else {
-                        return
-                    }
-                    let origin = CGPoint(
-                        x: band.midX - symbol.size.width / 2,
-                        y: band.midY - symbol.size.height / 2,
-                    )
-                    symbol.draw(in: CGRect(origin: origin, size: symbol.size))
+                if isSelected {
+                    look.pill.setFill()
+                    UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).fill()
                 }
-                asset.register(image, with: traits)
-            }
-            return asset.image(with: traitCollection).withRenderingMode(.alwaysOriginal)
+                CarPlayArtworkLoader.drawSymbol(
+                    symbolName,
+                    color: look.glyph,
+                    pointSize: pointSize,
+                    weight: .regular,
+                    in: band,
+                )
+            }.withRenderingMode(.alwaysOriginal)
         }
     }
 #endif

@@ -21,33 +21,17 @@
         static let maximumTemplateDepth = 5
 
         enum ListSource: Hashable {
-            case nowPlaying
-            case albums
-            case songs
-            case playlists
+            case tab(CarPlayRootTab)
             case albumDetail(albumID: String)
             case playlistDetail(id: UUID)
             case upNext
 
-            init(tab: CarPlayRootTab) {
-                switch tab {
-                case .nowPlaying:
-                    self = .nowPlaying
-                case .albums:
-                    self = .albums
-                case .songs:
-                    self = .songs
-                case .playlists:
-                    self = .playlists
-                }
-            }
-
             /// Lists of the queue, which change whenever playback moves.
             var followsPlayback: Bool {
                 switch self {
-                case .nowPlaying, .upNext:
+                case .tab(.nowPlaying), .upNext:
                     true
-                case .albums, .songs, .playlists, .albumDetail, .playlistDetail:
+                case .tab, .albumDetail, .playlistDetail:
                     false
                 }
             }
@@ -129,11 +113,7 @@
             artworkLoader.carTraitCollection = interfaceController.carTraitCollection
 
             let root = makeRootTemplate()
-            interfaceController.setRootTemplate(root, animated: false) { _, error in
-                if let error {
-                    AppLog.error(CarPlayTemplateCoordinator.self, "setRootTemplate failed error=\(error)")
-                }
-            }
+            interfaceController.setRootTemplate(root, animated: false, completion: Self.logIfFailed("setRootTemplate"))
 
             configureNowPlaying()
             observeChanges()
@@ -168,7 +148,7 @@
         /// is made, so it has none: the tab strip names the page.
         func makeRootTemplate() -> CPListTemplate {
             let template = CPListTemplate(title: nil, sections: [])
-            let list = ManagedList(source: ListSource(tab: tabSelection.selectedTab), template: template, isRoot: true)
+            let list = ManagedList(source: .tab(tabSelection.selectedTab), template: template, isRoot: true)
             managedLists.append(list)
             apply(content(for: list), to: list)
             return template
@@ -193,13 +173,13 @@
 
         func content(for source: ListSource, limits: CarPlayListLimits) -> CarPlayListContent {
             switch source {
-            case .nowPlaying:
+            case .tab(.nowPlaying):
                 provider.nowPlaying(limits: limits)
-            case .albums:
+            case .tab(.albums):
                 provider.albums(limits: limits)
-            case .songs:
+            case .tab(.songs):
                 provider.songs(limits: limits)
-            case .playlists:
+            case .tab(.playlists):
                 provider.playlists(limits: limits)
             case let .albumDetail(albumID):
                 provider.albumDetail(albumID: albumID, limits: limits)
@@ -284,7 +264,6 @@
             )
             item.playingIndicatorLocation = .trailing
             item.isPlaying = row.trackID != nil && row.trackID == playingTrackID
-            item.userInfo = row
             item.handler = { [weak self] _, completion in
                 guard let self else {
                     completion()
@@ -365,17 +344,9 @@
         func push(_ template: CPTemplate) {
             if interfaceController.templates.count >= Self.maximumTemplateDepth {
                 AppLog.info(self, "push reached maximum depth, returning to root first")
-                interfaceController.popToRootTemplate(animated: false) { _, error in
-                    if let error {
-                        AppLog.error(CarPlayTemplateCoordinator.self, "popToRootTemplate failed error=\(error)")
-                    }
-                }
+                interfaceController.popToRootTemplate(animated: false, completion: Self.logIfFailed("popToRootTemplate"))
             }
-            interfaceController.pushTemplate(template, animated: true) { _, error in
-                if let error {
-                    AppLog.error(CarPlayTemplateCoordinator.self, "pushTemplate failed error=\(error)")
-                }
-            }
+            interfaceController.pushTemplate(template, animated: true, completion: Self.logIfFailed("pushTemplate"))
         }
 
         /// Shows Now Playing, returning to it when it is already on the stack.
@@ -385,37 +356,36 @@
                 return
             }
             if interfaceController.templates.contains(where: { $0 === nowPlaying }) {
-                interfaceController.pop(to: nowPlaying, animated: true) { _, error in
-                    if let error {
-                        AppLog.error(CarPlayTemplateCoordinator.self, "pop to Now Playing failed error=\(error)")
-                    }
-                }
+                interfaceController.pop(to: nowPlaying, animated: true, completion: Self.logIfFailed("pop to Now Playing"))
                 return
             }
             push(nowPlaying)
+        }
+
+        private nonisolated static func logIfFailed(_ operation: String) -> @Sendable (Bool, (any Error)?) -> Void {
+            { _, error in
+                if let error {
+                    AppLog.error(CarPlayTemplateCoordinator.self, "\(operation) failed error=\(error)")
+                }
+            }
         }
 
         // MARK: - Updates
 
         func observeChanges() {
             let center = NotificationCenter.default
-            let libraryNames: [Notification.Name] = [.libraryDidSync, .playHistoryDidChange]
-            for name in libraryNames {
-                notificationTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            let libraryNotifications: [(Notification.Name, Any?)] = [
+                (.libraryDidSync, nil),
+                (.playHistoryDidChange, nil),
+                (.playlistsDidChange, environment.playlistStore),
+            ]
+            for (name, object) in libraryNotifications {
+                notificationTokens.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.scheduleRefresh(.library)
                     }
                 })
             }
-            notificationTokens.append(center.addObserver(
-                forName: .playlistsDidChange,
-                object: environment.playlistStore,
-                queue: .main,
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.scheduleRefresh(.library)
-                }
-            })
             notificationTokens.append(center.addObserver(
                 forName: .artworkDidUpdate,
                 object: nil,
@@ -484,6 +454,60 @@
                 if entry.item.isPlaying != isPlaying {
                     entry.item.isPlaying = isPlaying
                 }
+            }
+        }
+    }
+
+    /// The shared Now Playing template. Play, pause, skipping and the
+    /// progress bar come from the player's remote commands and now playing
+    /// info; this adds shuffle, repeat, Up Next and the album button.
+    extension CarPlayTemplateCoordinator: CPNowPlayingTemplateObserver {
+        func configureNowPlaying() {
+            let nowPlaying = CPNowPlayingTemplate.shared
+            nowPlaying.add(self)
+            let shuffleButton = CPNowPlayingShuffleButton { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.provider.toggleShuffle()
+                }
+            }
+            let repeatButton = CPNowPlayingRepeatButton { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.provider.cycleRepeatMode()
+                }
+            }
+            nowPlaying.updateNowPlayingButtons([shuffleButton, repeatButton])
+            updateNowPlayingTemplate()
+        }
+
+        func updateNowPlayingTemplate() {
+            let nowPlaying = CPNowPlayingTemplate.shared
+            let hasQueue = playingTrackID != nil
+            let hasAlbum = provider.currentAlbumID != nil
+            guard nowPlaying.isUpNextButtonEnabled != hasQueue
+                || nowPlaying.isAlbumArtistButtonEnabled != hasAlbum
+            else {
+                return
+            }
+            AppLog.info(self, "updateNowPlayingTemplate upNext=\(hasQueue) albumButton=\(hasAlbum)")
+            nowPlaying.isUpNextButtonEnabled = hasQueue
+            nowPlaying.isAlbumArtistButtonEnabled = hasAlbum
+        }
+
+        nonisolated func nowPlayingTemplateUpNextButtonTapped(_: CPNowPlayingTemplate) {
+            MainActor.assumeIsolated {
+                AppLog.info(self, "Up Next tapped")
+                pushList(.upNext)
+            }
+        }
+
+        nonisolated func nowPlayingTemplateAlbumArtistButtonTapped(_: CPNowPlayingTemplate) {
+            MainActor.assumeIsolated {
+                guard let albumID = provider.currentAlbumID else {
+                    AppLog.info(self, "Album button tapped without a library album")
+                    return
+                }
+                AppLog.info(self, "Album button tapped albumID=\(albumID)")
+                pushList(.albumDetail(albumID: albumID))
             }
         }
     }

@@ -3,8 +3,6 @@ import UIKit
 
 @MainActor
 final class NowPlayingQueueEmptyCell: TableBaseCell {
-    static let reuseID = "NowPlayingQueueEmptyCell"
-
     private let titleLabel: UILabel = {
         let label = UILabel()
         label.text = String(localized: "Queue is Empty")

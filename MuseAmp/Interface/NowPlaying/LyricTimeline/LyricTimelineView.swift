@@ -23,6 +23,13 @@ final class LyricTimelineView: UIView {
         case staticLine(Int, String)
     }
 
+    nonisolated enum RowID: Hashable, Sendable {
+        case spacer(Int)
+        case message(Int, String)
+        case line(row: Int, index: Int, text: String)
+        case staticLine(row: Int, index: Int, text: String)
+    }
+
     let tableView: UITableView = {
         let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
         tableView.backgroundColor = .clear
@@ -40,10 +47,18 @@ final class LyricTimelineView: UIView {
         return tableView
     }()
 
-    let topBlurView: EdgeFadeBlurView = .init(direction: .blurredTopClearBottom)
-    let bottomBlurView: EdgeFadeBlurView = .init(direction: .blurredBottomClearTop)
+    let topBlurView = EdgeFadeBlurView(direction: .blurredTopClearBottom)
+    let bottomBlurView = EdgeFadeBlurView(direction: .blurredBottomClearTop)
+
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, RowID>(
+        tableView: tableView,
+    ) { [weak self] tableView, indexPath, _ in
+        self?.makeCell(in: tableView, at: indexPath) ?? UITableViewCell()
+    }
 
     private(set) var items: [Item] = []
+    private var rowIDs: [RowID] = []
+    private var hasAppliedInitialSnapshot = false
     /// The timeline the visible items were built from. Tap/seek actions must
     /// use this exact instance: re-parsing lyrics from the cache can yield a
     /// different line set than what is rendered, breaking index-based seeks.
@@ -59,8 +74,11 @@ final class LyricTimelineView: UIView {
     }()
 
     var cancellables: Set<AnyCancellable> = []
+    let lyricsPhaseSubject = CurrentValueSubject<LyricsPhase, Never>(.pending)
     let focusSubject = PassthroughSubject<Void, Never>()
     let interactionSubject = PassthroughSubject<Void, Never>()
+    var lyricsLoadTask: Task<Void, Never>?
+    nonisolated(unsafe) var lyricsUpdateObserver: NSObjectProtocol?
     var userInteractionDeadline: Date = .distantPast
 
     /// The size the list was last laid out at; a change re-anchors the
@@ -82,30 +100,36 @@ final class LyricTimelineView: UIView {
         addSubview(bottomBlurView)
 
         tableView.register(LyricTimelineCell.self, forCellReuseIdentifier: String(describing: LyricTimelineCell.self))
-        tableView.register(StaticLyricCell.self, forCellReuseIdentifier: String(describing: StaticLyricCell.self))
         tableView.register(LyricTimelineSpacerCell.self, forCellReuseIdentifier: String(describing: LyricTimelineSpacerCell.self))
         tableView.register(LyricTimelineMessageCell.self, forCellReuseIdentifier: String(describing: LyricTimelineMessageCell.self))
-
-        tableView.dataSource = self
         tableView.delegate = self
+        dataSource.applySnapshotUsingReloadData(makeDiffSnapshot(for: []))
 
         tableView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
-
         topBlurView.snp.makeConstraints { make in
-            make.top.equalToSuperview()
-            make.leading.trailing.equalToSuperview()
+            make.top.leading.trailing.equalToSuperview()
             make.height.equalToSuperview().multipliedBy(Layout.topBlurFraction)
         }
-
         bottomBlurView.snp.makeConstraints { make in
-            make.leading.trailing.equalToSuperview()
-            make.bottom.equalToSuperview()
+            make.leading.trailing.bottom.equalToSuperview()
             make.height.equalToSuperview().multipliedBy(Layout.bottomBlurFraction)
         }
 
         bindDataSource()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError()
+    }
+
+    deinit {
+        lyricsLoadTask?.cancel()
+        if let lyricsUpdateObserver {
+            NotificationCenter.default.removeObserver(lyricsUpdateObserver)
+        }
     }
 
     override func layoutSubviews() {
@@ -115,12 +139,14 @@ final class LyricTimelineView: UIView {
         lastLayoutSize = bounds.size
         // The message row is sized from the list height in heightForRowAt,
         // which UITableView does not ask again on a height-only change.
-        let showsMessage = items.contains { item in
-            guard case .message = item else { return false }
-            return true
+        let showsMessage = items.contains {
+            if case .message = $0 {
+                return true
+            }
+            return false
         }
         if showsMessage {
-            tableView.reloadData()
+            dataSource.applySnapshotUsingReloadData(dataSource.snapshot())
         }
         focusSubject.send()
     }
@@ -135,7 +161,7 @@ final class LyricTimelineView: UIView {
 
     func applySnapshot(_ snapshot: Snapshot) {
         let newItems = snapshot.items
-
+        let nextRowIDs = Self.makeRowIDs(for: newItems)
         let oldHadContent = items.contains { Self.isContentItem($0) }
         let newHasContent = newItems.contains { Self.isContentItem($0) }
 
@@ -145,11 +171,14 @@ final class LyricTimelineView: UIView {
             AppLog.info(self, "applySnapshot fade-out branch oldCount=\(items.count)")
             dismissLineContextMenu()
             items = newItems
+            rowIDs = nextRowIDs
+            hasAppliedInitialSnapshot = true
+            let diffSnapshot = makeDiffSnapshot(for: nextRowIDs)
             Interface.transition(
                 with: tableView,
                 duration: 0.25,
                 options: [.transitionCrossDissolve, .allowUserInteraction],
-                animations: { self.tableView.reloadData() },
+                animations: { self.dataSource.applySnapshotUsingReloadData(diffSnapshot) },
             )
             return
         }
@@ -157,39 +186,90 @@ final class LyricTimelineView: UIView {
         if !oldHadContent, newHasContent {
             AppLog.info(self, "applySnapshot fade-in branch newCount=\(newItems.count)")
             items = newItems
-            tableView.reloadData()
+            rowIDs = nextRowIDs
+            hasAppliedInitialSnapshot = true
+            dataSource.applySnapshotUsingReloadData(makeDiffSnapshot(for: nextRowIDs))
             tableView.layoutIfNeeded()
             animateContentFadeIn()
             return
         }
 
-        let structureChanged = items.count != newItems.count
-            || zip(items, newItems).contains { old, new in
-                switch (old, new) {
-                case (.spacer, .spacer): false
-                case let (.message(a), .message(b)): a != b
-                case let (.line(a, oldText, _), .line(b, newText, _)): a != b || oldText != newText
-                case let (.staticLine(a, oldText), .staticLine(b, newText)): a != b || oldText != newText
-                default: true
-                }
-            }
-
-        if structureChanged {
+        if !hasAppliedInitialSnapshot || rowIDs != nextRowIDs {
             AppLog.info(self, "applySnapshot structure-changed reload oldCount=\(items.count) newCount=\(newItems.count)")
             dismissLineContextMenu()
             items = newItems
-            tableView.reloadData()
-        } else {
-            AppLog.verbose(self, "applySnapshot state-only update count=\(newItems.count)")
-            items = newItems
-            for cell in tableView.visibleCells {
-                guard let indexPath = tableView.indexPath(for: cell) else { continue }
-                let item = items[indexPath.row]
-                if case let .line(_, _, isActive) = item,
-                   let lyricCell = cell as? LyricTimelineCell
-                {
-                    lyricCell.applyActive(isActive)
-                }
+            rowIDs = nextRowIDs
+            hasAppliedInitialSnapshot = true
+            dataSource.applySnapshotUsingReloadData(makeDiffSnapshot(for: nextRowIDs))
+            return
+        }
+
+        AppLog.verbose(self, "applySnapshot state-only update count=\(newItems.count)")
+        let previousItems = items
+        items = newItems
+        // Apply active-line alpha directly so the cell's spring fade is not
+        // suppressed by a non-animated diffable reconfigure.
+        for (row, pair) in zip(previousItems, newItems).enumerated() where pair.0 != pair.1 {
+            if case let .line(_, _, isActive) = pair.1,
+               let lyricCell = tableView.cellForRow(at: IndexPath(row: row, section: 0)) as? LyricTimelineCell
+            {
+                lyricCell.applyActive(isActive)
+            }
+        }
+    }
+
+    private func makeCell(in tableView: UITableView, at indexPath: IndexPath) -> UITableViewCell {
+        guard items.indices.contains(indexPath.row) else { return UITableViewCell() }
+        switch items[indexPath.row] {
+        case let .spacer(height):
+            guard let cell = tableView.dequeueReusableCell(
+                withIdentifier: String(describing: LyricTimelineSpacerCell.self),
+                for: indexPath,
+            ) as? LyricTimelineSpacerCell else { return UITableViewCell() }
+            cell.configure(height: height)
+            return cell
+        case let .message(text):
+            guard let cell = tableView.dequeueReusableCell(
+                withIdentifier: String(describing: LyricTimelineMessageCell.self),
+                for: indexPath,
+            ) as? LyricTimelineMessageCell else { return UITableViewCell() }
+            cell.configure(text: text)
+            return cell
+        case let .line(_, text, isActive):
+            guard let cell = tableView.dequeueReusableCell(
+                withIdentifier: String(describing: LyricTimelineCell.self),
+                for: indexPath,
+            ) as? LyricTimelineCell else { return UITableViewCell() }
+            cell.configure(text: text, horizontalInset: Layout.minimumHorizontalInset, isActive: isActive)
+            return cell
+        case let .staticLine(_, text):
+            guard let cell = tableView.dequeueReusableCell(
+                withIdentifier: String(describing: LyricTimelineCell.self),
+                for: indexPath,
+            ) as? LyricTimelineCell else { return UITableViewCell() }
+            cell.configure(text: text, horizontalInset: Layout.minimumHorizontalInset, isActive: true)
+            return cell
+        }
+    }
+
+    private func makeDiffSnapshot(for rowIDs: [RowID]) -> NSDiffableDataSourceSnapshot<Int, RowID> {
+        var snapshot = NSDiffableDataSourceSnapshot<Int, RowID>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(rowIDs, toSection: 0)
+        return snapshot
+    }
+
+    private static func makeRowIDs(for items: [Item]) -> [RowID] {
+        items.enumerated().map { row, item in
+            switch item {
+            case .spacer:
+                .spacer(row)
+            case let .message(text):
+                .message(row, text)
+            case let .line(index, text, _):
+                .line(row: row, index: index, text: text)
+            case let .staticLine(index, text):
+                .staticLine(row: row, index: index, text: text)
             }
         }
     }
@@ -203,8 +283,9 @@ final class LyricTimelineView: UIView {
     private func animateContentFadeIn() {
         let contentCells = tableView.visibleCells
             .compactMap { cell -> (Int, UITableViewCell)? in
-                guard let indexPath = tableView.indexPath(for: cell) else { return nil }
-                guard !(cell is LyricTimelineSpacerCell) else { return nil }
+                guard let indexPath = tableView.indexPath(for: cell),
+                      !(cell is LyricTimelineSpacerCell)
+                else { return nil }
                 return (indexPath.row, cell)
             }
             .sorted { $0.0 < $1.0 }
@@ -221,14 +302,9 @@ final class LyricTimelineView: UIView {
     }
 
     private static func isContentItem(_ item: Item) -> Bool {
-        switch item {
-        case .spacer: false
-        default: true
+        if case .spacer = item {
+            return false
         }
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
+        return true
     }
 }

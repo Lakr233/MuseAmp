@@ -3,8 +3,6 @@ import UIKit
 
 @MainActor
 final class NowPlayingQueueFooterCell: TableBaseCell {
-    static let reuseID = "NowPlayingQueueFooterCell"
-
     private let summaryLabel: UILabel = {
         let label = UILabel()
         label.textColor = UIColor.white.withAlphaComponent(0.48)
@@ -21,7 +19,6 @@ final class NowPlayingQueueFooterCell: TableBaseCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
         contentView.backgroundColor = .clear
-        selectionStyle = .none
 
         contentView.addSubview(summaryLabel)
         summaryLabel.snp.makeConstraints { make in
@@ -30,25 +27,9 @@ final class NowPlayingQueueFooterCell: TableBaseCell {
         }
     }
 
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
-    }
-
-    func configure(content: AMNowPlayingQueueFooterContent) {
-        configure(
-            remainingCount: content.remainingCount,
-            totalMinutes: content.totalMinutes,
+    func configure(content: NowPlayingQueueFooterContent) {
+        summaryLabel.text = String(
+            localized: "With \(content.remainingCount) songs left, \(content.totalMinutes) minutes total",
         )
-    }
-
-    func configure(remainingCount: Int, totalMinutes: Int) {
-        if remainingCount > 0 {
-            summaryLabel.text = String(
-                localized: "With \(remainingCount) songs left, \(totalMinutes) minutes total",
-            )
-        } else {
-            summaryLabel.text = String(localized: "\(totalMinutes) minutes total")
-        }
     }
 }

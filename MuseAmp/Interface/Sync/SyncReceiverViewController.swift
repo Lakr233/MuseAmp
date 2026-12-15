@@ -8,9 +8,10 @@
 import AlertController
 import AVFoundation
 import ConfigurableKit
+import MuseAmpDatabaseKit
 import UIKit
 
-final class SyncReceiverViewController: SafeAreaStackScrollController {
+final class SyncReceiverViewController: SyncStackViewController {
     let environment: AppEnvironment
     let session: SyncTransferSession
 
@@ -28,9 +29,6 @@ final class SyncReceiverViewController: SafeAreaStackScrollController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        scrollView.applySoftEdgeEffects()
-
         session.onDiscoveredDevicesChanged = { [weak self] _ in
             self?.refreshUI()
         }
@@ -55,12 +53,11 @@ final class SyncReceiverViewController: SafeAreaStackScrollController {
 
         addSectionHeader("Devices")
         if session.discoveredDevices.isEmpty {
-            let infoView = ConfigurableInfoView()
-            infoView.configure(icon: UIImage(systemName: "magnifyingglass"))
-            infoView.configure(title: String(localized: "Searching..."))
-            infoView.configure(value: String(localized: "Scanning your local network"))
-            stackView.addArrangedSubviewWithMargin(infoView)
-            stackView.addArrangedSubview(SeparatorView())
+            addInfoView(
+                icon: "magnifyingglass",
+                title: "Searching...",
+                value: String(localized: "Scanning your local network"),
+            )
         } else {
             for device in session.discoveredDevices {
                 stackView.addArrangedSubviewWithMargin(makeDeviceView(device))
@@ -70,16 +67,22 @@ final class SyncReceiverViewController: SafeAreaStackScrollController {
 
         addSectionHeader("Manual Connection")
         if canScanQRCode {
-            stackView.addArrangedSubviewWithMargin(makeScanQRCodeObject().createView())
-            stackView.addArrangedSubview(SeparatorView())
+            addActionRow(
+                icon: "qrcode.viewfinder",
+                title: "Scan QR Code",
+                explain: "Scan the sender's temporary transfer QR code.",
+            ) { [weak self] in
+                self?.openQRScannerIfAvailable()
+            }
         }
-        stackView.addArrangedSubviewWithMargin(makeManualAddressObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionFooterView().with(
-                footer: String(localized: "Make sure both devices are on the same local network."),
-            ),
-        ) { $0.top /= 2 }
+        addActionRow(
+            icon: "keyboard",
+            title: "Enter Address",
+            explain: "Type a host name or IP address and port.",
+        ) { [weak self] in
+            self?.promptManualAddress()
+        }
+        addFooter("Make sure both devices are on the same local network.")
     }
 }
 
@@ -92,22 +95,15 @@ private extension SyncReceiverViewController {
         #endif
     }
 
-    func refreshUI() {
-        stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        setupContentViews()
-    }
-
-    func addSectionHeader(_ title: String.LocalizationValue) {
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: title)),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-    }
-
     func makeDeviceView(_ device: DiscoveredDevice) -> UIView {
         let view = ConfigurableActionView { [weak self] _ in
             let this = self
-            await MainActor.run { this?.promptPassword(for: device) }
+            await MainActor.run {
+                this?.promptPassword(
+                    message: device.deviceName,
+                    endpoint: device.preferredEndpoint ?? device.fallbackEndpoints.first,
+                )
+            }
         }
         view.configure(icon: UIImage(systemName: "iphone.gen3"))
         view.configure(title: device.deviceName)
@@ -120,43 +116,17 @@ private extension SyncReceiverViewController {
         return view
     }
 
-    func makeScanQRCodeObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "qrcode.viewfinder",
-            title: "Scan QR Code",
-            explain: "Scan the sender's temporary transfer QR code.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                await MainActor.run { self?.openQRScannerIfAvailable() }
-            },
-        )
-    }
-
-    func makeManualAddressObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "keyboard",
-            title: "Enter Address",
-            explain: "Type a host name or IP address and port.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                await MainActor.run { self?.promptManualAddress() }
-            },
-        )
-    }
-
-    func promptPassword(for device: DiscoveredDevice) {
+    func promptPassword(message: String, endpoint: SyncEndpoint?) {
         let alert = AlertInputViewController(
             title: "Enter Password",
-            message: .init(device.deviceName),
+            message: .init(message),
             placeholder: "6-digit password",
             text: "",
         ) { [weak self] password in
-            let trimmed = password.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
+            guard let trimmed = password.nilIfEmpty else {
                 return
             }
-            self?.connect(
-                endpoint: device.preferredEndpoint ?? device.fallbackEndpoints.first,
-                password: trimmed,
-            )
+            self?.connect(endpoint: endpoint, password: trimmed)
         }
         present(alert, animated: true)
     }
@@ -173,25 +143,10 @@ private extension SyncReceiverViewController {
             }
             do {
                 let endpoint = try SyncEndpoint.parse(value)
-                let passwordAlert = AlertInputViewController(
-                    title: "Enter Password",
-                    message: .init(endpoint.displayString),
-                    placeholder: "6-digit password",
-                    text: "",
-                ) { [weak self] password in
-                    let trimmed = password.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else {
-                        return
-                    }
-                    self?.connect(endpoint: endpoint, password: trimmed)
-                }
-                present(passwordAlert, animated: true)
+                promptPassword(message: endpoint.displayString, endpoint: endpoint)
             } catch {
                 AppLog.warning(self, "promptManualAddress parse failed: \(error.localizedDescription)")
-                presentErrorAlert(
-                    title: String(localized: "Invalid Address"),
-                    message: error.localizedDescription,
-                )
+                presentOKAlert(title: "Invalid Address", message: error.localizedDescription)
             }
         }
         present(alert, animated: true)
@@ -199,42 +154,17 @@ private extension SyncReceiverViewController {
 
     func connect(endpoint: SyncEndpoint?, password: String) {
         guard let endpoint else {
-            presentErrorAlert(
-                title: String(localized: "Connection Failed"),
+            presentOKAlert(
+                title: "Connection Failed",
                 message: String(localized: "No reachable address was available for the selected device."),
             )
             return
         }
-
-        let progress = AlertProgressIndicatorViewController(
-            title: "Connecting",
-            message: .init(endpoint.displayString),
-        )
-        present(progress, animated: true)
-
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
-
-            do {
-                let token = try await session.authenticate(
-                    endpoint: endpoint,
-                    password: password,
-                )
-                progress.dismiss(animated: true) { [weak self] in
-                    self?.openTransferProgress(endpoint: endpoint, token: token)
-                }
-            } catch {
-                AppLog.error(self, "connect failed endpoint=\(endpoint.displayString) error=\(error.localizedDescription)")
-                progress.dismiss(animated: true) { [weak self] in
-                    self?.presentErrorAlert(
-                        title: String(localized: "Connection Failed"),
-                        message: error.localizedDescription,
-                    )
-                }
-            }
-        }
+        authenticateAndConnect(
+            displayName: endpoint.displayString,
+            password: password,
+            surfaceLastError: true,
+        ) { [endpoint] }
     }
 
     func openTransferProgress(endpoint: SyncEndpoint, token: String) {
@@ -263,8 +193,8 @@ private extension SyncReceiverViewController {
                     return
                 }
                 guard granted else {
-                    self.presentErrorAlert(
-                        title: String(localized: "Camera Access Needed"),
+                    self.presentOKAlert(
+                        title: "Camera Access Needed",
                         message: String(localized: "Allow camera access in Settings or use manual address entry instead."),
                     )
                     return
@@ -282,8 +212,8 @@ private extension SyncReceiverViewController {
 
     func handleScannedConnectionInfo(_ scannedValue: String) {
         guard let data = scannedValue.data(using: .utf8) else {
-            presentErrorAlert(
-                title: String(localized: "Invalid QR Code"),
+            presentOKAlert(
+                title: "Invalid QR Code",
                 message: String(localized: "The scanned QR code could not be read."),
             )
             return
@@ -294,10 +224,7 @@ private extension SyncReceiverViewController {
             connectUsingConnectionInfo(connectionInfo)
         } catch {
             AppLog.warning(self, "handleScannedConnectionInfo decode failed: \(error.localizedDescription)")
-            presentErrorAlert(
-                title: String(localized: "Invalid QR Code"),
-                message: error.localizedDescription,
-            )
+            presentOKAlert(title: "Invalid QR Code", message: error.localizedDescription)
         }
     }
 
@@ -307,16 +234,31 @@ private extension SyncReceiverViewController {
                 self,
                 "connectUsingConnectionInfo protocol mismatch scanned=\(connectionInfo.protocolVersion ?? "nil") expected=\(SyncConstants.protocolVersion)",
             )
-            presentErrorAlert(
-                title: String(localized: "Unsupported Sender"),
+            presentOKAlert(
+                title: "Unsupported Sender",
                 message: String(localized: "This sender is using an incompatible transfer protocol version."),
             )
             return
         }
 
+        authenticateAndConnect(
+            displayName: connectionInfo.deviceName,
+            password: connectionInfo.password,
+            surfaceLastError: false,
+        ) { [session] in
+            await session.resolveEndpoints(for: connectionInfo)
+        }
+    }
+
+    func authenticateAndConnect(
+        displayName: String,
+        password: String,
+        surfaceLastError: Bool,
+        resolveEndpoints: @escaping @MainActor () async -> [SyncEndpoint],
+    ) {
         let progress = AlertProgressIndicatorViewController(
             title: "Connecting",
-            message: .init(connectionInfo.deviceName),
+            message: .init(displayName),
         )
         present(progress, animated: true)
 
@@ -325,37 +267,33 @@ private extension SyncReceiverViewController {
                 return
             }
 
-            let endpoints = await session.resolveEndpoints(for: connectionInfo)
+            let endpoints = await resolveEndpoints()
+            var lastErrorMessage: String?
             for endpoint in endpoints {
                 do {
                     let token = try await session.authenticate(
                         endpoint: endpoint,
-                        password: connectionInfo.password,
+                        password: password,
                     )
                     progress.dismiss(animated: true) { [weak self] in
                         self?.openTransferProgress(endpoint: endpoint, token: token)
                     }
                     return
                 } catch {
-                    AppLog.warning(self, "connectUsingConnectionInfo failed endpoint=\(endpoint.displayString) error=\(error.localizedDescription)")
+                    if surfaceLastError {
+                        AppLog.error(self, "connect failed endpoint=\(endpoint.displayString) error=\(error.localizedDescription)")
+                        lastErrorMessage = error.localizedDescription
+                    } else {
+                        AppLog.warning(self, "connectUsingConnectionInfo failed endpoint=\(endpoint.displayString) error=\(error.localizedDescription)")
+                    }
                 }
             }
 
+            let failureMessage = lastErrorMessage
+                ?? String(localized: "No reachable address was available for the selected device.")
             progress.dismiss(animated: true) { [weak self] in
-                self?.presentErrorAlert(
-                    title: String(localized: "Connection Failed"),
-                    message: String(localized: "No reachable address was available for the selected device."),
-                )
+                self?.presentOKAlert(title: "Connection Failed", message: failureMessage)
             }
         }
-    }
-
-    func presentErrorAlert(title: String, message: String) {
-        let alert = AlertViewController(title: .init(title), message: .init(message)) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
-        }
-        present(alert, animated: true)
     }
 }

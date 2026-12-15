@@ -33,9 +33,9 @@ nonisolated enum TrackTitleSanitizer {
             }
         }
 
-        lock.lock()
-        trailingPatternCounts = counts
-        lock.unlock()
+        lock.withLock {
+            trailingPatternCounts = counts
+        }
     }
 
     static func sanitize(_ title: String, forceEnabled: Bool? = nil) -> String {
@@ -43,9 +43,7 @@ nonisolated enum TrackTitleSanitizer {
             return title
         }
 
-        lock.lock()
-        let patternCounts = trailingPatternCounts
-        lock.unlock()
+        let patternCounts = lock.withLock { trailingPatternCounts }
 
         var remainingTitle = title
         while let pattern = trailingPattern(in: remainingTitle),
@@ -64,11 +62,7 @@ nonisolated enum TrackTitleSanitizer {
             return nil
         }
 
-        if let bracketPattern = bracketTrailingPattern(in: trimmedTitle) {
-            return bracketPattern
-        }
-
-        return dashTrailingPattern(in: trimmedTitle)
+        return bracketTrailingPattern(in: trimmedTitle) ?? dashTrailingPattern(in: trimmedTitle)
     }
 
     private static func bracketTrailingPattern(in title: String) -> TrailingPattern? {
@@ -89,29 +83,14 @@ nonisolated enum TrackTitleSanitizer {
         }
 
         let contentStart = title.index(after: openIndex)
-        let content = String(title[contentStart ..< closeIndex])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty else {
-            return nil
-        }
-
-        var prefixEnd = openIndex
-        while prefixEnd > title.startIndex {
-            let previousIndex = title.index(before: prefixEnd)
-            guard title[previousIndex].isWhitespace else {
-                break
-            }
-            prefixEnd = previousIndex
-        }
-
-        let prefix = String(title[..<prefixEnd])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prefix.isEmpty else {
+        let content = String(title[contentStart ..< closeIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = String(title[..<openIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty, !prefix.isEmpty else {
             return nil
         }
 
         return TrailingPattern(
-            key: "bracket:\(canonicalPatternKey(content))",
+            key: "bracket:\(ChineseScriptSearchNormalizer.canonicalSearchKey(content))",
             trimmedPrefix: prefix,
         )
     }
@@ -121,26 +100,16 @@ nonisolated enum TrackTitleSanitizer {
             return nil
         }
 
-        let suffix = String(title[separatorRange.upperBound...])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !suffix.isEmpty else {
-            return nil
-        }
-
-        let prefix = String(title[..<separatorRange.lowerBound])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prefix.isEmpty else {
+        let suffix = String(title[separatorRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = String(title[..<separatorRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !suffix.isEmpty, !prefix.isEmpty else {
             return nil
         }
 
         return TrailingPattern(
-            key: "dash:\(canonicalPatternKey(suffix))",
+            key: "dash:\(ChineseScriptSearchNormalizer.canonicalSearchKey(suffix))",
             trimmedPrefix: prefix,
         )
-    }
-
-    private static func canonicalPatternKey(_ text: String) -> String {
-        ChineseScriptSearchNormalizer.canonicalSearchKey(text)
     }
 
     private static func matchingOpenBracket(
@@ -168,5 +137,11 @@ nonisolated enum TrackTitleSanitizer {
             }
             index = title.index(before: index)
         }
+    }
+}
+
+extension String {
+    nonisolated var sanitizedTrackTitle: String {
+        TrackTitleSanitizer.sanitize(self)
     }
 }

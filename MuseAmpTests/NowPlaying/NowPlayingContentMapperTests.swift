@@ -30,27 +30,35 @@ struct NowPlayingContentMapperTests {
             outputDevice: nil,
         )
 
-        let cleaned = NowPlayingContentMapper.makeContent(
-            from: snapshot,
+        let cleaned = NowPlayingContentMapper.displayText(
+            for: snapshot,
             cleanTitleEnabled: true,
         )
-        let raw = NowPlayingContentMapper.makeContent(
-            from: snapshot,
+        let raw = NowPlayingContentMapper.displayText(
+            for: snapshot,
             cleanTitleEnabled: false,
         )
 
         #expect(cleaned.title == "Song")
+        #expect(cleaned.subtitle == "Artist")
         #expect(raw.title == "Song - Live")
     }
 
     @Test
-    func `Mapper returns placeholder content for empty snapshot`() {
-        let content = NowPlayingContentMapper.makeContent(
-            from: .empty,
+    func `Mapper returns placeholder text for empty snapshot`() {
+        let display = NowPlayingContentMapper.displayText(
+            for: .empty,
             cleanTitleEnabled: true,
         )
 
-        #expect(content.trackID.isEmpty)
-        #expect(content.hasActiveTrack == false)
+        #expect(display.title == String(localized: "Nothing Playing"))
+        #expect(display.subtitle == String(localized: "Pick a song to get started"))
+    }
+
+    @Test
+    func `Mapper returns output device name or default route name`() {
+        let device = PlaybackOutputDevice(name: "AirPods Pro", kind: .bluetooth)
+        #expect(NowPlayingContentMapper.routeName(for: device) == "AirPods Pro")
+        #expect(NowPlayingContentMapper.routeName(for: nil) == String(localized: "iPhone"))
     }
 }

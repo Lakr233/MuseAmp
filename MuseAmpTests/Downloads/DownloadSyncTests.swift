@@ -1,6 +1,7 @@
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
+import os
 import Testing
 
 @Suite(.serialized)
@@ -94,30 +95,35 @@ struct DownloadSyncTests {
         #expect(fetched.entries.first?.lyrics == nil)
     }
 
-    // MARK: - PlaylistStore.addSong callback
+    // MARK: - PlaylistStore.addSong notifications
 
     @Test
-    func `PlaylistStore.addSong fires onSongAdded for new songs`() throws {
+    func `PlaylistStore.addSong posts change notification for new songs`() throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let store = PlaylistStore(database: database)
         let playlist = store.createPlaylist(name: "Callback Test")
 
-        var receivedEntries: [PlaylistEntry] = []
-        store.onSongAdded = { entry in
-            receivedEntries.append(entry)
+        let notificationCount = OSAllocatedUnfairLock(initialState: 0)
+        let observer = NotificationCenter.default.addObserver(
+            forName: .playlistsDidChange,
+            object: store,
+            queue: nil,
+        ) { _ in
+            notificationCount.withLock { $0 += 1 }
         }
+        defer { NotificationCenter.default.removeObserver(observer) }
 
         let entry = PlaylistEntry(trackID: "s1", title: "Song", artistName: "A", artworkURL: nil)
         let inserted = store.addSong(entry, to: playlist.id)
 
         #expect(inserted == true)
-        #expect(receivedEntries.count == 1)
-        #expect(receivedEntries.first?.trackID == "s1")
+        #expect(notificationCount.withLock { $0 } == 1)
+        #expect(store.playlist(for: playlist.id)?.songs.first?.trackID == "s1")
     }
 
     @Test
-    func `PlaylistStore.addSong fires callback for duplicate playlist entries`() throws {
+    func `PlaylistStore.addSong inserts duplicate playlist entries with fresh IDs`() throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let store = PlaylistStore(database: database)
@@ -126,12 +132,11 @@ struct DownloadSyncTests {
         let entry = PlaylistEntry(trackID: "s1", title: "Song", artistName: "A", artworkURL: nil)
         store.addSong(entry, to: playlist.id)
 
-        var callCount = 0
-        store.onSongAdded = { _ in callCount += 1 }
         let inserted = store.addSong(entry, to: playlist.id)
 
         #expect(inserted == true)
-        #expect(callCount == 1)
-        #expect(store.playlist(for: playlist.id)?.songs.count == 2)
+        let songs = try #require(store.playlist(for: playlist.id)?.songs)
+        #expect(songs.count == 2)
+        #expect(Set(songs.map(\.entryID)).count == 2)
     }
 }

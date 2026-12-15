@@ -10,14 +10,10 @@ import MusicKit
 
 @available(iOS 16.0, macCatalyst 17.0, *)
 final nonisolated class AppleMusicLibraryService: Sendable {
-    func authorizationState() -> AppleMusicAuthorizationState {
-        Self.state(from: MusicAuthorization.currentStatus)
-    }
-
-    func requestAuthorization() async -> AppleMusicAuthorizationState {
+    func requestAuthorization() async -> MusicAuthorization.Status {
         let status = await MusicAuthorization.request()
         AppLog.info(self, "requestAuthorization status=\(status)")
-        return Self.state(from: status)
+        return status
     }
 
     func fetchLibraryPlaylists() async throws -> [AppleMusicPlaylistSummary] {
@@ -71,26 +67,8 @@ final nonisolated class AppleMusicLibraryService: Sendable {
             throw error
         }
     }
-}
 
-@available(iOS 16.0, macCatalyst 17.0, *)
-private nonisolated extension AppleMusicLibraryService {
-    static func state(from status: MusicAuthorization.Status) -> AppleMusicAuthorizationState {
-        switch status {
-        case .notDetermined:
-            .notDetermined
-        case .denied:
-            .denied
-        case .restricted:
-            .restricted
-        case .authorized:
-            .authorized
-        @unknown default:
-            .denied
-        }
-    }
-
-    static func collectAllItems<Item>(
+    private static func collectAllItems<Item>(
         startingAt collection: MusicItemCollection<Item>,
     ) async throws -> [Item] {
         var current = collection

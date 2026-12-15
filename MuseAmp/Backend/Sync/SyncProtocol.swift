@@ -86,6 +86,35 @@ nonisolated struct SyncEndpoint: Hashable, Codable {
 }
 
 nonisolated extension SyncEndpoint {
+    init?(sockaddr address: UnsafePointer<sockaddr>, port: Int) {
+        let family = address.pointee.sa_family
+        guard family == UInt8(AF_INET) || family == UInt8(AF_INET6) else {
+            return nil
+        }
+
+        var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        let length = family == UInt8(AF_INET)
+            ? socklen_t(MemoryLayout<sockaddr_in>.size)
+            : socklen_t(MemoryLayout<sockaddr_in6>.size)
+        guard getnameinfo(
+            address,
+            length,
+            &hostBuffer,
+            socklen_t(hostBuffer.count),
+            nil,
+            0,
+            NI_NUMERICHOST,
+        ) == 0,
+            let host = hostBuffer.withUnsafeBufferPointer({ buffer in
+                buffer.baseAddress.map { String(cString: $0) }
+            })
+        else {
+            return nil
+        }
+
+        self.init(host: host, port: port)
+    }
+
     static func normalizeHost(_ rawHost: String) -> String {
         var normalized = rawHost.trimmingCharacters(in: .whitespacesAndNewlines)
         if normalized.hasPrefix("["),
@@ -214,10 +243,6 @@ nonisolated struct SyncPlaylistSession: Codable, Hashable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
-
-    var uniqueTrackIDs: [String] {
-        orderedTrackIDs.orderedUnique()
-    }
 }
 
 nonisolated struct SyncManifestEntry: Codable, Hashable {
@@ -260,7 +285,6 @@ nonisolated enum SyncSenderTransferPhase: String, Codable, Hashable {
 nonisolated struct SyncSenderTransferProgress: Hashable {
     let phase: SyncSenderTransferPhase
     let receiverDeviceName: String?
-    let playlistName: String?
     let currentTrackCount: Int
     let totalTrackCount: Int
     let currentTrackTitle: String?
@@ -271,14 +295,10 @@ nonisolated struct SyncSenderTransferProgress: Hashable {
         phase == .completed && currentTrackCount < totalTrackCount
     }
 
-    static func waiting(
-        playlistName: String?,
-        totalTrackCount: Int,
-    ) -> SyncSenderTransferProgress {
+    static func waiting(totalTrackCount: Int) -> SyncSenderTransferProgress {
         SyncSenderTransferProgress(
             phase: .waitingForReceiver,
             receiverDeviceName: nil,
-            playlistName: playlistName,
             currentTrackCount: 0,
             totalTrackCount: totalTrackCount,
             currentTrackTitle: nil,
@@ -363,9 +383,52 @@ nonisolated enum SyncTransferError: LocalizedError {
     }
 }
 
-private nonisolated extension Array where Element: Hashable {
+nonisolated enum SyncPasswordGenerator {
+    static func generate() -> String {
+        String(format: "%06d", Int.random(in: 0 ..< 1_000_000))
+    }
+}
+
+nonisolated extension Array where Element: Hashable {
     func orderedUnique() -> [Element] {
         var seen = Set<Element>()
         return filter { seen.insert($0).inserted }
+    }
+}
+
+nonisolated extension String {
+    func truncatedToUTF8ByteLimit(_ maxBytes: Int) -> String {
+        guard utf8.count > maxBytes else {
+            return self
+        }
+        var result = ""
+        var usedBytes = 0
+        for character in self {
+            let characterBytes = String(character).utf8.count
+            guard usedBytes + characterBytes <= maxBytes else {
+                break
+            }
+            result.append(character)
+            usedBytes += characterBytes
+        }
+        return result
+    }
+}
+
+@discardableResult
+nonisolated func removeSyncItemIfExists(
+    at url: URL,
+    owner: Any,
+    context: String,
+) -> Bool {
+    guard FileManager.default.fileExists(atPath: url.path) else {
+        return false
+    }
+    do {
+        try FileManager.default.removeItem(at: url)
+        return true
+    } catch {
+        AppLog.error(owner, "\(context) failed path=\(url.path) error=\(error.localizedDescription)")
+        return false
     }
 }

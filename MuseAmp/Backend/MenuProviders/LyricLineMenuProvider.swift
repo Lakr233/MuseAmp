@@ -43,7 +43,7 @@ final class LyricLineMenuProvider {
         if context.allowedInteractionTypes.contains(.playFromLine), let time = context.lineTime {
             playActions.append(UIAction(
                 title: String(localized: "Play from Here"),
-                subtitle: Self.formatTimestamp(time),
+                subtitle: formattedPlaybackTime(time),
                 image: UIImage(systemName: "play.fill"),
             ) { [weak self, trackID = context.trackID] _ in
                 guard let self else { return }
@@ -60,21 +60,20 @@ final class LyricLineMenuProvider {
         var copyActions: [UIAction] = []
         let lineText = context.lineText.trimmingCharacters(in: .whitespacesAndNewlines)
         if context.allowedInteractionTypes.contains(.copyLine), !lineText.isEmpty {
-            copyActions.append(UIAction(
+            copyActions.append(CopyMenuProvider.copyAction(
                 title: String(localized: "Copy Line"),
-                image: UIImage(systemName: "doc.on.doc"),
-            ) { [weak self] _ in
-                UIPasteboard.general.string = lineText
+                symbol: "doc.on.doc",
+                value: lineText,
+            ) { [weak self] in
                 self?.notifyCopySuccess()
             })
         }
         if context.allowedInteractionTypes.contains(.copyAllLyrics), !context.allLines.isEmpty {
-            let allLines = context.allLines
-            copyActions.append(UIAction(
+            copyActions.append(CopyMenuProvider.copyAction(
                 title: String(localized: "Copy All Lyrics"),
-                image: UIImage(systemName: "doc.on.doc.fill"),
-            ) { [weak self] _ in
-                UIPasteboard.general.string = allLines.joined(separator: "\n")
+                symbol: "doc.on.doc.fill",
+                value: context.allLines.joined(separator: "\n"),
+            ) { [weak self] in
                 self?.notifyCopySuccess()
             })
         }
@@ -89,13 +88,7 @@ final class LyricLineMenuProvider {
             })
         }
 
-        var sections: [UIMenuElement] = []
-        if let playSection = MenuSectionProvider.inline(playActions) {
-            sections.append(playSection)
-        }
-        if let copySection = MenuSectionProvider.inline(copyActions) {
-            sections.append(copySection)
-        }
+        let sections = [playActions, copyActions].compactMap(MenuSectionProvider.inline)
         guard !sections.isEmpty else { return nil }
         return UIMenu(children: sections)
     }
@@ -104,12 +97,5 @@ final class LyricLineMenuProvider {
         #if os(iOS)
             feedbackGenerator.notificationOccurred(.success)
         #endif
-    }
-
-    nonisolated static func formatTimestamp(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds))
-        let m = total / 60
-        let s = total % 60
-        return String(format: "%d:%02d", m, s)
     }
 }

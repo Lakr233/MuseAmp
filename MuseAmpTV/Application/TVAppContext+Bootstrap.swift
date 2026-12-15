@@ -6,10 +6,7 @@
 //
 
 import Foundation
-import Kingfisher
 import MuseAmpDatabaseKit
-import SubsonicClientKit
-import UIKit
 
 extension TVAppContext {
     /// Opens the journal in the default library at launch, so work that runs
@@ -19,18 +16,15 @@ extension TVAppContext {
     }
 
     static func initializeDatabaseManager(
-        apiBaseURL: URL = AppPreferences.defaultAPIBaseURL,
         baseDirectory: URL? = nil,
     ) throws -> DatabaseManager {
         let resolvedBaseDirectory = baseDirectory ?? makeLibraryBaseDirectory()
         let paths = LibraryPaths(baseDirectory: resolvedBaseDirectory)
         AppLog.bootstrap(with: paths)
-        let apiClient = APIClient(baseURL: apiBaseURL)
         let metadataReader = EmbeddedMetadataReader()
         let manager = DatabaseManager(
             baseDirectory: paths.baseDirectory,
             dependencies: makeRuntimeDependencies(
-                apiClient: apiClient,
                 metadataReader: metadataReader,
                 paths: paths,
             ),
@@ -58,35 +52,11 @@ extension TVAppContext {
         return cachesURL.appendingPathComponent("TVOfflineLibrary", isDirectory: true)
     }
 
-    static func makePlaylistSessionStore(paths: LibraryPaths) -> TVPlaylistSessionStore {
-        TVPlaylistSessionStore(
-            fileURL: paths.baseDirectory.appendingPathComponent("tv-playlist-session.json", isDirectory: false),
-        )
-    }
-
     static func makeRuntimeDependencies(
-        apiClient: APIClient,
         metadataReader: EmbeddedMetadataReader,
         paths: LibraryPaths,
     ) -> RuntimeDependencies {
         RuntimeDependencies(
-            resolveDownloadURL: { trackID in
-                let playback = try await apiClient.playback(id: trackID)
-                guard let resolvedURL = URL(string: playback.playbackURL) else {
-                    throw NSError(domain: "TVAppContext", code: 1)
-                }
-                return resolvedURL
-            },
-            requestHeaders: { _ in
-                [:]
-            },
-            fetchLyrics: { trackID in
-                try await apiClient.lyrics(id: trackID)
-            },
-            fetchArtworkData: { artworkURL in
-                let (data, _) = try await URLSession.shared.data(for: URLRequest(url: artworkURL))
-                return data.isEmpty ? nil : data
-            },
             inspectAudioFile: { fileURL in
                 let relativePath = paths.relativeAudioPath(for: fileURL)
                 let pathParts = relativePath.split(separator: "/", maxSplits: 1).map(String.init)
@@ -127,15 +97,6 @@ extension TVAppContext {
                     embeddedArtwork: artwork,
                 )
             },
-            setScreenAwake: { shouldKeepAwake in
-                DispatchQueue.main.async {
-                    UIApplication.shared.isIdleTimerDisabled = shouldKeepAwake
-                }
-            },
         )
-    }
-
-    static func configureImagePipeline() {
-        KingfisherManager.shared.defaultOptions += [.backgroundDecode]
     }
 }

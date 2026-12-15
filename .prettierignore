@@ -15,7 +15,6 @@ DerivedData/
 SubsonicClientKit/.build/
 MuseAmpPlayerKit/.build/
 MuseAmpDatabaseKit/.build/
-MuseAmpInterfaceKit/.build/
 
 # Localization catalogs (managed by Xcode + strip_stale_xcstrings.py)
 **/Localizable.xcstrings

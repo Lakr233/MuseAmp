@@ -1,4 +1,5 @@
 import SnapKit
+import SubsonicClientKit
 import UIKit
 
 @MainActor
@@ -13,13 +14,9 @@ class AlbumTrackCell: TableBaseCell {
         static let durationSpacing: CGFloat = 8
     }
 
-    class var reuseID: String {
-        String(describing: self)
-    }
-
     private let numberImageView: UIImageView = {
         let imageView = UIImageView()
-        imageView.tintColor = PlatformInterfacePalette.tertiaryText
+        imageView.tintColor = .tertiaryLabel
         imageView.contentMode = .scaleAspectFit
         return imageView
     }()
@@ -33,7 +30,7 @@ class AlbumTrackCell: TableBaseCell {
 
     private let explicitBadge: UIImageView = {
         let imageView = UIImageView(image: UIImage(systemName: "e.square.fill"))
-        imageView.tintColor = PlatformInterfacePalette.tertiaryText
+        imageView.tintColor = .tertiaryLabel
         imageView.contentMode = .scaleAspectFit
         imageView.isHidden = true
         return imageView
@@ -47,18 +44,12 @@ class AlbumTrackCell: TableBaseCell {
         return imageView
     }()
 
-    private let highlightView: UIView = {
-        let view = UIView()
-        view.backgroundColor = UIColor.tintColor.withAlphaComponent(0.1)
-        view.alpha = 0
-        view.isUserInteractionEnabled = false
-        return view
-    }()
+    private let highlightView = CellTintHighlightView()
 
     private let durationLabel: UILabel = {
         let label = UILabel()
         label.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
-        label.textColor = PlatformInterfacePalette.tertiaryText
+        label.textColor = .tertiaryLabel
         label.textAlignment = .right
         return label
     }()
@@ -82,7 +73,7 @@ class AlbumTrackCell: TableBaseCell {
         titleStack.alignment = .center
 
         contentView.addLayoutGuide(numberColumn)
-        contentView.addSubview(highlightView)
+        highlightView.install(in: contentView)
         contentView.addSubview(numberImageView)
         contentView.addSubview(titleStack)
         contentView.addSubview(durationLabel)
@@ -93,9 +84,6 @@ class AlbumTrackCell: TableBaseCell {
         durationLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         durationLabel.setContentHuggingPriority(.required, for: .horizontal)
 
-        highlightView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
         numberColumn.snp.makeConstraints { make in
             numberLeadingConstraint = make.leading.equalToSuperview().offset(Layout.horizontalInset).constraint
             make.width.equalTo(Layout.iconSize)
@@ -147,21 +135,27 @@ class AlbumTrackCell: TableBaseCell {
         durationTrailingConstraint?.update(offset: -inset)
     }
 
-    func configure(content: AlbumTrackCellContent) {
-        if content.isPlaying {
+    func configure(
+        number: Int,
+        song: CatalogSong,
+        isHighlighted: Bool = false,
+        isDownloaded: Bool = false,
+        isPlaying: Bool = false,
+    ) {
+        if isPlaying {
             numberImageView.image = playingImage()
             numberWidthConstraint?.update(offset: Layout.iconSize)
         } else {
-            let badge = TrackNumberBadge.rendering(for: content.number, pointSize: Layout.numberPointSize)
+            let badge = TrackNumberBadge.rendering(for: number, pointSize: Layout.numberPointSize)
             numberImageView.image = badge?.image
             numberWidthConstraint?.update(offset: Layout.iconSize * (badge?.widthRatio ?? 1))
         }
-        titleLabel.text = content.title
-        explicitBadge.isHidden = !content.isExplicit
-        durationLabel.text = content.durationText
-        setDownloadedState(content.isDownloaded)
+        titleLabel.text = song.attributes.name
+        explicitBadge.isHidden = song.attributes.contentRating != "explicit"
+        durationLabel.text = song.attributes.durationInMillis.map { formattedDuration(millis: $0) }
+        setDownloadedState(isDownloaded)
 
-        if content.isHighlighted || content.isPlaying {
+        if isHighlighted || isPlaying {
             titleLabel.font = .systemFont(ofSize: 16, weight: .bold)
             titleLabel.textColor = .tintColor
             numberImageView.tintColor = .tintColor
@@ -169,37 +163,29 @@ class AlbumTrackCell: TableBaseCell {
         } else {
             titleLabel.font = .systemFont(ofSize: 16, weight: .regular)
             titleLabel.textColor = .label
-            numberImageView.tintColor = PlatformInterfacePalette.tertiaryText
-            durationLabel.textColor = PlatformInterfacePalette.tertiaryText
+            numberImageView.tintColor = .tertiaryLabel
+            durationLabel.textColor = .tertiaryLabel
         }
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        highlightView.layer.removeAllAnimations()
-        highlightView.alpha = 0
+        highlightView.reset()
         numberImageView.image = nil
         numberWidthConstraint?.update(offset: Layout.iconSize)
-        numberImageView.tintColor = PlatformInterfacePalette.tertiaryText
+        numberImageView.tintColor = .tertiaryLabel
         titleLabel.text = nil
         titleLabel.font = .systemFont(ofSize: 16, weight: .regular)
         titleLabel.textColor = .label
         explicitBadge.isHidden = true
         setDownloadedState(false)
         durationLabel.text = nil
-        durationLabel.textColor = PlatformInterfacePalette.tertiaryText
+        durationLabel.textColor = .tertiaryLabel
     }
 
     override func setHighlighted(_ highlighted: Bool, animated: Bool) {
         super.setHighlighted(highlighted, animated: animated)
-        highlightView.layer.removeAllAnimations()
-        if highlighted {
-            highlightView.alpha = 1
-        } else {
-            Interface.animate(duration: 0.25) {
-                self.highlightView.alpha = 0
-            }
-        }
+        highlightView.setHighlighted(highlighted)
     }
 
     private func setDownloadedState(_ downloaded: Bool) {

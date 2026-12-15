@@ -17,9 +17,7 @@ struct PlaybackControllerTests {
         try locations.ensureDirectoriesExist()
 
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let fileURL = try makeLocalAudioFile(
             locations: locations,
@@ -27,9 +25,7 @@ struct PlaybackControllerTests {
         )
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -56,14 +52,10 @@ struct PlaybackControllerTests {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -84,14 +76,10 @@ struct PlaybackControllerTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -123,14 +111,10 @@ struct PlaybackControllerTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -170,14 +154,10 @@ struct PlaybackControllerTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -231,15 +211,11 @@ struct PlaybackControllerTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let sessionStore = PlaybackSessionStore(fileURL: locations.playbackStateURL)
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -266,9 +242,7 @@ struct PlaybackControllerTests {
         #expect(decoded.queue.allSatisfy { $0.localRelativePath?.hasPrefix("/") == false })
 
         let restoredController = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -291,14 +265,10 @@ struct PlaybackControllerTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
@@ -334,9 +304,7 @@ struct PlaybackControllerTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let fileURL = try makeLocalAudioFile(
             locations: locations,
@@ -344,9 +312,7 @@ struct PlaybackControllerTests {
         )
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,

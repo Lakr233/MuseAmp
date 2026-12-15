@@ -1,8 +1,19 @@
 import SnapKit
 import UIKit
 
+nonisolated enum LyricTimelineLineStyle {
+    static let textFont = UIFontMetrics(forTextStyle: .title2).scaledFont(
+        for: .systemFont(ofSize: 28, weight: .bold),
+    )
+    static let activeAlpha: CGFloat = 1.0
+    static let inactiveAlpha: CGFloat = 0.25
+    static let estimatedLineHeight = ceil(textFont.lineHeight)
+}
+
 @MainActor
-class LyricTimelineCell: UITableViewCell {
+final class LyricTimelineCell: TableBaseCell {
+    private static let verticalInset: CGFloat = 6
+
     private let lyricLabel: UILabel = {
         let label = UILabel()
         label.numberOfLines = 0
@@ -12,9 +23,6 @@ class LyricTimelineCell: UITableViewCell {
         label.font = LyricTimelineLineStyle.textFont
         label.adjustsFontForContentSizeCategory = true
         label.isUserInteractionEnabled = false
-        label.shadowColor = nil
-        label.shadowOffset = .zero
-        label.layer.shadowOpacity = 0
         label.alpha = 0
         return label
     }()
@@ -27,23 +35,13 @@ class LyricTimelineCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
         contentView.backgroundColor = .clear
-        selectionStyle = .none
 
         contentView.addSubview(lyricLabel)
-
-        let verticalInset = LyricTimelineAnimation.plainRevealTranslationY / 2
-
         lyricLabel.snp.makeConstraints { make in
-            make.top.equalToSuperview().offset(verticalInset)
-            make.bottom.equalToSuperview().offset(-verticalInset)
+            make.top.bottom.equalToSuperview().inset(Self.verticalInset)
             leadingConstraint = make.leading.equalToSuperview().offset(16).constraint
             trailingConstraint = make.trailing.equalToSuperview().offset(-16).constraint
         }
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
     }
 
     override func prepareForReuse() {
@@ -78,6 +76,67 @@ class LyricTimelineCell: UITableViewCell {
             }
         } else {
             lyricLabel.alpha = targetAlpha
+        }
+    }
+}
+
+@MainActor
+final class LyricTimelineMessageCell: TableBaseCell {
+    private let messageLabel: UILabel = {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.textAlignment = .center
+        label.textColor = UIColor.white.withAlphaComponent(0.76)
+        label.font = UIFontMetrics(forTextStyle: .body).scaledFont(
+            for: .systemFont(ofSize: 17, weight: .medium),
+        )
+        label.adjustsFontForContentSizeCategory = true
+        return label
+    }()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+
+        contentView.addSubview(messageLabel)
+        messageLabel.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+            make.leading.greaterThanOrEqualToSuperview().offset(32)
+            make.trailing.lessThanOrEqualToSuperview().offset(-32)
+            make.top.greaterThanOrEqualToSuperview().offset(16)
+            make.bottom.lessThanOrEqualToSuperview().offset(-16)
+        }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        messageLabel.text = nil
+        alpha = 1
+    }
+
+    func configure(text: String) {
+        messageLabel.text = text
+    }
+}
+
+@MainActor
+final class LyricTimelineSpacerCell: TableBaseCell {
+    private let spacerView = UIView()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+        contentView.addSubview(spacerView)
+    }
+
+    func configure(height: CGFloat) {
+        spacerView.snp.remakeConstraints { make in
+            make.leading.trailing.equalToSuperview()
+            make.top.bottom.equalToSuperview().priority(.high)
+            make.height.equalTo(height)
+            make.width.greaterThanOrEqualTo(10)
         }
     }
 }

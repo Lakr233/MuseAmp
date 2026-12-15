@@ -38,25 +38,20 @@ final class AlbumNavigationHelper {
 
     func pushAlbumDetail(albumID: String, albumName: String = "", artistName: String = "", highlightSongs: [String] = []) {
         guard albumID.isKnownAlbumID else { return }
-        if let localAlbum = localCatalogAlbum(albumID: albumID, albumName: albumName, artistName: artistName) {
-            pushAlbumDetail(album: localAlbum, highlightSongs: highlightSongs)
-            return
-        }
-        let stub = CatalogAlbum(
-            id: albumID,
-            type: "albums",
-            href: nil,
-            attributes: CatalogAlbumAttributes(artistName: artistName, name: albumName),
-            relationships: nil,
-        )
-        pushAlbumDetail(album: stub, highlightSongs: highlightSongs)
+        let album = localCatalogAlbum(albumID: albumID, albumName: albumName, artistName: artistName)
+            ?? CatalogAlbum(
+                id: albumID,
+                type: "albums",
+                href: nil,
+                attributes: CatalogAlbumAttributes(artistName: artistName, name: albumName),
+                relationships: nil,
+            )
+        pushAlbumDetail(album: album, highlightSongs: highlightSongs)
     }
 
     func pushAlbumDetail(songID: String, albumID: String?, albumName: String = "", artistName: String = "") {
-        if let albumID, albumID.isKnownAlbumID,
-           let localAlbum = localCatalogAlbum(albumID: albumID, albumName: albumName, artistName: artistName)
-        {
-            pushAlbumDetail(album: localAlbum, highlightSongs: [songID])
+        if let albumID, albumID.isKnownAlbumID {
+            pushAlbumDetail(albumID: albumID, albumName: albumName, artistName: artistName, highlightSongs: [songID])
             return
         }
         let vc = AlbumDetailViewController(
@@ -72,12 +67,12 @@ final class AlbumNavigationHelper {
     // MARK: - Local Album Builder
 
     private func localCatalogAlbum(albumID: String, albumName: String, artistName: String) -> CatalogAlbum? {
-        let tracks: [AudioTrackRecord]
-        do {
-            tracks = try environment.databaseManager.tracks(inAlbumID: albumID)
-        } catch {
-            return nil
-        }
+        let tracks = LibraryUI.localTracks(
+            inAlbumID: albumID,
+            databaseManager: environment.databaseManager,
+            caller: self,
+            context: "localCatalogAlbum",
+        )
         guard !tracks.isEmpty else { return nil }
 
         let sorted = tracks.sortedInAlbumOrder()

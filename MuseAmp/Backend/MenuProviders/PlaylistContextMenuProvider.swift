@@ -20,15 +20,11 @@ final class PlaylistContextMenuProvider {
 
     func menu(
         playlistProvider: @escaping () -> Playlist?,
-        includesOpenAction: Bool = true,
         onOpen: ((Playlist) -> Void)? = nil,
         onImport: (() -> Void)? = nil,
         onShare: ((Playlist) -> Void)? = nil,
-        onRename: ((Playlist) -> Void)? = nil,
-        onDuplicate: ((Playlist) -> Void)? = nil,
-        onClear: ((Playlist) -> Void)? = nil,
-        onDelete: ((Playlist) -> Void)? = nil,
-    ) -> UIMenu? {
+        onDidChange: (() -> Void)? = nil,
+    ) -> UIMenu {
         let deferred = UIDeferredMenuElement.uncached { [weak self] completion in
             guard let self, let playlist = playlistProvider() else {
                 completion([])
@@ -39,7 +35,7 @@ final class PlaylistContextMenuProvider {
 
             var primaryActions: [UIMenuElement] = []
 
-            if includesOpenAction, let onOpen {
+            if let onOpen {
                 primaryActions.append(UIAction(
                     title: String(localized: "Open"),
                     image: UIImage(systemName: "arrow.right.circle"),
@@ -73,7 +69,7 @@ final class PlaylistContextMenuProvider {
                     title: String(localized: "Rename"),
                     image: UIImage(systemName: "pencil"),
                 ) { [weak self] _ in
-                    self?.presentRenameAlert(playlistProvider: playlistProvider, onRename: onRename)
+                    self?.presentRenameAlert(playlistProvider: playlistProvider, onDidChange: onDidChange)
                 })
             }
 
@@ -82,15 +78,10 @@ final class PlaylistContextMenuProvider {
                 image: UIImage(systemName: "plus.square.on.square"),
             ) { [weak self] _ in
                 guard let self, let playlist = playlistProvider() else { return }
-                if let duplicated = playlistStore.duplicatePlaylist(id: playlist.id) {
-                    onDuplicate?(duplicated)
+                if playlistStore.duplicatePlaylist(id: playlist.id) != nil {
+                    onDidChange?()
                 }
             })
-
-            var sections: [UIMenuElement] = []
-            if let primarySection = MenuSectionProvider.inline(primaryActions) {
-                sections.append(primarySection)
-            }
 
             var organizeElements: [UIMenuElement] = []
 
@@ -121,14 +112,6 @@ final class PlaylistContextMenuProvider {
                 })
             }
 
-            if let organizeSection = MenuSectionProvider.inline(organizeElements) {
-                sections.append(organizeSection)
-            }
-
-            if let copySection = MenuSectionProvider.inline([makeCopyMenu(for: playlist)]) {
-                sections.append(copySection)
-            }
-
             var destructiveActions: [UIMenuElement] = []
 
             if !playlist.songs.isEmpty {
@@ -139,7 +122,7 @@ final class PlaylistContextMenuProvider {
                 ) { [weak self] _ in
                     self?.presentClearSongsAlert(
                         playlistProvider: playlistProvider,
-                        onClear: onClear,
+                        onDidChange: onDidChange,
                     )
                 })
             }
@@ -150,15 +133,16 @@ final class PlaylistContextMenuProvider {
                     image: UIImage(systemName: "trash"),
                     attributes: .destructive,
                 ) { [weak self] _ in
-                    self?.presentDeleteAlert(playlistProvider: playlistProvider, onDelete: onDelete)
+                    self?.presentDeleteAlert(playlistProvider: playlistProvider, onDidChange: onDidChange)
                 })
             }
 
-            if !destructiveActions.isEmpty,
-               let destructiveSection = MenuSectionProvider.inline(destructiveActions)
-            {
-                sections.append(destructiveSection)
-            }
+            let sections: [UIMenuElement] = [
+                primaryActions,
+                organizeElements,
+                [makeCopyMenu(for: playlist)],
+                destructiveActions,
+            ].compactMap(MenuSectionProvider.inline)
 
             completion(sections)
         }
@@ -168,7 +152,7 @@ final class PlaylistContextMenuProvider {
 
     private func presentRenameAlert(
         playlistProvider: @escaping () -> Playlist?,
-        onRename: ((Playlist) -> Void)?,
+        onDidChange: (() -> Void)?,
     ) {
         guard let viewController, let playlist = playlistProvider() else {
             return
@@ -186,17 +170,17 @@ final class PlaylistContextMenuProvider {
             }
 
             self?.playlistStore.renamePlaylist(id: playlist.id, name: trimmed)
-            guard let updatedPlaylist = self?.playlistStore.playlist(for: playlist.id) else {
+            guard self?.playlistStore.playlist(for: playlist.id) != nil else {
                 return
             }
-            onRename?(updatedPlaylist)
+            onDidChange?()
         }
         viewController.present(alert, animated: true)
     }
 
     private func presentDeleteAlert(
         playlistProvider: @escaping () -> Playlist?,
-        onDelete: ((Playlist) -> Void)?,
+        onDidChange: (() -> Void)?,
     ) {
         guard let viewController, let playlist = playlistProvider() else {
             return
@@ -209,7 +193,7 @@ final class PlaylistContextMenuProvider {
             confirmTitle: String(localized: "Delete"),
         ) { [weak self] in
             self?.playlistStore.deletePlaylist(id: playlist.id)
-            onDelete?(playlist)
+            onDidChange?()
         }
     }
 
@@ -233,7 +217,7 @@ final class PlaylistContextMenuProvider {
 
     private func presentClearSongsAlert(
         playlistProvider: @escaping () -> Playlist?,
-        onClear: ((Playlist) -> Void)?,
+        onDidChange: (() -> Void)?,
     ) {
         guard let viewController, let playlist = playlistProvider() else {
             return
@@ -246,29 +230,27 @@ final class PlaylistContextMenuProvider {
             confirmTitle: String(localized: "Clear"),
         ) { [weak self] in
             self?.playlistStore.clearSongs(in: playlist.id)
-            onClear?(playlist)
+            onDidChange?()
         }
     }
 
     private func makeCopyMenu(for playlist: Playlist) -> UIMenu {
         var children: [UIMenuElement] = [
-            UIAction(
+            CopyMenuProvider.copyAction(
                 title: String(localized: "Playlist Name"),
                 subtitle: playlist.name,
-                image: UIImage(systemName: "textformat"),
-            ) { _ in
-                UIPasteboard.general.string = playlist.name
-            },
+                symbol: "textformat",
+                value: playlist.name,
+            ),
         ]
 
         if !playlist.songs.isEmpty {
-            children.append(UIAction(
+            children.append(CopyMenuProvider.copyAction(
                 title: String(localized: "All Song Names"),
                 subtitle: playlist.songs.first?.title,
-                image: UIImage(systemName: "music.note.list"),
-            ) { _ in
-                UIPasteboard.general.string = playlist.songs.map(\.title).joined(separator: "\n")
-            })
+                symbol: "music.note.list",
+                value: playlist.songs.map(\.title).joined(separator: "\n"),
+            ))
         }
 
         return CopyMenuProvider.menu(children: children)

@@ -12,13 +12,11 @@ final class SyncBonjourBrowser: NSObject {
     var onDevicesChanged: (([DiscoveredDevice]) -> Void) = { _ in }
 
     private let browser = NetServiceBrowser()
-    private let allowedRoles: Set<SyncPeerRole>
     private var servicesByName: [String: NetService] = [:]
     private(set) var devicesByName: [String: DiscoveredDevice] = [:]
     private var isSearching = false
 
-    init(allowedRoles: Set<SyncPeerRole> = [.sender]) {
-        self.allowedRoles = allowedRoles
+    override init() {
         super.init()
         browser.delegate = self
     }
@@ -72,7 +70,7 @@ final class SyncBonjourBrowser: NSObject {
         )
         let resolved = await resolver.resolve()
         if let resolved,
-           allowedRoles.contains(resolved.role),
+           resolved.role == .sender,
            resolved.isCompatibleProtocolVersion
         {
             devicesByName[serviceName] = resolved
@@ -85,11 +83,8 @@ final class SyncBonjourBrowser: NSObject {
 
 private extension SyncBonjourBrowser {
     func updateDevice(for service: NetService) {
-        guard let device = Self.makeDiscoveredDevice(from: service) else {
-            AppLog.warning(self, "updateDevice missing endpoint name=\(service.name)")
-            return
-        }
-        guard allowedRoles.contains(device.role), device.isCompatibleProtocolVersion else {
+        let device = Self.makeDiscoveredDevice(from: service)
+        guard device.role == .sender, device.isCompatibleProtocolVersion else {
             if !device.isCompatibleProtocolVersion {
                 AppLog.warning(
                     self,
@@ -108,16 +103,18 @@ private extension SyncBonjourBrowser {
         onDevicesChanged(devices)
     }
 
-    static func makeDiscoveredDevice(from service: NetService) -> DiscoveredDevice? {
-        let role = makeTXTRecordValue(named: "role", from: service.txtRecordData())
-            .flatMap(SyncPeerRole.init(rawValue:))
-            ?? .sender
-        let protocolVersion = makeTXTRecordValue(named: "protocolVersion", from: service.txtRecordData())
+    static func makeDiscoveredDevice(from service: NetService) -> DiscoveredDevice {
+        let txtRecord = service.txtRecordData().map(NetService.dictionary(fromTXTRecord:)) ?? [:]
+        let txtValue: (String) -> String? = { key in
+            txtRecord[key].flatMap { String(data: $0, encoding: .utf8) }
+        }
+        let role = txtValue("role").flatMap(SyncPeerRole.init(rawValue:)) ?? .sender
+        let protocolVersion = txtValue("protocolVersion")
         let endpoints = makeEndpoints(from: service)
         let hostName = service.hostName.map(SyncEndpoint.normalizeHost(_:))
         let preferredEndpoint = hostName.map { SyncEndpoint(host: $0, port: service.port) }
             ?? endpoints.first
-        let deviceName = makeTXTRecordValue(named: "deviceName", from: service.txtRecordData()) ?? service.name
+        let deviceName = txtValue("deviceName") ?? service.name
         return DiscoveredDevice(
             serviceName: service.name,
             deviceName: deviceName,
@@ -129,79 +126,37 @@ private extension SyncBonjourBrowser {
         )
     }
 
-    static func makeTXTRecordValue(
-        named key: String,
-        from data: Data?,
-    ) -> String? {
-        guard let data,
-              let value = NetService.dictionary(fromTXTRecord: data)[key]
-        else {
-            return nil
-        }
-        return String(data: value, encoding: .utf8)
-    }
-
     static func makeEndpoints(from service: NetService) -> [SyncEndpoint] {
         var endpoints: [SyncEndpoint] = []
-        var seen = Set<SyncEndpoint>()
 
         if let hostName = service.hostName?.trimmingCharacters(in: .whitespacesAndNewlines),
            !hostName.isEmpty
         {
-            let endpoint = SyncEndpoint(host: hostName, port: service.port)
-            endpoints.append(endpoint)
-            seen.insert(endpoint)
+            endpoints.append(SyncEndpoint(host: hostName, port: service.port))
         }
 
         for address in service.addresses ?? [] {
-            guard let endpoint = makeEndpoint(from: address, port: service.port),
-                  !seen.contains(endpoint)
-            else {
-                continue
+            let endpoint: SyncEndpoint? = address.withUnsafeBytes { rawBuffer in
+                guard rawBuffer.count >= MemoryLayout<sockaddr>.size,
+                      let baseAddress = rawBuffer.baseAddress?.assumingMemoryBound(to: sockaddr.self)
+                else {
+                    return nil
+                }
+                let family = baseAddress.pointee.sa_family
+                let requiredSize = family == UInt8(AF_INET6)
+                    ? MemoryLayout<sockaddr_in6>.size
+                    : MemoryLayout<sockaddr_in>.size
+                guard rawBuffer.count >= requiredSize else {
+                    return nil
+                }
+                return SyncEndpoint(sockaddr: baseAddress, port: service.port)
             }
-            endpoints.append(endpoint)
-            seen.insert(endpoint)
+            if let endpoint {
+                endpoints.append(endpoint)
+            }
         }
 
-        return endpoints
-    }
-
-    static func makeEndpoint(
-        from addressData: Data,
-        port: Int,
-    ) -> SyncEndpoint? {
-        addressData.withUnsafeBytes { rawBuffer in
-            guard let baseAddress = rawBuffer.baseAddress?.assumingMemoryBound(to: sockaddr.self) else {
-                return nil
-            }
-
-            let family = baseAddress.pointee.sa_family
-            guard family == UInt8(AF_INET) || family == UInt8(AF_INET6) else {
-                return nil
-            }
-
-            var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            let length = family == UInt8(AF_INET)
-                ? socklen_t(MemoryLayout<sockaddr_in>.size)
-                : socklen_t(MemoryLayout<sockaddr_in6>.size)
-            let result = getnameinfo(
-                baseAddress,
-                length,
-                &hostBuffer,
-                socklen_t(hostBuffer.count),
-                nil,
-                0,
-                NI_NUMERICHOST,
-            )
-            guard result == 0 else {
-                return nil
-            }
-
-            return SyncEndpoint(
-                host: hostBuffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) },
-                port: port,
-            )
-        }
+        return endpoints.orderedUnique()
     }
 
     final class NetServiceResolver: NSObject, NetServiceDelegate {
@@ -280,5 +235,89 @@ extension SyncBonjourBrowser: NetServiceBrowserDelegate, NetServiceDelegate {
 
     func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
         AppLog.warning(self, "Bonjour resolve failed name=\(sender.name) error=\(errorDict)")
+    }
+}
+
+final class SyncBonjourAdvertiser: NSObject {
+    private var service: NetService?
+
+    func start(
+        serviceName: String,
+        deviceName: String,
+        port: Int,
+        role: SyncPeerRole = .sender,
+    ) {
+        stop()
+
+        let service = NetService(
+            domain: "local.",
+            type: SyncConstants.bonjourType,
+            name: serviceName,
+            port: Int32(port),
+        )
+        service.delegate = self
+        service.setTXTRecord(
+            NetService.data(fromTXTRecord: [
+                "deviceName": Data(deviceName.utf8),
+                "protocolVersion": Data(SyncConstants.protocolVersion.utf8),
+                "role": Data(role.rawValue.utf8),
+            ]),
+        )
+        service.publish(options: [.noAutoRename])
+        self.service = service
+    }
+
+    func stop() {
+        service?.stop()
+        service?.delegate = nil
+        service = nil
+    }
+}
+
+extension SyncBonjourAdvertiser: NetServiceDelegate {
+    func netServiceDidPublish(_ sender: NetService) {
+        AppLog.info(self, "Bonjour publish succeeded name=\(sender.name)")
+    }
+
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        AppLog.error(self, "Bonjour publish failed name=\(sender.name) error=\(errorDict)")
+    }
+}
+
+enum SyncBonjourIdentity {
+    private static let tokenLength = 6
+    private static let maxServiceNameUTF8Bytes = 63
+
+    static func makeToken() -> String {
+        let raw = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        return String(raw.prefix(tokenLength)).uppercased()
+    }
+
+    static func makeAdvertisedServiceName(
+        baseName: String,
+        token: String,
+    ) -> String {
+        let separator = "-"
+        let normalizedToken = token.uppercased()
+        let reservedBytes = separator.utf8.count + normalizedToken.utf8.count
+        let availableNameBytes = max(1, maxServiceNameUTF8Bytes - reservedBytes)
+        let truncated = normalizedDisplayBaseName(baseName).truncatedToUTF8ByteLimit(availableNameBytes)
+        let truncatedBaseName = truncated.isEmpty ? "Muse Amp" : truncated
+        return truncatedBaseName + separator + normalizedToken
+    }
+
+    static func makeAdvertisedDeviceName(
+        baseName: String,
+        token: String,
+    ) -> String {
+        normalizedDisplayBaseName(baseName) + " [" + token.uppercased() + "]"
+    }
+
+    private static func normalizedDisplayBaseName(_ baseName: String) -> String {
+        let collapsed = baseName
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return collapsed.isEmpty ? "Muse Amp Device" : collapsed
     }
 }

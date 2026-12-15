@@ -6,26 +6,21 @@ import UniformTypeIdentifiers
 @MainActor
 final class PlaylistTransferCoordinator: NSObject {
     private weak var viewController: UIViewController?
-    private let playlistStore: PlaylistStore
-    private let environment: AppEnvironment?
+    private let environment: AppEnvironment
+
+    private var playlistStore: PlaylistStore {
+        environment.playlistStore
+    }
 
     var onImportCompleted: (Playlist) -> Void = { _ in }
 
-    init(
-        viewController: UIViewController?,
-        playlistStore: PlaylistStore,
-        environment: AppEnvironment?,
-    ) {
+    init(viewController: UIViewController?, environment: AppEnvironment) {
         self.viewController = viewController
-        self.playlistStore = playlistStore
         self.environment = environment
     }
 
     func presentImportPicker() {
-        guard let viewController else {
-            return
-        }
-
+        guard let viewController else { return }
         let picker = UIDocumentPickerViewController(
             forOpeningContentTypes: [UTType(exportedAs: PlaylistTransferFileType.identifier, conformingTo: .json)],
         )
@@ -35,14 +30,6 @@ final class PlaylistTransferCoordinator: NSObject {
     }
 
     func handleImportedFile(_ url: URL) {
-        guard let environment else {
-            presentAlert(
-                title: String(localized: "Import Failed"),
-                message: String(localized: "Playlist import is not available because the local library services are not ready."),
-            )
-            return
-        }
-
         let didAccess = url.startAccessingSecurityScopedResource()
         defer {
             if didAccess {
@@ -51,7 +38,9 @@ final class PlaylistTransferCoordinator: NSObject {
         }
 
         do {
-            let document = try decodeDocument(from: url)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let document = try decoder.decode(PlaylistTransferDocument.self, from: Data(contentsOf: url))
             let playlistName = document.name.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
                 ?? String(localized: "Imported Playlist")
 
@@ -85,27 +74,19 @@ final class PlaylistTransferCoordinator: NSObject {
         sourceView: UIView? = nil,
         sourceRect: CGRect? = nil,
     ) {
-        guard let viewController else {
-            return
-        }
+        guard let viewController else { return }
 
         do {
             let fileURL = try makeExportFile(for: playlist)
-            let controller = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-            controller.completionWithItemsHandler = { _, _, _, _ in
+            ActivitySheetPresenter.present(
+                on: viewController,
+                items: [fileURL],
+                barButtonItem: barButtonItem,
+                sourceView: sourceView,
+                sourceRect: sourceRect,
+            ) { _, _, _, _ in
                 self.cleanupExportDirectory(fileURL.deletingLastPathComponent())
             }
-
-            if let popover = controller.popoverPresentationController {
-                if let barButtonItem {
-                    popover.barButtonItem = barButtonItem
-                } else if let resolvedSourceView = sourceView ?? viewController.view {
-                    popover.sourceView = resolvedSourceView
-                    popover.sourceRect = sourceRect ?? resolvedSourceView.bounds
-                }
-            }
-
-            viewController.present(controller, animated: true)
         } catch {
             AppLog.error(self, "share failed playlistID=\(playlist.id) error=\(error)")
             presentAlert(
@@ -118,9 +99,7 @@ final class PlaylistTransferCoordinator: NSObject {
 
 extension PlaylistTransferCoordinator: UIDocumentPickerDelegate {
     func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else {
-            return
-        }
+        guard let url = urls.first else { return }
         handleImportedFile(url)
     }
 }
@@ -132,13 +111,10 @@ private extension PlaylistTransferCoordinator {
         entries: [PlaylistEntry],
         missingSongs: [PlaylistTransferDocument.SongReference],
     ) {
-        guard let viewController else {
-            return
-        }
+        guard let viewController else { return }
 
         playlistStore.reload()
-        let mergeTargets = playlistStore.playlists
-        guard !mergeTargets.isEmpty, !entries.isEmpty else {
+        guard !playlistStore.playlists.isEmpty, !entries.isEmpty else {
             importAsNewPlaylist(
                 playlistName: playlistName,
                 coverImageData: coverImageData,
@@ -152,9 +128,7 @@ private extension PlaylistTransferCoordinator {
             title: "Import Playlist",
             message: "Import \"\(playlistName)\" with \(entries.count) songs as a new playlist, or merge the songs into an existing playlist.",
         ) { [weak self] context in
-            context.addAction(title: "Cancel") {
-                context.dispose()
-            }
+            context.addAction(title: "Cancel") { context.dispose() }
             context.addAction(title: "Merge into Existing…") {
                 context.dispose {
                     self?.presentMergeTargetPicker(entries: entries, missingSongs: missingSongs)
@@ -186,21 +160,16 @@ private extension PlaylistTransferCoordinator {
             entries: entries,
         )
         onImportCompleted(playlist)
-        presentImportSummary(
-            playlist: playlist,
-            importedCount: entries.count,
-            missingSongs: missingSongs,
-        )
+        var lines = [String(localized: "Imported \"\(playlist.name)\" with \(entries.count) songs.")]
+        appendMissingSongs(missingSongs, to: &lines)
+        presentAlert(title: String(localized: "Playlist Imported"), message: lines.joined(separator: "\n"))
     }
 
     func presentMergeTargetPicker(
         entries: [PlaylistEntry],
         missingSongs: [PlaylistTransferDocument.SongReference],
     ) {
-        guard let viewController else {
-            return
-        }
-
+        guard let viewController else { return }
         let picker = PlaylistPickerViewController(
             title: String(localized: "Merge into Playlist"),
             playlists: playlistStore.playlists,
@@ -218,54 +187,27 @@ private extension PlaylistTransferCoordinator {
         missingSongs: [PlaylistTransferDocument.SongReference],
     ) {
         let result = playlistStore.mergeSongsSkippingDuplicates(entries, into: target.id)
-        guard let updated = playlistStore.playlist(for: target.id) else {
-            return
-        }
+        guard let updated = playlistStore.playlist(for: target.id) else { return }
         onImportCompleted(updated)
-        presentMergeSummary(
-            playlist: updated,
-            addedCount: result.added,
-            duplicateCount: result.skippedDuplicates,
-            missingSongs: missingSongs,
-        )
+
+        var lines = [String(localized: "Merged \(result.added) songs into \"\(updated.name)\".")]
+        if result.skippedDuplicates > 0 {
+            lines.append(String(localized: "Skipped \(result.skippedDuplicates) songs already in the playlist."))
+        }
+        appendMissingSongs(missingSongs, to: &lines)
+        presentAlert(title: String(localized: "Playlist Merged"), message: lines.joined(separator: "\n"))
     }
 
-    func presentMergeSummary(
-        playlist: Playlist,
-        addedCount: Int,
-        duplicateCount: Int,
-        missingSongs: [PlaylistTransferDocument.SongReference],
-    ) {
-        var lines = [String(localized: "Merged \(addedCount) songs into \"\(playlist.name)\".")]
-
-        if duplicateCount > 0 {
-            lines.append(String(localized: "Skipped \(duplicateCount) songs already in the playlist."))
+    func appendMissingSongs(_ missingSongs: [PlaylistTransferDocument.SongReference], to lines: inout [String]) {
+        guard !missingSongs.isEmpty else { return }
+        lines.append("")
+        lines.append(String(localized: "Missing \(missingSongs.count) songs in this library:"))
+        let previewSongs = Array(missingSongs.prefix(8))
+        lines.append(contentsOf: previewSongs.map { "- \($0.title) - \($0.artistName)" })
+        let remainingCount = missingSongs.count - previewSongs.count
+        if remainingCount > 0 {
+            lines.append(String(localized: "... and \(remainingCount) more"))
         }
-
-        if !missingSongs.isEmpty {
-            lines.append("")
-            lines.append(String(localized: "Missing \(missingSongs.count) songs in this library:"))
-
-            let previewSongs = Array(missingSongs.prefix(8))
-            lines.append(contentsOf: previewSongs.map { "- \($0.title) - \($0.artistName)" })
-
-            let remainingCount = missingSongs.count - previewSongs.count
-            if remainingCount > 0 {
-                lines.append(String(localized: "... and \(remainingCount) more"))
-            }
-        }
-
-        presentAlert(
-            title: String(localized: "Playlist Merged"),
-            message: lines.joined(separator: "\n"),
-        )
-    }
-
-    func decodeDocument(from url: URL) throws -> PlaylistTransferDocument {
-        let data = try Data(contentsOf: url)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(PlaylistTransferDocument.self, from: data)
     }
 
     func makeExportFile(for playlist: Playlist) throws -> URL {
@@ -273,13 +215,12 @@ private extension PlaylistTransferCoordinator {
             .appendingPathComponent("am-playlist-share-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
 
-        let fileURL = directoryURL.appendingPathComponent(
-            PlaylistTransferDocument(playlist: playlist).exportFileName,
-        )
+        let document = PlaylistTransferDocument(playlist: playlist)
+        let fileURL = directoryURL.appendingPathComponent(document.exportFileName)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(PlaylistTransferDocument(playlist: playlist)).write(to: fileURL)
+        try encoder.encode(document).write(to: fileURL)
         return fileURL
     }
 
@@ -291,40 +232,79 @@ private extension PlaylistTransferCoordinator {
         }
     }
 
-    func presentImportSummary(
-        playlist: Playlist,
-        importedCount: Int,
-        missingSongs: [PlaylistTransferDocument.SongReference],
-    ) {
-        var lines = [String(localized: "Imported \"\(playlist.name)\" with \(importedCount) songs.")]
+    func presentAlert(title: String, message: String) {
+        guard let viewController else { return }
+        ConfirmationAlertPresenter.presentNotice(on: viewController, title: title, message: message)
+    }
+}
 
-        if !missingSongs.isEmpty {
-            lines.append("")
-            lines.append(String(localized: "Missing \(missingSongs.count) songs in this library:"))
-
-            let previewSongs = Array(missingSongs.prefix(8))
-            lines.append(contentsOf: previewSongs.map { "- \($0.title) - \($0.artistName)" })
-
-            let remainingCount = missingSongs.count - previewSongs.count
-            if remainingCount > 0 {
-                lines.append(String(localized: "... and \(remainingCount) more"))
-            }
+@MainActor
+private final class PlaylistPickerViewController: UIViewController, UITableViewDelegate {
+    private let playlists: [Playlist]
+    private let onPick: (Playlist) -> Void
+    private let tableView = UITableView(frame: UIScreen.main.bounds, style: .insetGrouped)
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, UUID>(tableView: tableView) { [weak self] tableView, indexPath, playlistID in
+        let cell = tableView.dequeueReusableCell(withIdentifier: PlaylistPickerCell.reuseID, for: indexPath)
+        if let pickerCell = cell as? PlaylistPickerCell,
+           let playlist = self?.playlists.first(where: { $0.id == playlistID })
+        {
+            pickerCell.configure(name: playlist.name, songCount: playlist.songs.count)
         }
-
-        presentAlert(
-            title: String(localized: "Playlist Imported"),
-            message: lines.joined(separator: "\n"),
-        )
+        return cell
     }
 
-    func presentAlert(title: String, message: String) {
-        guard let viewController else {
-            return
-        }
+    init(title: String, playlists: [Playlist], onPick: @escaping (Playlist) -> Void) {
+        self.playlists = playlists
+        self.onPick = onPick
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+        preferredContentSize = CGSize(width: 500, height: 500 - 44)
+    }
 
-        let alert = AlertViewController(title: .init(title), message: .init(message)) { context in
-            context.addAction(title: "OK", attribute: .accent) { context.dispose() }
-        }
-        viewController.present(alert, animated: true)
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemGroupedBackground
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .cancel,
+            primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) },
+        )
+
+        tableView.delegate = self
+        tableView.register(PlaylistPickerCell.self, forCellReuseIdentifier: PlaylistPickerCell.reuseID)
+        tableView.frame = view.bounds
+        tableView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        tableView.backgroundColor = .clear
+        tableView.applySoftEdgeEffects()
+        view.addSubview(tableView)
+
+        var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(playlists.map(\.id), toSection: 0)
+        dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: false)
+        guard let playlistID = dataSource.itemIdentifier(for: indexPath),
+              let playlist = playlists.first(where: { $0.id == playlistID })
+        else { return }
+        let onPick = onPick
+        dismiss(animated: true) { onPick(playlist) }
+    }
+}
+
+private final class PlaylistPickerCell: TableBaseCell {
+    func configure(name: String, songCount: Int) {
+        var content = defaultContentConfiguration()
+        content.text = name
+        content.secondaryText = String(localized: "\(songCount) songs")
+        content.image = UIImage(systemName: "music.note.list")
+        contentConfiguration = content
     }
 }

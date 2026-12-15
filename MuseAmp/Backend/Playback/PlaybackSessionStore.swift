@@ -8,56 +8,84 @@
 import Foundation
 import MuseAmpPlayerKit
 
-nonisolated struct PlaybackSessionStore {
+nonisolated struct JSONFileStore<Value: Codable> {
     let fileURL: URL
-    private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
 
-    init(fileURL: URL) {
-        self.fileURL = fileURL
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    }
-
-    func load() -> PersistedPlaybackSession? {
+    func load(logOwner: Any) -> Value? {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            AppLog.verbose(self, "load no file at \(fileURL.lastPathComponent)")
             return nil
         }
         do {
-            let data = try Data(contentsOf: fileURL)
-            let session = try decoder.decode(PersistedPlaybackSession.self, from: data)
-            AppLog.info(self, "load restored session trackCount=\(session.queue.count) current=\(session.currentTrackID)")
-            return session
+            return try JSONDecoder().decode(Value.self, from: Data(contentsOf: fileURL))
         } catch {
-            AppLog.error(self, "load failed error=\(error)")
+            AppLog.error(logOwner, "load failed error=\(error)")
             return nil
         }
     }
 
-    func save(_ session: PersistedPlaybackSession) {
+    @discardableResult
+    func save(
+        _ value: Value,
+        formatting: JSONEncoder.OutputFormatting = [],
+        logOwner: Any,
+    ) -> Bool {
         do {
-            let data = try encoder.encode(session)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = formatting
+            let data = try encoder.encode(value)
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true,
-                attributes: nil,
             )
             try data.write(to: fileURL, options: .atomic)
-            AppLog.verbose(self, "save persisted trackCount=\(session.queue.count)")
+            return true
         } catch {
-            AppLog.error(self, "save failed error=\(error)")
+            AppLog.error(logOwner, "save failed error=\(error)")
+            return false
+        }
+    }
+
+    @discardableResult
+    func clear(logOwner: Any) -> Bool {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return false
+        }
+        do {
+            try FileManager.default.removeItem(at: fileURL)
+            return true
+        } catch {
+            AppLog.error(logOwner, "clear failed error=\(error)")
+            return false
+        }
+    }
+}
+
+nonisolated struct PlaybackSessionStore {
+    let fileURL: URL
+    private let store: JSONFileStore<PersistedPlaybackSession>
+
+    init(fileURL: URL) {
+        self.fileURL = fileURL
+        store = JSONFileStore(fileURL: fileURL)
+    }
+
+    func load() -> PersistedPlaybackSession? {
+        guard let session = store.load(logOwner: self) else {
+            return nil
+        }
+        AppLog.info(self, "load restored session trackCount=\(session.queue.count) current=\(session.currentTrackID)")
+        return session
+    }
+
+    func save(_ session: PersistedPlaybackSession) {
+        if store.save(session, formatting: [.prettyPrinted, .sortedKeys], logOwner: self) {
+            AppLog.verbose(self, "save persisted trackCount=\(session.queue.count)")
         }
     }
 
     func clear() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return
-        }
-        do {
-            try FileManager.default.removeItem(at: fileURL)
+        if store.clear(logOwner: self) {
             AppLog.info(self, "clear removed session file")
-        } catch {
-            AppLog.error(self, "clear failed error=\(error)")
         }
     }
 }

@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import LNPopupController
 import SnapKit
 import UIKit
 
@@ -17,13 +16,8 @@ extension MainController {
     func installCompactLayout() {
         guard compactTabBarController.parent == nil else { return }
 
-        AppLog.Layout.info(self, "installCompactLayout")
-        addChild(compactTabBarController)
-        view.addSubview(compactTabBarController.view)
-        compactTabBarController.view.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
-        compactTabBarController.didMove(toParent: self)
+        AppLog.info("MainController+Layout", "installCompactLayout")
+        embedChild(compactTabBarController, in: self)
     }
 
     /// Detaches the tab shell but keeps it, so its tabs and navigation stacks
@@ -33,10 +27,8 @@ extension MainController {
         guard let compactTabBarController = compactTabBarControllerIfLoaded,
               compactTabBarController.parent != nil
         else { return }
-        AppLog.Layout.info(self, "teardownCompactLayout")
-        compactTabBarController.willMove(toParent: nil)
-        compactTabBarController.view.removeFromSuperview()
-        compactTabBarController.removeFromParent()
+        AppLog.info("MainController+Layout", "teardownCompactLayout")
+        detachChild(compactTabBarController)
     }
 
     // MARK: - Relaxed Layout (UISplitViewController)
@@ -44,7 +36,7 @@ extension MainController {
     func installRelaxedLayout() {
         guard rootSplitViewController.parent == nil else { return }
 
-        AppLog.Layout.info(self, "installRelaxedLayout selectedPlaylistID=\(selectedPlaylistID?.uuidString ?? "nil")")
+        AppLog.info("MainController+Layout", "installRelaxedLayout selectedPlaylistID=\(selectedPlaylistID?.uuidString ?? "nil")")
         // The split view keeps its view, and the column layout of its last
         // size, while the compact layout is installed. A display mode change
         // lays the columns out at once; inside the rotation or fold that
@@ -86,12 +78,7 @@ extension MainController {
         contentContainerController.view.tintColor = .accent
         rootSplitViewController.setViewController(contentContainerController, for: .secondary)
 
-        addChild(rootSplitViewController)
-        view.addSubview(rootSplitViewController.view)
-        rootSplitViewController.view.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
-        rootSplitViewController.didMove(toParent: self)
+        embedChild(rootSplitViewController, in: self)
     }
 
     /// Sets the sidebar back beside the content once the size transition
@@ -99,13 +86,13 @@ extension MainController {
     /// changed again by then.
     private func restoreRelaxedDisplayModeAfterTransition() {
         let generation = layoutTransitionGeneration
-        let restore: () -> Void = { [weak self] in
+        let restore: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self,
                   layoutTransitionGeneration == generation,
                   rootSplitViewController.parent === self,
                   rootSplitViewController.preferredDisplayMode != .oneBesideSecondary
             else { return }
-            AppLog.Layout.info(self, "restoreRelaxedDisplayModeAfterTransition")
+            AppLog.info("MainController+Layout", "restoreRelaxedDisplayModeAfterTransition")
             rootSplitViewController.preferredDisplayMode = .oneBesideSecondary
         }
         let queued = transitionCoordinator?.animate(
@@ -118,13 +105,7 @@ extension MainController {
 
     func installCatalystLayout() {
         installRelaxedLayout()
-        AppLog.Layout.info(self, "installCatalystLayout applying Catalyst overrides")
-        if rootSplitViewController.preferredDisplayMode != .oneBesideSecondary {
-            rootSplitViewController.preferredDisplayMode = .oneBesideSecondary
-        }
-        if rootSplitViewController.preferredSplitBehavior != .tile {
-            rootSplitViewController.preferredSplitBehavior = .tile
-        }
+        AppLog.info("MainController+Layout", "installCatalystLayout applying Catalyst overrides")
         rootSplitViewController.presentsWithGesture = false
 
         // Hide the sidebar toggle button so the sidebar stays always visible.
@@ -171,38 +152,40 @@ extension MainController {
     #endif
 
     func teardownRelaxedLayout() {
-        AppLog.Layout.info(self, "teardownRelaxedLayout")
+        AppLog.info("MainController+Layout", "teardownRelaxedLayout")
         unbindPlaybackPopup()
 
         if let activeNav = activeContentNavigationController {
-            activeNav.willMove(toParent: nil)
-            activeNav.view.removeFromSuperview()
-            activeNav.removeFromParent()
+            detachChild(activeNav)
         }
-
-        guard rootSplitViewController.parent != nil else { return }
-        rootSplitViewController.willMove(toParent: nil)
-        rootSplitViewController.view.removeFromSuperview()
-        rootSplitViewController.removeFromParent()
+        detachChild(rootSplitViewController)
     }
 
     // MARK: - Content Installation
 
     func installContentNavigationController(_ nav: UINavigationController) {
         if let current = contentContainerController.children.first, current !== nav {
-            current.willMove(toParent: nil)
-            current.view.removeFromSuperview()
-            current.removeFromParent()
+            detachChild(current)
         }
 
         guard nav.parent == nil else { return }
+        embedChild(nav, in: contentContainerController)
+    }
 
-        contentContainerController.addChild(nav)
-        contentContainerController.view.addSubview(nav.view)
-        nav.view.snp.makeConstraints { make in
+    func embedChild(_ child: UIViewController, in parent: UIViewController) {
+        parent.addChild(child)
+        parent.view.addSubview(child.view)
+        child.view.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
-        nav.didMove(toParent: contentContainerController)
+        child.didMove(toParent: parent)
+    }
+
+    func detachChild(_ child: UIViewController) {
+        guard child.parent != nil else { return }
+        child.willMove(toParent: nil)
+        child.view.removeFromSuperview()
+        child.removeFromParent()
     }
 }
 
@@ -218,21 +201,10 @@ extension MainController: UISplitViewControllerDelegate {
 
     func splitViewController(
         _: UISplitViewController,
-        displayModeForExpandingToProposedDisplayMode proposedDisplayMode: UISplitViewController.DisplayMode,
-    ) -> UISplitViewController.DisplayMode {
-        proposedDisplayMode
-    }
-
-    func splitViewController(
-        _: UISplitViewController,
         willShow column: UISplitViewController.Column,
     ) {
         guard column == .primary else { return }
-        rootSplitViewController.animatePopupBarToCurrentLayout(sidebarWillBeVisible: true)
-        #if targetEnvironment(macCatalyst)
-            animateDetailColumnWithSidebar(sidebarVisible: true)
-            sidebarToggleWillChange(sidebarVisible: true)
-        #endif
+        handleSidebarVisibilityChange(willBeVisible: true)
     }
 
     func splitViewController(
@@ -240,10 +212,14 @@ extension MainController: UISplitViewControllerDelegate {
         willHide column: UISplitViewController.Column,
     ) {
         guard column == .primary else { return }
-        rootSplitViewController.animatePopupBarToCurrentLayout(sidebarWillBeVisible: false)
+        handleSidebarVisibilityChange(willBeVisible: false)
+    }
+
+    private func handleSidebarVisibilityChange(willBeVisible: Bool) {
+        rootSplitViewController.animatePopupBarToCurrentLayout(sidebarWillBeVisible: willBeVisible)
         #if targetEnvironment(macCatalyst)
-            animateDetailColumnWithSidebar(sidebarVisible: false)
-            sidebarToggleWillChange(sidebarVisible: false)
+            animateDetailColumnWithSidebar(sidebarVisible: willBeVisible)
+            sidebarToggleWillChange(sidebarVisible: willBeVisible)
         #endif
     }
 }

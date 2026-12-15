@@ -64,20 +64,9 @@ extension MusicPlayer {
             log(.verbose, "restarting current track after end item=\(describe(item: currentItem))")
             loadAndPlay(currentItem, reason: .natural)
         case .queue, .off:
-            if let next = playbackQueue.advance() {
-                if engine.advanceToPreloadedItem() {
-                    log(.verbose, "gapless transition to preloaded item=\(describe(item: next))")
-                    continueWithCurrentEngineItem(next, reason: .natural)
-                } else {
-                    log(.verbose, "advancing to next item after end item=\(describe(item: next))")
-                    loadAndPlay(next, reason: .natural)
-                }
-            } else {
+            if !advanceToNext(reason: .natural) {
                 log(.info, "handleItemEnd reached end of queue")
-                delegate?.musicPlayerDidReachEndOfQueue(self)
-                if repeatMode == .off {
-                    stop()
-                }
+                finishEndOfQueue(shouldStop: repeatMode == .off)
             }
         }
     }

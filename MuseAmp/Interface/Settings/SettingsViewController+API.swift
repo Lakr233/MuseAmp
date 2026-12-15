@@ -40,7 +40,7 @@ extension SettingsViewController {
                         title: String(localized: "Export Configuration"),
                         image: UIImage(systemName: "square.and.arrow.up"),
                     ) { [weak self] _ in
-                        self?.exportServerConfiguration()
+                        self?.serverProfileImportCoordinator.exportServerConfiguration()
                     },
                 )
                 actions.append(
@@ -49,7 +49,7 @@ extension SettingsViewController {
                         image: UIImage(systemName: "trash"),
                         attributes: .destructive,
                     ) { [weak self] _ in
-                        self?.confirmClearServerProfile()
+                        self?.serverProfileImportCoordinator.confirmClearServerProfile()
                     },
                 )
             }
@@ -101,13 +101,5 @@ private extension SettingsViewController {
             }
         }
         present(input, animated: true)
-    }
-
-    func exportServerConfiguration() {
-        serverProfileImportCoordinator.exportServerConfiguration()
-    }
-
-    func confirmClearServerProfile() {
-        serverProfileImportCoordinator.confirmClearServerProfile()
     }
 }

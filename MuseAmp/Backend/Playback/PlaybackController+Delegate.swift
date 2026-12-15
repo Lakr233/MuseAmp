@@ -24,7 +24,7 @@ extension PlaybackController: MusicPlayerDelegate {
         let toID = item.map { Self.sourceTrackID(for: $0.id) } ?? "nil"
         AppLog.info(
             self,
-            "didTransitionTo from=\(fromID) to=\(toID) reason=\(string(for: reason))",
+            "didTransitionTo from=\(fromID) to=\(toID) reason=\(String(describing: reason))",
         )
         beginPlayHistoryPlay(for: item)
 
@@ -33,7 +33,7 @@ extension PlaybackController: MusicPlayerDelegate {
             item: item,
             reason: reason,
         ) {
-            seekState.pendingSeekSnapshotTime = 0
+            pendingSeekSnapshotTime = 0
             refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
             return
         }
@@ -44,7 +44,7 @@ extension PlaybackController: MusicPlayerDelegate {
     func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didChangeQueue snapshot: QueueSnapshot) {
         AppLog.info(
             self,
-            "didChangeQueue total=\(snapshot.totalCount) current=\(snapshot.currentIndex.map(String.init) ?? "nil") upcoming=\(snapshot.upcoming.count) shuffled=\(snapshot.shuffled) repeat=\(string(for: snapshot.repeatMode))",
+            "didChangeQueue total=\(snapshot.totalCount) current=\(snapshot.currentIndex.map(String.init) ?? "nil") upcoming=\(snapshot.upcoming.count) shuffled=\(snapshot.shuffled) repeat=\(snapshot.repeatMode.rawValue)",
         )
         refreshSnapshot(persistState: true)
     }
@@ -64,7 +64,25 @@ extension PlaybackController: MusicPlayerDelegate {
     func musicPlayerDidReachEndOfQueue(_: MuseAmpPlayerKit.MusicPlayer) {
         AppLog.info(
             self,
-            "didReachEndOfQueue total=\(latestSnapshot.queue.count) repeat=\(string(for: latestSnapshot.repeatMode))",
+            "didReachEndOfQueue total=\(latestSnapshot.queue.count) repeat=\(latestSnapshot.repeatMode.rawValue)",
         )
+    }
+
+    static let playerLogger: any MusicPlayerLogger = PlaybackControllerPlayerLogger()
+}
+
+private struct PlaybackControllerPlayerLogger: MusicPlayerLogger {
+    func log(level: MusicPlayerLogLevel, component: String, message: String) {
+        let content = "[\(component)] \(message)"
+        switch level {
+        case .verbose:
+            AppLog.verbose(PlaybackController.self, content)
+        case .info:
+            AppLog.info(PlaybackController.self, content)
+        case .warning:
+            AppLog.warning(PlaybackController.self, content)
+        case .error:
+            AppLog.error(PlaybackController.self, content)
+        }
     }
 }

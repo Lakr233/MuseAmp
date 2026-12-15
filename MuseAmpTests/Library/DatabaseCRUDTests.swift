@@ -117,7 +117,7 @@ struct DatabaseCRUDTests {
         #expect(fetchedUpdated.first?.title == "Track 1 (Updated)")
         #expect(fetchedUpdated.first?.fileSizeBytes == updatedTrack.fileSizeBytes)
 
-        try await database.deleteTracks(relativePaths: [insertedTrack.relativePath])
+        _ = try database.databaseManager.sendSynchronously(.removeTrack(trackID: insertedTrack.trackID))
         let remainingTracks = try database.allTracks()
         #expect(remainingTracks.isEmpty)
     }
@@ -127,11 +127,11 @@ struct DatabaseCRUDTests {
         let database = try sandbox.makeDatabase()
 
         let created = makeMockDownloadRecord()
-        try database.upsertDownloadJob(created)
+        _ = try database.databaseManager.sendSynchronously(.upsertDownloadJob(created))
 
-        let inserted = try database.downloadJob(id: created.jobID)
+        let inserted = try database.databaseManager.allDownloads().first(where: { $0.jobID == created.jobID })
         #expect(inserted?.jobID == created.jobID)
-        let activeJobsAfterInsert = try database.activeDownloadJobs()
+        let activeJobsAfterInsert = try database.databaseManager.activeDownloads()
         #expect(activeJobsAfterInsert.count == 1)
 
         let updated = DownloadJob(
@@ -151,15 +151,15 @@ struct DatabaseCRUDTests {
             createdAt: created.createdAt,
             updatedAt: Date(),
         )
-        try database.upsertDownloadJob(updated)
+        _ = try database.databaseManager.sendSynchronously(.upsertDownloadJob(updated))
 
-        let fetchedUpdated = try database.downloadJob(id: created.jobID)
+        let fetchedUpdated = try database.databaseManager.allDownloads().first(where: { $0.jobID == created.jobID })
         #expect(fetchedUpdated != nil)
-        let activeJobsAfterUpdate = try database.activeDownloadJobs()
+        let activeJobsAfterUpdate = try database.databaseManager.activeDownloads()
         #expect(activeJobsAfterUpdate.isEmpty)
 
-        try database.deleteDownloadRecords(trackIDs: [created.trackID])
-        let remainingJobs = try database.allDownloadJobs()
+        _ = try database.databaseManager.sendSynchronously(.deleteDownloadJobs(trackIDs: [created.trackID]))
+        let remainingJobs = try database.databaseManager.allDownloads()
         #expect(remainingJobs.isEmpty)
     }
 

@@ -5,6 +5,7 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
+import LRUCache
 import MuseAmpDatabaseKit
 import QuickLook
 import UIKit
@@ -12,14 +13,15 @@ import UIKit
 final class ImageQuickLookPreviewPresenter: NSObject {
     private weak var viewController: UIViewController?
     private var previewItemURL: URL?
+    private var ownedPreviewItemURL: URL?
 
     init(viewController: UIViewController?) {
         self.viewController = viewController
     }
 
     deinit {
-        guard let previewItemURL else { return }
-        try? FileManager.default.removeItem(at: previewItemURL)
+        guard let ownedPreviewItemURL else { return }
+        try? FileManager.default.removeItem(at: ownedPreviewItemURL)
     }
 
     func present(
@@ -27,37 +29,66 @@ final class ImageQuickLookPreviewPresenter: NSObject {
         fileName: String,
         preferredExtension: String = "jpg",
     ) {
-        guard let viewController,
-              let previewURL = makePreviewFileURL(
-                  image: image,
-                  fileName: fileName,
-                  preferredExtension: preferredExtension,
-              )
-        else {
+        guard let viewController else { return }
+        let baseName = sanitizeDisplayFileName(fileName, fallback: "Preview")
+        guard let previewURL = writePreviewFile(
+            image: image,
+            baseName: baseName,
+            preferredExtension: preferredExtension,
+        ) else {
             return
         }
 
-        if let previousURL = previewItemURL, previousURL != previewURL {
+        if let previousURL = ownedPreviewItemURL, previousURL != previewURL {
             try? FileManager.default.removeItem(at: previousURL)
         }
-        previewItemURL = previewURL
+        ownedPreviewItemURL = previewURL
+        presentPreviewController(url: previewURL, from: viewController)
+    }
 
-        let previewController = QLPreviewController()
-        previewController.dataSource = self
-        viewController.present(previewController, animated: true)
+    func present(
+        image: UIImage,
+        sourceURL: URL,
+        from presentingViewController: UIViewController,
+        cache: LRUCache<URL, URL>,
+    ) {
+        let previewURL: URL
+        if let cached = cache.value(forKey: sourceURL),
+           FileManager.default.fileExists(atPath: cached.path)
+        {
+            previewURL = cached
+        } else {
+            guard let written = writePreviewFile(
+                image: image,
+                baseName: "am-preview",
+                preferredExtension: sourceURL.pathExtension,
+            ) else {
+                return
+            }
+            cache.setValue(written, forKey: sourceURL)
+            previewURL = written
+        }
+
+        presentPreviewController(url: previewURL, from: presentingViewController)
     }
 }
 
 private extension ImageQuickLookPreviewPresenter {
-    func makePreviewFileURL(
+    func presentPreviewController(url: URL, from presentingViewController: UIViewController) {
+        previewItemURL = url
+        let previewController = QLPreviewController()
+        previewController.dataSource = self
+        presentingViewController.present(previewController, animated: true)
+    }
+
+    func writePreviewFile(
         image: UIImage,
-        fileName: String,
+        baseName: String,
         preferredExtension: String,
     ) -> URL? {
         let fileExtension = preferredExtension.isEmpty ? "jpg" : preferredExtension
-        let sanitizedBaseName = sanitizeDisplayFileName(fileName, fallback: "Preview")
         let previewURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(sanitizedBaseName)-\(UUID().uuidString).\(fileExtension)")
+            .appendingPathComponent("\(baseName)-\(UUID().uuidString).\(fileExtension)")
 
         let data: Data? = if fileExtension.lowercased() == "png" {
             image.pngData()

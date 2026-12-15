@@ -57,41 +57,28 @@ extension DownloadManager {
             processNextIfNeeded()
 
         case .cellular:
-            guard !isPausedAll else { return }
-            var deferredCount = 0
-            for key in tasks.keys {
-                guard tasks[key]?.state == .downloading,
-                      !cellularAllowedTrackIDs.contains(key),
-                      let url = tasks[key]?.url
-                else { continue }
-                intentionallyPaused.insert(key)
-                DiggerManager.shared.stopTask(for: url)
-                tasks[key]?.state = .waitingForNetwork
-                tasks[key]?.speed = 0
-                persistRecord(trackID: key, state: .waitingForNetwork)
-                deferredCount += 1
-            }
-            updateDeferredStatesForPendingTasks()
-            AppLog.info(self, "Cellular active: deferred \(deferredCount) downloading tasks")
-            publishSnapshot()
+            deferDownloadingTasks(where: { !cellularAllowedTrackIDs.contains($0) }, reason: "Cellular active")
 
         case .none:
-            guard !isPausedAll else { return }
-            var deferredCount = 0
-            for key in tasks.keys where tasks[key]?.state == .downloading {
-                if let url = tasks[key]?.url {
-                    intentionallyPaused.insert(key)
-                    DiggerManager.shared.stopTask(for: url)
-                }
-                tasks[key]?.state = .waitingForNetwork
-                tasks[key]?.speed = 0
-                persistRecord(trackID: key, state: .waitingForNetwork)
-                deferredCount += 1
-            }
-            updateDeferredStatesForPendingTasks()
-            AppLog.info(self, "No connection: deferred \(deferredCount) downloading tasks")
-            publishSnapshot()
+            deferDownloadingTasks(where: { _ in true }, reason: "No connection")
         }
+    }
+
+    private func deferDownloadingTasks(where predicate: (String) -> Bool, reason: String) {
+        guard !isPausedAll else { return }
+        var deferredCount = 0
+        for key in tasks.keys where tasks[key]?.state == .downloading && predicate(key) {
+            if let url = tasks[key]?.url {
+                DiggerManager.shared.stopTask(for: url)
+            }
+            tasks[key]?.state = .waitingForNetwork
+            tasks[key]?.speed = 0
+            persistRecord(trackID: key, state: .waitingForNetwork)
+            deferredCount += 1
+        }
+        updateDeferredStatesForPendingTasks()
+        AppLog.info(self, "\(reason): deferred \(deferredCount) downloading tasks")
+        publishSnapshot()
     }
 
     func shouldDeferForNetwork(trackID: String) -> Bool {

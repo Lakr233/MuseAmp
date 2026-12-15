@@ -214,7 +214,6 @@ struct SubsonicMusicServiceTests {
             limit: 5,
             offset: 0,
             cacheSearchResponses: true,
-            prefetchSongMetadata: false,
         )
 
         let song = try #require(response.results.songs?.data.first)

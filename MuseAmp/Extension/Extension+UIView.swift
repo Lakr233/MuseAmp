@@ -9,6 +9,7 @@ import UIKit
 
 extension UIView {
     func removeAnimationsRecursively() {
-        ViewAnimationHelper.removeAnimationsRecursively(in: self)
+        layer.removeAllAnimations()
+        subviews.forEach { $0.removeAnimationsRecursively() }
     }
 }

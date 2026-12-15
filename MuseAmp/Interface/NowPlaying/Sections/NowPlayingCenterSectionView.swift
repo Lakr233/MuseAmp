@@ -1,6 +1,21 @@
 import SnapKit
 import UIKit
 
+nonisolated enum NowPlayingArtworkLayout {
+    static let horizontalInset: CGFloat = 32
+    static let topInset: CGFloat = 32
+    static let bottomInset: CGFloat = 32
+    static let contentSpacing: CGFloat = 28
+    static let artworkCornerRadius: CGFloat = 28
+    static let artworkInset: CGFloat = 32
+    static let artworkMaxSize: CGFloat = 512
+    /// Holds the title, progress and transport rows and the column's top and
+    /// bottom insets. It sits above everything that sizes the artwork, so a
+    /// short column shrinks the artwork instead of squeezing the title or
+    /// drawing the controls over the artwork.
+    static let contentPriority = UILayoutPriority.required - 1
+}
+
 @MainActor
 class NowPlayingCenterSectionView: UIView {
     enum TransportLayout {
@@ -81,7 +96,6 @@ class NowPlayingCenterSectionView: UIView {
         }
 
         stackView.snp.makeConstraints { make in
-            make.top.greaterThanOrEqualTo(scrollView.contentLayoutGuide.snp.top).offset(NowPlayingArtworkLayout.topInset).priority(.high)
             make.leading.greaterThanOrEqualTo(scrollView.frameLayoutGuide.snp.leading).offset(NowPlayingArtworkLayout.horizontalInset).priority(.high)
             make.trailing.lessThanOrEqualTo(scrollView.frameLayoutGuide.snp.trailing).offset(-NowPlayingArtworkLayout.horizontalInset).priority(.high)
             make.centerY.equalTo(scrollView.frameLayoutGuide.snp.centerY).priority(.high)

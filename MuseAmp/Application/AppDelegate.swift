@@ -13,6 +13,7 @@
 #if targetEnvironment(macCatalyst)
     import Darwin
 #endif
+import MuseAmpPlayerKit
 import UIKit
 
 @objc(AppDelegate)
@@ -37,7 +38,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         _: UIApplication,
         didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil,
     ) -> Bool {
-        AlertControllerConfiguration.alertImage = Bundle.appIcon
+        AlertControllerConfiguration.alertImage = .avatar
         AlertControllerConfiguration.accentColor = .accent
         AppEnvironment.bootstrapLogging()
         // No transfer can be running yet, so any scratch directory left by
@@ -87,45 +88,29 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 return
             }
 
-            let closeCommand = UIKeyCommand(
-                input: "w",
-                modifierFlags: .command,
-                action: #selector(requestAppExitFromMenu(_:)),
-            )
-            closeCommand.title = String(localized: "Close Window")
-            closeCommand.discoverabilityTitle = String(localized: "Close Window")
-            closeCommand.wantsPriorityOverSystemBehavior = true
+            func replaceMenu(_ identifier: UIMenu.Identifier, input: String, title: String) {
+                let command = UIKeyCommand(
+                    input: input,
+                    modifierFlags: .command,
+                    action: #selector(requestAppExitFromMenu(_:)),
+                )
+                command.title = title
+                command.discoverabilityTitle = title
+                command.wantsPriorityOverSystemBehavior = true
+                builder.replace(
+                    menu: identifier,
+                    with: UIMenu(
+                        title: "",
+                        image: nil,
+                        identifier: identifier,
+                        options: .displayInline,
+                        children: [command],
+                    ),
+                )
+            }
 
-            let quitCommand = UIKeyCommand(
-                input: "q",
-                modifierFlags: .command,
-                action: #selector(requestAppExitFromMenu(_:)),
-            )
-            quitCommand.title = catalystQuitMenuTitle
-            quitCommand.discoverabilityTitle = catalystQuitMenuTitle
-            quitCommand.wantsPriorityOverSystemBehavior = true
-
-            builder.replace(
-                menu: .close,
-                with: UIMenu(
-                    title: "",
-                    image: nil,
-                    identifier: .close,
-                    options: .displayInline,
-                    children: [closeCommand],
-                ),
-            )
-
-            builder.replace(
-                menu: .quit,
-                with: UIMenu(
-                    title: "",
-                    image: nil,
-                    identifier: .quit,
-                    options: .displayInline,
-                    children: [quitCommand],
-                ),
-            )
+            replaceMenu(.close, input: "w", title: String(localized: "Close Window"))
+            replaceMenu(.quit, input: "q", title: catalystQuitMenuTitle)
         }
 
         @objc
@@ -144,19 +129,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         func requestApplicationExit() {
-            requestProtectedTermination { [weak self] in
-                self?.terminateCatalystApplication()
+            guard shouldConfirmTermination else {
+                terminateImmediately()
+                return
             }
+            presentExitConfirmationIfNeeded()
         }
 
-        var mainWindow: UIWindow? {
-            let windowScenes = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-            let windows = windowScenes.flatMap(\.windows)
-            return windows.first(where: \.isKeyWindow) ?? windows.first
-        }
-
-        private var hasExecutingTasks: Bool {
+        private var shouldConfirmTermination: Bool {
             guard let environment = preferredCatalystSceneDelegate()?.appEnvironment else {
                 return false
             }
@@ -166,23 +146,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             )
         }
 
-        private func requestProtectedTermination(_ action: @escaping () -> Void) {
-            guard hasExecutingTasks else {
-                action()
-                return
-            }
-            presentExitConfirmationIfNeeded(action: action)
-        }
-
-        private func presentExitConfirmationIfNeeded(action: @escaping () -> Void) {
+        private func presentExitConfirmationIfNeeded() {
             guard !isPresentingExitConfirmation else {
                 AppLog.info(self, "presentExitConfirmationIfNeeded confirmation already visible")
                 return
             }
-            guard let presenter = topViewControllerForExitPrompt() else {
+            let windows = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+            guard var presenter = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController else {
                 AppLog.warning(self, "presentExitConfirmationIfNeeded no presenter available")
-                action()
+                terminateImmediately()
                 return
+            }
+            while let presented = presenter.presentedViewController {
+                presenter = presented
             }
 
             isPresentingExitConfirmation = true
@@ -196,15 +174,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 },
                 onConfirm: { [weak self] in
                     self?.isPresentingExitConfirmation = false
-                    action()
+                    self?.terminateImmediately()
                 },
             )
         }
 
-        private func terminateCatalystApplication() {
+        private func terminateImmediately() {
             AppLog.info(self, "terminateCatalystApplication reason=requested from app delegate exit hook")
             preferredCatalystSceneDelegate()?.prepareForImmediateTermination()
-            terminateApplication()
+            Darwin.exit(0)
         }
 
         private var catalystQuitMenuTitle: String {
@@ -223,38 +201,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 .compactMap { $0.delegate as? SceneDelegate }
             return delegates.first(where: { $0.window?.isKeyWindow == true }) ?? delegates.first
         }
-
-        private func topViewControllerForExitPrompt() -> UIViewController? {
-            guard let rootViewController = mainWindow?.rootViewController else {
-                return nil
-            }
-            return deepestPresentedViewController(startingAt: rootViewController)
-        }
-
-        private func deepestPresentedViewController(startingAt viewController: UIViewController) -> UIViewController {
-            var candidate = viewController
-            while let presentedViewController = candidate.presentedViewController {
-                candidate = presentedViewController
-            }
-            return candidate
-        }
     #endif
 }
 
-func terminateApplication() -> Never {
-    #if targetEnvironment(macCatalyst)
-        Darwin.exit(0)
-    #else
-        UIApplication.shared.perform(#selector(NSXPCConnection.suspend))
-        Task.detached {
-            do {
-                try await Task.sleep(for: .seconds(1))
-            } catch {
-                AppLog.warning("AppDelegate", "termination delay interrupted error=\(error)")
-            }
-            exit(0)
-        }
-        sleep(5)
-        fatalError()
-    #endif
+enum MacCatalystTerminationPolicy {
+    static func shouldConfirmQuit(for snapshot: PlaybackSnapshot) -> Bool {
+        snapshot.state == .playing || snapshot.state == .buffering
+    }
+
+    static func shouldConfirmTermination(
+        for snapshot: PlaybackSnapshot,
+        hasExecutingDownloads: Bool,
+    ) -> Bool {
+        shouldConfirmQuit(for: snapshot) || hasExecutingDownloads
+    }
+
+    static func shouldExitAfterSceneDisconnect(remainingWindowSceneCount: Int) -> Bool {
+        remainingWindowSceneCount == 0
+    }
 }

@@ -18,10 +18,25 @@ nonisolated enum AVMetadataHelper {
         return items
     }
 
+    nonisolated struct EmbeddedCatalogComment: Decodable, Sendable {
+        let trackID: String?
+        let albumID: String?
+        let artworkURL: String?
+
+        var trimmedArtworkURLString: String? {
+            guard let trimmed = artworkURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty
+            else {
+                return nil
+            }
+            return trimmed
+        }
+    }
+
     static func matches(_ item: AVMetadataItem, tokens: [String]) -> Bool {
         let identifier = item.identifier?.rawValue.lowercased() ?? ""
         let commonKey = item.commonKey?.rawValue.lowercased() ?? ""
-        let key = (item.key as? String)?.lowercased() ?? (item.key as? NSString)?.lowercased ?? ""
+        let key = (item.key as? String)?.lowercased() ?? ""
         return tokens.contains { token in
             identifier.contains(token) || commonKey.contains(token) || key.contains(token)
         }
@@ -29,12 +44,106 @@ nonisolated enum AVMetadataHelper {
 
     static func isComment(_ item: AVMetadataItem) -> Bool {
         item.identifier == .iTunesMetadataUserComment
-            || AVMetadataHelper.matches(item, tokens: ["comment", "cmt"])
+            || matches(item, tokens: ["comment", "cmt"])
     }
 
     static func isLyrics(_ item: AVMetadataItem) -> Bool {
         item.identifier == .iTunesMetadataLyrics
-            || AVMetadataHelper.matches(item, tokens: ["lyrics", "lyr"])
+            || matches(item, tokens: ["lyrics", "lyr"])
+    }
+
+    static func isArtwork(_ item: AVMetadataItem) -> Bool {
+        matches(item, tokens: ["artwork", "coverart", "covr"])
+    }
+
+    static func containsArtwork(in items: [AVMetadataItem]) async -> Bool {
+        for item in items where isArtwork(item) {
+            let hasData = await (try? item.load(.dataValue)) != nil
+            let hasValue = await (try? item.load(.value)) != nil
+            if hasData || hasValue {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func trimmedString(from item: AVMetadataItem, includeRawStringValue: Bool = false) async -> String? {
+        if let value = try? await item.load(.stringValue) {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        if includeRawStringValue,
+           let value = try? await item.load(.value) as? String
+        {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return nil
+    }
+
+    static func firstString(
+        in items: [AVMetadataItem],
+        matching tokens: [String],
+        includeRawStringValue: Bool = false,
+    ) async -> String? {
+        let loweredTokens = tokens.map { $0.lowercased() }
+        return await firstString(in: items, includeRawStringValue: includeRawStringValue) {
+            matches($0, tokens: loweredTokens)
+        }
+    }
+
+    static func firstString(
+        in items: [AVMetadataItem],
+        includeRawStringValue: Bool = false,
+        where predicate: (AVMetadataItem) -> Bool,
+    ) async -> String? {
+        for item in items where predicate(item) {
+            if let value = await trimmedString(from: item, includeRawStringValue: includeRawStringValue) {
+                return value
+            }
+        }
+        return nil
+    }
+
+    static func parseCatalogComment(_ comment: String) -> EmbeddedCatalogComment? {
+        guard let data = comment.data(using: .utf8) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(EmbeddedCatalogComment.self, from: data)
+    }
+
+    static func catalogComment(
+        in items: [AVMetadataItem],
+        matching predicate: (EmbeddedCatalogComment) -> Bool = { _ in true },
+    ) async -> EmbeddedCatalogComment? {
+        for item in items where isComment(item) {
+            guard let raw = try? await item.load(.stringValue),
+                  let comment = parseCatalogComment(raw),
+                  predicate(comment)
+            else {
+                continue
+            }
+            return comment
+        }
+        return nil
+    }
+
+    static func metadataItem(
+        _ identifier: AVMetadataIdentifier,
+        value: any NSCopying & NSObjectProtocol,
+        dataType: CFString? = nil,
+    ) -> AVMetadataItem {
+        let item = AVMutableMetadataItem()
+        item.identifier = identifier
+        item.value = value
+        if let dataType {
+            item.dataType = dataType as String
+        }
+        return (item.copy() as? AVMetadataItem) ?? item
     }
 
     /// A tag matched by whole identifier or whole key name, never by
@@ -100,13 +209,7 @@ nonisolated enum AVMetadataHelper {
     static let discTotalTag = ExactTag(identifiers: [], keyNames: ["disctotal", "totaldiscs"])
 
     static func albumArtistName(in items: [AVMetadataItem]) async -> String? {
-        for item in albumArtistTag.matchingItems(in: items) {
-            let value = try? await item.load(.stringValue)
-            if let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
-                return trimmed
-            }
-        }
-        return nil
+        await firstString(in: albumArtistTag.matchingItems(in: items)) { _ in true }
     }
 
     static func trackNumber(in items: [AVMetadataItem]) async -> Int? {

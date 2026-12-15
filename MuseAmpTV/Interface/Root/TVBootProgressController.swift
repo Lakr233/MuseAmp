@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/13.
 //
 
-import MuseAmpDatabaseKit
 import SnapKit
 import UIKit
 
@@ -58,23 +57,15 @@ private extension TVBootProgressController {
     func beginBootSequence() {
         bootTask = Task { [weak self] in
             guard let self else { return }
-
-            let manager: DatabaseManager
             do {
-                manager = try TVAppContext.initializeDatabaseManager()
+                let manager = try TVAppContext.initializeDatabaseManager()
+                let context = TVAppContext(databaseManager: manager)
+                await context.restoreSessionStateAtLaunch()
+                guard !Task.isCancelled else { return }
+                onBootComplete(context)
             } catch {
                 AppLog.error(self, "TV boot sequence failed: \(error)")
-                await MainActor.run { [weak self] in
-                    self?.showFailureState()
-                }
-                return
-            }
-
-            let context = await MainActor.run { TVAppContext(databaseManager: manager) }
-            await context.restoreSessionStateAtLaunch()
-
-            await MainActor.run { [weak self] in
-                self?.onBootComplete(context)
+                showFailureState()
             }
         }
     }

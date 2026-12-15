@@ -12,12 +12,26 @@ import UIKit
 
 @objc(SceneDelegate)
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    fileprivate nonisolated struct PendingImports: Sendable {
+        var audioURLs: [URL] = []
+        var playlistURLs: [URL] = []
+        var serverProfileURLs: [URL] = []
+
+        var isEmpty: Bool {
+            audioURLs.isEmpty && playlistURLs.isEmpty && serverProfileURLs.isEmpty
+        }
+
+        mutating func take() -> PendingImports {
+            let snapshot = self
+            self = PendingImports()
+            return snapshot
+        }
+    }
+
     var window: UIWindow?
     private var environment: AppEnvironment?
     private weak var mainController: MainController?
-    private var pendingAudioImportURLs: [URL] = []
-    private var pendingPlaylistImportURLs: [URL] = []
-    private var pendingServerProfileImportURLs: [URL] = []
+    private var pendingImports = PendingImports()
     private var importCoalesceTask: Task<Void, Never>?
     private var pendingReceiverInfo: SyncReceiverHandshakeInfo?
 
@@ -47,10 +61,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         let window = UIWindow(windowScene: windowScene)
         window.clipsToBounds = true
-        defer {
-            window.makeKeyAndVisible()
-            self.window = window
-        }
         window.tintColor = .accent
         let bootController = BootProgressController(environmentLoader: AppDelegate.environmentLoader)
         bootController.onBootComplete = { [weak self, weak window] environment in
@@ -73,6 +83,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             drainPendingReceiverInfo()
         }
         window.rootViewController = bootController
+        window.makeKeyAndVisible()
+        self.window = window
     }
 
     func scene(_: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
@@ -145,12 +157,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 // MARK: - File Import Handling
 
 private extension SceneDelegate {
-    static let importableExtensions: Set<String> = [
-        "mp3", "m4a", "flac", "wav", "aac", "aiff", "alac", "ogg", "wma", "opus",
-    ]
-
     func isImportableAudioFile(_ url: URL) -> Bool {
-        Self.importableExtensions.contains(url.pathExtension.lowercased())
+        AudioFileImporter.importableAudioExtensions.contains(url.pathExtension.lowercased())
     }
 
     func isImportablePlaylistFile(_ url: URL) -> Bool {
@@ -168,13 +176,13 @@ private extension SceneDelegate {
         for context in contexts {
             let url = context.url
             if url.isFileURL, isImportableAudioFile(url) {
-                pendingAudioImportURLs.append(url)
+                pendingImports.audioURLs.append(url)
                 didEnqueueImport = true
             } else if url.isFileURL, isImportablePlaylistFile(url) {
-                pendingPlaylistImportURLs.append(url)
+                pendingImports.playlistURLs.append(url)
                 didEnqueueImport = true
             } else if url.isFileURL, isImportableServerProfileFile(url) {
-                pendingServerProfileImportURLs.append(url)
+                pendingImports.serverProfileURLs.append(url)
                 didEnqueueImport = true
             } else if let receiverInfo = parseAppleTVURL(url) {
                 handleAppleTVReceiverInfo(receiverInfo)
@@ -183,19 +191,15 @@ private extension SceneDelegate {
         return didEnqueueImport
     }
 
-    func dispatchImports(
-        audioURLs: [URL],
-        playlistURLs: [URL],
-        serverProfileURLs: [URL],
-    ) {
-        if !audioURLs.isEmpty {
-            mainController?.performFileImport(urls: audioURLs)
+    func dispatchImports(_ imports: PendingImports) {
+        if !imports.audioURLs.isEmpty {
+            mainController?.performFileImport(urls: imports.audioURLs)
         }
-        if !playlistURLs.isEmpty {
-            mainController?.performPlaylistImport(urls: playlistURLs)
+        if !imports.playlistURLs.isEmpty {
+            mainController?.performPlaylistImport(urls: imports.playlistURLs)
         }
-        if let serverProfileURL = serverProfileURLs.first {
-            if serverProfileURLs.count > 1 {
+        if let serverProfileURL = imports.serverProfileURLs.first {
+            if imports.serverProfileURLs.count > 1 {
                 AppLog.warning(self, "Multiple server profile files received; importing the first one only")
             }
             mainController?.performServerProfileImport(url: serverProfileURL)
@@ -203,27 +207,12 @@ private extension SceneDelegate {
     }
 
     func drainPendingImports() {
-        guard !pendingAudioImportURLs.isEmpty
-            || !pendingPlaylistImportURLs.isEmpty
-            || !pendingServerProfileImportURLs.isEmpty
-        else {
-            return
-        }
-        let audioURLs = pendingAudioImportURLs
-        let playlistURLs = pendingPlaylistImportURLs
-        let serverProfileURLs = pendingServerProfileImportURLs
-        pendingAudioImportURLs.removeAll()
-        pendingPlaylistImportURLs.removeAll()
-        pendingServerProfileImportURLs.removeAll()
+        guard !pendingImports.isEmpty else { return }
+        let imports = pendingImports.take()
         // Dispatch to the next run loop iteration so MainController's view
         // is fully in the window hierarchy before we present the import alert.
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            dispatchImports(
-                audioURLs: audioURLs,
-                playlistURLs: playlistURLs,
-                serverProfileURLs: serverProfileURLs,
-            )
+            self?.dispatchImports(imports)
         }
     }
 
@@ -251,18 +240,20 @@ private extension SceneDelegate {
     }
 
     func handleAppleTVReceiverInfo(_ receiverInfo: SyncReceiverHandshakeInfo) {
-        guard let mainController else {
+        guard mainController != nil else {
             pendingReceiverInfo = receiverInfo
             return
         }
-        DispatchQueue.main.async {
-            mainController.presentAppleTVContentPicker(receiverInfo: receiverInfo)
-        }
+        presentAppleTVReceiverInfo(receiverInfo)
     }
 
     func drainPendingReceiverInfo() {
         guard let receiverInfo = pendingReceiverInfo else { return }
         pendingReceiverInfo = nil
+        presentAppleTVReceiverInfo(receiverInfo)
+    }
+
+    func presentAppleTVReceiverInfo(_ receiverInfo: SyncReceiverHandshakeInfo) {
         DispatchQueue.main.async { [weak self] in
             self?.mainController?.presentAppleTVContentPicker(receiverInfo: receiverInfo)
         }
@@ -275,21 +266,8 @@ private extension SceneDelegate {
         importCoalesceTask?.cancel()
         importCoalesceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled, let self else { return }
-            guard mainController != nil else { return }
-
-            let audioURLs = pendingAudioImportURLs
-            let playlistURLs = pendingPlaylistImportURLs
-            let serverProfileURLs = pendingServerProfileImportURLs
-            pendingAudioImportURLs.removeAll()
-            pendingPlaylistImportURLs.removeAll()
-            pendingServerProfileImportURLs.removeAll()
-
-            dispatchImports(
-                audioURLs: audioURLs,
-                playlistURLs: playlistURLs,
-                serverProfileURLs: serverProfileURLs,
-            )
+            guard !Task.isCancelled, let self, mainController != nil, !pendingImports.isEmpty else { return }
+            dispatchImports(pendingImports.take())
         }
     }
 }
@@ -304,7 +282,9 @@ private extension SceneDelegate {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 try? await Task.sleep(for: .milliseconds(200))
-                let remainingWindowSceneCount = connectedWindowSceneCount()
+                let remainingWindowSceneCount = UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .count
                 guard MacCatalystTerminationPolicy.shouldExitAfterSceneDisconnect(
                     remainingWindowSceneCount: remainingWindowSceneCount,
                 ) else {
@@ -323,12 +303,6 @@ private extension SceneDelegate {
         func prepareForImmediateTermination() {
             environment?.playbackController.persistPlaybackState()
             environment?.playbackController.setUIPublishingSuspended(true)
-        }
-
-        private func connectedWindowSceneCount() -> Int {
-            UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .count
         }
     }
 #endif

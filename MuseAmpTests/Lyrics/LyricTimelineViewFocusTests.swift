@@ -22,7 +22,7 @@ struct LyricTimelineViewFocusTests {
         }
         items.append(.spacer(LyricTimelineView.Layout.bottomContentInset))
         view.applySnapshot(LyricTimelineView.Snapshot(items: items))
-        view.focusCurrentLine(isUserInitialed: false)
+        view.focusCurrentLine()
 
         let activeRow = IndexPath(row: activeLine + 1, section: 0)
         let tableView = view.tableView

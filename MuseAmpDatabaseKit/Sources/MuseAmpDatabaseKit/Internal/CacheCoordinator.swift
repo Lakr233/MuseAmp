@@ -77,29 +77,6 @@ struct CacheCoordinator {
         )
     }
 
-    func orphanArtworkTrackIDs(validTrackIDs: Set<String>) throws -> [String] {
-        try orphanTrackIDs(
-            in: paths.artworkCacheDirectory,
-            validTrackIDs: validTrackIDs,
-            expectedExtension: LibraryPaths.artworkCacheFileExtension,
-        )
-    }
-
-    func orphanLyricsTrackIDs(validTrackIDs: Set<String>) throws -> [String] {
-        try orphanTrackIDs(
-            in: paths.lyricsCacheDirectory,
-            validTrackIDs: validTrackIDs,
-            expectedExtension: LibraryPaths.lyricsCacheFileExtension,
-        )
-    }
-
-    func countFiles(in directory: URL) -> Int {
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
-            return 0
-        }
-        return urls.count(where: { !$0.hasDirectoryPath })
-    }
-
     private func pruneOrphans(in directory: URL, validTrackIDs: Set<String>, expectedExtension: String) throws {
         let trackIDs = try orphanTrackIDs(in: directory, validTrackIDs: validTrackIDs, expectedExtension: expectedExtension)
         for trackID in trackIDs {

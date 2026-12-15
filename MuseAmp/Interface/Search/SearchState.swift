@@ -13,6 +13,17 @@ struct SearchPage<Item> {
     var offset = 0
     var hasMore = false
 
+    mutating func applyPage(
+        _ newItems: [Item],
+        pageSize: Int,
+        append: Bool = false,
+        deduplicate: ([Item]) -> [Item],
+    ) {
+        items = deduplicate(append ? items + newItems : newItems)
+        offset = append ? offset + newItems.count : newItems.count
+        hasMore = newItems.count >= pageSize
+    }
+
     mutating func reset() {
         items = []
         offset = 0

@@ -16,19 +16,13 @@
     /// the list; earlier cars show them as the list's first row. Choosing a
     /// tab swaps the root list's content in place, so nothing is pushed.
     extension CarPlayTemplateCoordinator {
-        /// Whether the strip sits in the list's header, where it takes none
-        /// of the list's rows.
-        static var tabStripIsHeader: Bool {
-            if #available(iOS 26.0, *) {
-                return true
-            }
-            return false
-        }
-
         /// The root list's limits, less the row the strip takes when it is
         /// one.
         var rootContentLimits: CarPlayListLimits {
-            Self.tabStripIsHeader ? limits : limits.reserving(items: 1, sections: 1)
+            if #available(iOS 26.0, *) {
+                return limits
+            }
+            return limits.reserving(items: 1, sections: 1)
         }
 
         /// The iPhone tab bar's symbol for a tab. Now Playing has no tab on
@@ -45,7 +39,7 @@
         func selectTab(at index: Int) {
             guard let root = rootList else { return }
             let changed = tabSelection.select(at: index)
-            root.source = ListSource(tab: tabSelection.selectedTab)
+            root.source = .tab(tabSelection.selectedTab)
             let content = content(for: root)
             // Sort order can change on iPhone, so choosing the tab already
             // shown brings it up to date.
@@ -57,11 +51,24 @@
         /// Puts the strip on the root template for the selected tab.
         /// Returns the sections that go above the content.
         func tabStripSections(for content: CarPlayListContent, in template: CPListTemplate) -> [CPListSection] {
-            if #available(iOS 26.0, *), Self.tabStripIsHeader {
+            if #available(iOS 26.0, *) {
                 template.headerGridButtons = makeTabGridButtons()
                 return emptySections(for: content)
             }
             return [CPListSection(items: [makeTabRow()])] + emptySections(for: content)
+        }
+
+        private func makeTabImages(size: CGSize, layout: CarPlayTabImageRenderer.Layout) -> [UIImage] {
+            let selection = tabSelection
+            return selection.tabs.enumerated().map { index, tab in
+                CarPlayTabImageRenderer.tabImage(
+                    symbolName: Self.tabSymbolName(for: tab),
+                    isSelected: index == selection.selectedIndex,
+                    size: size,
+                    layout: layout,
+                    traitCollection: interfaceController.carTraitCollection,
+                )
+            }
         }
 
         /// The car draws the header grid from the top edge of the screen
@@ -69,38 +76,21 @@
         /// blank so the strip shows symbols alone.
         @available(iOS 26.0, *)
         private func makeTabGridButtons() -> [CPGridButton] {
-            let size = CPListTemplate.maximumGridButtonImageSize
-            let selection = tabSelection
-            return selection.tabs.enumerated().map { index, tab in
-                let image = CarPlayTabImageRenderer.tabImage(
-                    symbolName: Self.tabSymbolName(for: tab),
-                    isSelected: index == selection.selectedIndex,
-                    size: size,
-                    layout: .headerButton,
-                    traitCollection: interfaceController.carTraitCollection,
-                )
-                return CPGridButton(titleVariants: [CarPlayRootTab.stripTitle], image: image) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.selectTab(at: index)
+            makeTabImages(size: CPListTemplate.maximumGridButtonImageSize, layout: .headerButton)
+                .enumerated()
+                .map { index, image in
+                    CPGridButton(titleVariants: [CarPlayRootTab.stripTitle], image: image) { [weak self] _ in
+                        MainActor.assumeIsolated {
+                            self?.selectTab(at: index)
+                        }
                     }
                 }
-            }
         }
 
         /// The strip as a row of images with no text or image titles, which
         /// would each take a line of the row.
         private func makeTabRow() -> CPListImageRowItem {
-            let size = CPListImageRowItem.maximumImageSize
-            let selection = tabSelection
-            let images = selection.tabs.enumerated().map { index, tab in
-                CarPlayTabImageRenderer.tabImage(
-                    symbolName: Self.tabSymbolName(for: tab),
-                    isSelected: index == selection.selectedIndex,
-                    size: size,
-                    layout: .rowImage,
-                    traitCollection: interfaceController.carTraitCollection,
-                )
-            }
+            let images = makeTabImages(size: CPListImageRowItem.maximumImageSize, layout: .rowImage)
             let item = CPListImageRowItem(text: "", images: images)
             item.handler = { _, completion in
                 completion()

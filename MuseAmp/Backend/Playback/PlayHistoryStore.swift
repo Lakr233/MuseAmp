@@ -22,11 +22,17 @@ final class PlayHistoryStore {
     nonisolated static let qualifyingPlaySeconds: TimeInterval = 30
 
     let fileURL: URL
+    private let store: JSONFileStore<[PlayHistoryEntry]>
     private(set) var entries: [String: PlayHistoryEntry]
 
     init(fileURL: URL) {
         self.fileURL = fileURL
-        entries = Self.load(from: fileURL)
+        let store = JSONFileStore<[PlayHistoryEntry]>(fileURL: fileURL)
+        self.store = store
+        let list = store.load(logOwner: Self.self) ?? []
+        entries = Dictionary(list.map { ($0.trackID, $0) }) { lhs, rhs in
+            lhs.lastPlayedAt < rhs.lastPlayedAt ? rhs : lhs
+        }
     }
 
     var isEmpty: Bool {
@@ -66,10 +72,6 @@ final class PlayHistoryStore {
         NotificationCenter.default.post(name: .playHistoryDidChange, object: self)
     }
 
-    func lastPlayedDate(forTrackID trackID: String) -> Date? {
-        entries[trackID]?.lastPlayedAt
-    }
-
     /// When each song was last played, by track ID.
     func trackLastPlayedDates() -> [String: Date] {
         entries.mapValues(\.lastPlayedAt)
@@ -92,13 +94,7 @@ final class PlayHistoryStore {
 
     func clear() {
         entries.removeAll()
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            do {
-                try FileManager.default.removeItem(at: fileURL)
-            } catch {
-                AppLog.error(self, "clear remove failed error=\(error)")
-            }
-        }
+        store.clear(logOwner: self)
         AppLog.info(self, "clear removed play history")
         NotificationCenter.default.post(name: .playHistoryDidChange, object: self)
     }
@@ -128,34 +124,10 @@ final class PlayHistoryStore {
     }
 
     private func save() {
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(Array(entries.values).sorted { $0.trackID < $1.trackID })
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true,
-                attributes: nil,
-            )
-            try data.write(to: fileURL, options: .atomic)
-        } catch {
-            AppLog.error(self, "save failed error=\(error)")
-        }
-    }
-
-    private static func load(from fileURL: URL) -> [String: PlayHistoryEntry] {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return [:]
-        }
-        do {
-            let data = try Data(contentsOf: fileURL)
-            let list = try JSONDecoder().decode([PlayHistoryEntry].self, from: data)
-            return Dictionary(list.map { ($0.trackID, $0) }) { lhs, rhs in
-                lhs.lastPlayedAt < rhs.lastPlayedAt ? rhs : lhs
-            }
-        } catch {
-            AppLog.error("PlayHistoryStore", "load failed error=\(error)")
-            return [:]
-        }
+        store.save(
+            Array(entries.values).sorted { $0.trackID < $1.trackID },
+            formatting: [.sortedKeys],
+            logOwner: self,
+        )
     }
 }

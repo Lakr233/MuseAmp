@@ -28,13 +28,6 @@ final class NowPlayingArtworkBackgroundView: UIView {
         return view
     }()
 
-    private let overlayView: UIView = {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        view.backgroundColor = .clear
-        return view
-    }()
-
     private var isAnimationSuspended = false
 
     override init(frame: CGRect) {
@@ -44,12 +37,7 @@ final class NowPlayingArtworkBackgroundView: UIView {
         backgroundColor = .clear
 
         addSubview(gradientView)
-        addSubview(overlayView)
-
         gradientView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
-        overlayView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
     }
@@ -64,10 +52,7 @@ final class NowPlayingArtworkBackgroundView: UIView {
     }
 
     func setAnimationSuspended(_ suspended: Bool) {
-        guard isAnimationSuspended != suspended else {
-            return
-        }
-
+        guard isAnimationSuspended != suspended else { return }
         isAnimationSuspended = suspended
         gradientView.speed = suspended ? 0 : Appearance.speed
         gradientView.transitionSpeed = suspended ? 0 : Appearance.transitionSpeed

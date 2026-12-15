@@ -34,7 +34,7 @@ struct DownloadStoreFacadeTests {
             status: .downloading,
             progress: 0.5,
         )
-        try database.upsertDownloadJob(activeRecord)
+        _ = try database.databaseManager.sendSynchronously(.upsertDownloadJob(activeRecord))
 
         let failedRecord = DownloadJob(
             jobID: "dl-failed",
@@ -45,9 +45,9 @@ struct DownloadStoreFacadeTests {
             artistName: "Artist",
             status: .failed,
         )
-        try database.upsertDownloadJob(failedRecord)
+        _ = try database.databaseManager.sendSynchronously(.upsertDownloadJob(failedRecord))
 
-        let allIDs = Set(store.allRecords().map(\.jobID))
+        let allIDs = try Set(database.databaseManager.allDownloads().map(\.jobID))
         #expect(allIDs == Set([activeRecord.jobID, failedRecord.jobID]))
 
         let activeIDs = Set(store.activeRecords().map(\.jobID))
@@ -56,11 +56,9 @@ struct DownloadStoreFacadeTests {
         let failedIDs = Set(store.failedRecords().map(\.jobID))
         #expect(failedIDs == Set([failedRecord.jobID]))
 
-        #expect(store.activeCount() == 1)
-        #expect(store.hasRecord(trackID: activeRecord.trackID))
-        #expect(store.hasRecord(trackID: failedRecord.trackID) == false)
-        #expect(store.record(id: activeRecord.jobID)?.status == .downloading)
-        #expect(store.record(trackID: "track-active")?.jobID == activeRecord.jobID)
+        #expect(store.record(trackID: activeRecord.trackID)?.status == .downloading)
+        #expect(store.record(trackID: activeRecord.trackID)?.jobID == activeRecord.jobID)
+        #expect(store.record(trackID: failedRecord.trackID)?.status == .failed)
     }
 
     @Test
@@ -77,11 +75,11 @@ struct DownloadStoreFacadeTests {
             artistName: "Artist",
             status: .queued,
         )
-        try database.upsertDownloadJob(record)
+        _ = try database.databaseManager.sendSynchronously(.upsertDownloadJob(record))
 
         store.deleteRecords(trackIDs: [record.trackID])
         #expect(store.record(trackID: record.trackID) == nil)
-        #expect(store.allRecords().isEmpty)
+        #expect(try database.databaseManager.allDownloads().isEmpty)
     }
 
     @Test
@@ -98,7 +96,7 @@ struct DownloadStoreFacadeTests {
             artistName: "Artist",
             status: .queued,
         )
-        try database.upsertDownloadJob(record)
+        _ = try database.databaseManager.sendSynchronously(.upsertDownloadJob(record))
 
         let failedRecord = DownloadJob(
             jobID: record.jobID,
@@ -111,7 +109,7 @@ struct DownloadStoreFacadeTests {
         )
         store.upsert(failedRecord)
 
-        #expect(store.record(id: record.jobID)?.status == .failed)
+        #expect(store.record(trackID: record.trackID)?.status == .failed)
         #expect(store.activeRecords().isEmpty)
     }
 
@@ -132,10 +130,7 @@ struct DownloadStoreFacadeTests {
         )
         let ingestedTrack = try await sandbox.ingestTrack(track, into: database)
 
-        let size = store.storageSize(
-            forTrackIDs: Set(["track-1"]),
-            audioDirectory: paths.audioDirectory,
-        )
+        let size = store.storageSize(forTrackIDs: Set(["track-1"]))
         #expect(size == ingestedTrack.fileSizeBytes)
     }
 
@@ -146,10 +141,7 @@ struct DownloadStoreFacadeTests {
         let paths = database.paths
         let store = DownloadStore(database: database, paths: paths)
 
-        let size = store.storageSize(
-            forTrackIDs: Set(["nonexistent"]),
-            audioDirectory: paths.audioDirectory,
-        )
+        let size = store.storageSize(forTrackIDs: Set(["nonexistent"]))
         #expect(size == 0)
     }
 
@@ -259,7 +251,7 @@ struct DownloadStoreFacadeTests {
         #expect(tasks.first?.trackID == "track-active")
         #expect(tasks.first?.state == .waiting)
 
-        let reconciled = store.record(id: "dl-active")
+        let reconciled = store.record(trackID: "track-active")
         #expect(reconciled?.status == .queued || reconciled?.status == .waitingForNetwork)
         #expect(reconciled?.sourceURL == nil)
     }
@@ -303,7 +295,7 @@ struct DownloadStoreFacadeTests {
         #expect(tasks.first?.trackID == "track-queued")
         #expect(tasks.first?.state == .waiting)
 
-        let dbRecord = store.record(id: "dl-queued")
+        let dbRecord = store.record(trackID: "track-queued")
         #expect(dbRecord?.status == .queued || dbRecord?.status == .waitingForNetwork)
     }
 
@@ -346,7 +338,7 @@ struct DownloadStoreFacadeTests {
         #expect(tasks.first?.state == .waiting)
         #expect(tasks.first?.destinationRelativePath == "unknown/track-no-path.m4a")
 
-        let dbRecord = store.record(id: "dl-no-path")
+        let dbRecord = store.record(trackID: "track-no-path")
         #expect(dbRecord?.status == .queued || dbRecord?.status == .waitingForNetwork)
         #expect(dbRecord?.targetRelativePath == "unknown/track-no-path.m4a")
     }

@@ -14,10 +14,6 @@ final class TVQRPairingView: UIStackView {
         imageView.layer.cornerRadius = 4
         imageView.layer.cornerCurve = .continuous
         imageView.layer.masksToBounds = true
-        imageView.layer.shadowColor = UIColor.black.cgColor
-        imageView.layer.shadowOpacity = 0.35
-        imageView.layer.shadowRadius = 20
-        imageView.layer.shadowOffset = CGSize(width: 0, height: 8)
         imageView.isHidden = true
         return imageView
     }()
@@ -63,6 +59,7 @@ final class TVQRPairingView: UIStackView {
     }()
 
     private var currentDevices: [DiscoveredDevice] = []
+    private var lastQRPayload: String?
 
     var onSenderSelected: (DiscoveredDevice) -> Void = { _ in }
 
@@ -97,20 +94,11 @@ final class TVQRPairingView: UIStackView {
 
     // MARK: - Configure
 
-    func configure(content: AMTVUploadWaitingContent) {
-        if let payload = content.qrPayload {
-            qrImageView.image = Self.makeQRCodeImage(from: payload)
-        }
+    func configure(qrPayload: String?) {
+        guard qrPayload != lastQRPayload else { return }
+        lastQRPayload = qrPayload
+        qrImageView.image = qrPayload.flatMap(Self.makeQRCodeImage(from:))
         qrImageView.isHidden = qrImageView.image == nil
-
-        isAccessibilityElement = false
-        accessibilityTraits = .staticText
-        accessibilityLabel = [
-            content.message,
-            content.qrPayload == nil ? "" : String(localized: "QR code available"),
-        ]
-        .filter { !$0.isEmpty }
-        .joined(separator: ", ")
     }
 
     func updateDiscoveredSenders(_ devices: [DiscoveredDevice]) {
@@ -180,32 +168,19 @@ final class TVQRPairingView: UIStackView {
         return UIImage(ciImage: outputImage.transformed(by: transform))
     }
 
+    private static let deviceSymbols: [(keyword: String, symbol: String)] = [
+        ("iphone", "iphone"),
+        ("ipad", "ipad.landscape"),
+        ("macbook", "laptopcomputer"),
+        ("imac", "desktopcomputer"),
+        ("mac mini", "macmini"),
+        ("mac studio", "macstudio"),
+        ("mac pro", "macpro.gen3"),
+        ("mac", "laptopcomputer"),
+    ]
+
     private static func symbolName(for deviceName: String) -> String {
         let lower = deviceName.lowercased()
-        if lower.contains("iphone") {
-            return "iphone"
-        }
-        if lower.contains("ipad") {
-            return "ipad.landscape"
-        }
-        if lower.contains("macbook") {
-            return "laptopcomputer"
-        }
-        if lower.contains("imac") {
-            return "desktopcomputer"
-        }
-        if lower.contains("mac mini") {
-            return "macmini"
-        }
-        if lower.contains("mac studio") {
-            return "macstudio"
-        }
-        if lower.contains("mac pro") {
-            return "macpro.gen3"
-        }
-        if lower.contains("mac") {
-            return "laptopcomputer"
-        }
-        return "wifi"
+        return deviceSymbols.first { lower.contains($0.keyword) }?.symbol ?? "wifi"
     }
 }

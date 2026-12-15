@@ -31,28 +31,6 @@ private final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-private actor MockDiskStore: CacheStorageProvider {
-    var storage: [String: CacheEnvelope] = [:]
-    var storeCount = 0
-
-    func load(forKey key: String) -> CacheEnvelope? {
-        storage[key]
-    }
-
-    func store(_ envelope: CacheEnvelope, forKey key: String) {
-        storeCount += 1
-        storage[key] = envelope
-    }
-
-    func remove(forKey key: String) {
-        storage[key] = nil
-    }
-
-    func removeAll() {
-        storage.removeAll()
-    }
-}
-
 private let testBaseURL = URL(string: "https://cache.example.com/rest")!
 
 private func makeMockSession() -> URLSession {
@@ -92,10 +70,6 @@ private func wrappedLyricsResponse(_ text: String) throws -> Data {
             "lyrics": ["value": text],
         ],
     ])
-}
-
-private func cacheKey(forSongID id: String) -> String {
-    "\(testBaseURL.absoluteString)|demo|song:\(id)"
 }
 
 private final class AtomicInt: @unchecked Sendable {
@@ -157,56 +131,6 @@ struct SubsonicCacheTests {
         #expect(first.firstSong?.id == "song-1")
         #expect(second.firstSong?.id == "song-1")
         #expect(requestCount.value == 1)
-    }
-
-    @Test
-    func `Disk cache hit on cold start bypasses network`() async throws {
-        let session = makeMockSession()
-        let diskStore = MockDiskStore()
-        try await diskStore.store(
-            CacheEnvelope(data: wrappedSongResponse(), cachedAt: Date(), version: 2),
-            forKey: cacheKey(forSongID: "song-1"),
-        )
-
-        var networkHit = false
-        MockURLProtocol.handler = { request in
-            networkHit = true
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return try (wrappedSongResponse(), response)
-        }
-
-        let service = SubsonicMusicService(
-            baseURL: testBaseURL,
-            username: "demo",
-            password: "secret",
-            session: session,
-            cacheStorageProvider: diskStore,
-        )
-
-        let response = try await service.song(id: "song-1")
-        #expect(response.firstSong?.id == "song-1")
-        #expect(networkHit == false)
-    }
-
-    @Test
-    func `Network success writes to disk cache`() async throws {
-        let session = makeMockSession()
-        let diskStore = MockDiskStore()
-        MockURLProtocol.handler = { request in
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return try (wrappedSongResponse(), response)
-        }
-
-        let service = SubsonicMusicService(
-            baseURL: testBaseURL,
-            username: "demo",
-            password: "secret",
-            session: session,
-            cacheStorageProvider: diskStore,
-        )
-
-        _ = try await service.song(id: "song-1")
-        #expect(await diskStore.storeCount == 1)
     }
 
     @Test

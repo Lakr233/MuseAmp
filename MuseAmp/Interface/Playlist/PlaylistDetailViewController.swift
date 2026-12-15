@@ -5,11 +5,9 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import Combine
-import ConfigurableKit
 import MuseAmpDatabaseKit
-import Then
+import SnapKit
 import UIKit
 
 nonisolated enum PlaylistDetailSection: Int, Hashable {
@@ -27,10 +25,13 @@ nonisolated enum PlaylistDetailItem: Hashable {
 @MainActor
 final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate, UITableViewDragDelegate {
     let playlistID: UUID
-    let store: PlaylistStore
-    let environment: AppEnvironment?
+    let environment: AppEnvironment
 
     private var cancellables: Set<AnyCancellable> = []
+
+    var store: PlaylistStore {
+        environment.playlistStore
+    }
 
     var playlist: Playlist? {
         store.playlist(for: playlistID)
@@ -41,53 +42,15 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     var localArtworkPrefetchTask: Task<Void, Never>?
     var headerArtworkImage: UIImage?
 
-    lazy var playlistMenuProvider = AddToPlaylistMenuProvider(
-        playlistStore: store,
-        viewController: self,
-    )
-    lazy var playbackMenuProvider = environment.map {
-        PlaybackMenuProvider(playbackController: $0.playbackController)
-    }
-
-    lazy var songExportPresenter = SongExportPresenter(
-        viewController: self,
-        lyricsStore: environment?.lyricsCacheStore,
-        locations: environment?.paths,
-        apiClient: environment?.apiClient,
-        trackRemovalService: environment?.musicLibraryTrackRemovalService,
-    )
-    lazy var lyricsReloadPresenter: LyricsReloadPresenter? = environment.map {
-        LyricsReloadPresenter(reloadService: $0.lyricsReloadService, viewController: self)
-    }
-
-    lazy var songContextMenuProvider = SongContextMenuProvider(
-        playlistMenuProvider: playlistMenuProvider,
-        exportPresenter: songExportPresenter,
-        lyricsReloadPresenter: lyricsReloadPresenter,
-    )
-    lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(
-        viewController: self,
-        playlistStore: store,
-        environment: environment,
-    )
+    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
+    lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
     lazy var coverPreviewPresenter = ImageQuickLookPreviewPresenter(viewController: self)
-    lazy var albumNavigationHelper: AlbumNavigationHelper? = environment.map {
-        AlbumNavigationHelper(environment: $0, viewController: self)
-    }
 
     // MARK: - Init
 
     init(playlistID: UUID, environment: AppEnvironment) {
         self.playlistID = playlistID
-        store = environment.playlistStore
         self.environment = environment
-        super.init(tableStyle: .plain)
-    }
-
-    init(playlistID: UUID, store: PlaylistStore) {
-        self.playlistID = playlistID
-        self.store = store
-        environment = nil
         super.init(tableStyle: .plain)
     }
 
@@ -108,8 +71,13 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         configureTableView()
         configureDataSource()
         populateHeader()
-        observePlaylistChanges()
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePlaylistStoreDidChange),
+            name: .playlistsDidChange,
+            object: store,
+        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleLibraryDidSync),
@@ -117,20 +85,16 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             object: nil,
         )
 
-        ConfigurableKit.publisher(
-            forKey: AppPreferences.cleanSongTitleKey, type: Bool.self,
-        )
-        .dropFirst()
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in self?.tableView.reloadData() }
-        .store(in: &cancellables)
+        LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
+            LibraryUI.reconfigureAllItems(in: self?.dataSource)
+        }
 
-        environment?.playbackController.$snapshot
-            .map(\.currentTrack?.id)
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reconfigureSongCells() }
-            .store(in: &cancellables)
+        observeDetailPlaybackTrackChange(
+            playbackController: environment.playbackController,
+            in: &cancellables,
+        ) { [weak self] in
+            self?.reconfigureSongCells()
+        }
     }
 
     @MainActor deinit {
@@ -154,20 +118,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         refreshDownloadStateUI()
     }
 
-    private func observePlaylistChanges() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handlePlaylistsDidChange),
-            name: .playlistsDidChange,
-            object: store,
-        )
-    }
-
-    @objc private func handlePlaylistsDidChange() {
-        handlePlaylistStoreDidChange()
-    }
-
-    private func handlePlaylistStoreDidChange() {
+    @objc private func handlePlaylistStoreDidChange() {
         guard store.playlist(for: playlistID) != nil else {
             if navigationController?.topViewController === self {
                 navigationController?.popViewController(animated: true)
@@ -194,8 +145,8 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             return
         }
         title = playlist.name
-
         headerCoverTask?.cancel()
+
         if let coverData = playlist.coverImageData, let image = UIImage(data: coverData) {
             AppLog.verbose(self, "populateHeader playlistID=\(playlist.id) using custom cover bytes=\(coverData.count)")
             headerArtworkImage = image
@@ -211,34 +162,35 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         }
 
         AppLog.verbose(self, "populateHeader playlistID=\(playlist.id) generating artwork")
+        loadGeneratedHeaderCover(for: playlist, invalidateCache: false)
+    }
+
+    func loadGeneratedHeaderCover(for playlist: Playlist, invalidateCache: Bool) {
+        headerCoverTask?.cancel()
         headerArtworkImage = nil
         reloadHeaderCell()
-        headerCoverTask = Task { @MainActor [weak self, playlist] in
-            guard let self,
-                  let image = await generatedCoverImage(for: playlist, sideLength: 200)
-            else { return }
 
-            guard !Task.isCancelled else {
-                AppLog.verbose(self, "header cover task cancelled playlistID=\(playlist.id)")
-                return
+        headerCoverTask = Task { @MainActor [weak self, playlist] in
+            guard let self else { return }
+            if invalidateCache {
+                await environment.playlistCoverArtworkCache.invalidateCache(for: playlist)
             }
-            guard playlistID == playlist.id else {
-                AppLog.verbose(
-                    self,
-                    "header cover task dropped playlistID=\(playlist.id) current=\(playlistID.uuidString)",
-                )
-                return
-            }
-            AppLog.verbose(self, "header cover task applied playlistID=\(playlist.id)")
+            let image = await generatedCoverImage(for: playlist, sideLength: 200, shuffled: invalidateCache)
+            guard !Task.isCancelled, playlistID == playlist.id else { return }
             headerArtworkImage = image
             reloadHeaderCell()
+            if invalidateCache {
+                AppLog.info(self, "regenerateCover completed playlistID=\(playlist.id)")
+            } else {
+                AppLog.verbose(self, "header cover task applied playlistID=\(playlist.id)")
+            }
         }
     }
 
     func reloadHeaderCell() {
-        guard let dataSource, var snapshot = Optional(dataSource.snapshot()),
-              snapshot.indexOfSection(.header) != nil
-        else { return }
+        guard let dataSource else { return }
+        var snapshot = dataSource.snapshot()
+        guard snapshot.indexOfSection(.header) != nil else { return }
         snapshot.reconfigureItems([.header])
         dataSource.apply(snapshot, animatingDifferences: false)
     }
@@ -253,7 +205,6 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
         tableView.sectionHeaderTopPadding = 0
-
         tableView.dragInteractionEnabled = true
         tableView.dragDelegate = self
 
@@ -261,20 +212,12 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     }
 
     private func footerText() -> String? {
-        guard let playlist else { return nil }
-
+        guard let playlist, !playlist.songs.isEmpty else { return nil }
         let songCount = playlist.songs.count
-        guard songCount > 0 else { return nil }
-
         let totalMillis = playlist.songs.compactMap(\.durationMillis).reduce(0, +)
         let songCountText = songCount == 1 ? String(localized: "1 song") : String(localized: "\(songCount) songs")
-
-        if totalMillis > 0 {
-            let minutes = totalMillis / 1000 / 60
-            return String(localized: "\(songCountText), \(minutes) minutes")
-        } else {
-            return songCountText
-        }
+        guard totalMillis > 0 else { return songCountText }
+        return String(localized: "\(songCountText), \(totalMillis / 1000 / 60) minutes")
     }
 
     // MARK: - Diffable Data Source
@@ -284,6 +227,9 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             tableView: tableView,
             playlistID: playlistID,
             store: store,
+            onDeleteSong: { [weak self] song in
+                self?.removeSongFromPlaylist(song)
+            },
         ) { [weak self] tableView, indexPath, item -> UITableViewCell? in
             guard let self else { return UITableViewCell() }
 
@@ -299,7 +245,6 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
                 } else {
                     cell.artworkImageView.reset()
                 }
-                cell.selectionStyle = .none
                 return cell
 
             case let .song(entryID, trackID):
@@ -307,15 +252,10 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
                     withIdentifier: AmSongCell.reuseID,
                     for: indexPath,
                 ) as! AmSongCell
-                guard let songs = playlist?.songs,
-                      let song = songs.first(where: { $0.entryID == entryID })
-                else {
-                    return cell
-                }
+                guard let song = playlist?.songs.first(where: { $0.entryID == entryID }) else { return cell }
                 cell.configure(content: SongRowContent(playlistEntry: song, artworkURL: artworkURL(for: song)))
-                cell.setDownloadedIndicatorVisible(isSongDownloaded(song))
-                let nowPlayingID = environment?.playbackController.latestSnapshot.currentTrack?.id
-                cell.setNowPlaying(trackID == nowPlayingID)
+                cell.setDownloadedIndicatorVisible(environment.downloadStore.isDownloaded(trackID: song.trackID))
+                cell.setNowPlaying(trackID == environment.playbackController.latestSnapshot.currentTrack?.id)
                 return cell
 
             case .footer:
@@ -325,7 +265,6 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
                     return UITableViewCell()
                 }
                 cell.configure(text: footerText())
-                cell.selectionStyle = .none
                 cell.isUserInteractionEnabled = false
                 return cell
             }
@@ -335,14 +274,12 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         applySnapshot()
     }
 
-    private func reconfigureSongCells() {
+    func reconfigureSongCells(matchingTrackIDs trackIDs: Set<String>? = nil) {
         guard let dataSource else { return }
         var snapshot = dataSource.snapshot()
-        let songItems = snapshot.itemIdentifiers(inSection: .tracks).filter {
-            if case .song = $0 {
-                return true
-            }
-            return false
+        let songItems = snapshot.itemIdentifiers(inSection: .tracks).filter { item in
+            guard case let .song(_, trackID) = item else { return false }
+            return trackIDs?.contains(trackID) ?? true
         }
         guard !songItems.isEmpty else { return }
         snapshot.reconfigureItems(songItems)
@@ -357,12 +294,10 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
 
         snapshot.appendSections([.tracks])
         if let songs = playlist?.songs {
-            let songItems: [PlaylistDetailItem] = songs.map { .song(entryID: $0.entryID, trackID: $0.trackID) }
-            snapshot.appendItems(songItems, toSection: .tracks)
+            snapshot.appendItems(songs.map { .song(entryID: $0.entryID, trackID: $0.trackID) }, toSection: .tracks)
         }
 
-        let hasFooterContent = footerText() != nil
-        if hasFooterContent {
+        if footerText() != nil {
             snapshot.appendSections([.footer])
             snapshot.appendItems([.footer], toSection: .footer)
         }
@@ -379,23 +314,113 @@ extension PlaylistDetailViewController: UIImagePickerControllerDelegate, UINavig
         didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any],
     ) {
         picker.dismiss(animated: true)
-        let image = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
-        guard let image else {
-            return
-        }
+        guard let image = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage) else { return }
 
         let maxSize: CGFloat = 600
         let scale = min(maxSize / image.size.width, maxSize / image.size.height, 1)
         let newSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: newSize)
-        let resized = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: newSize)) }
+        let resized = UIGraphicsImageRenderer(size: newSize).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: newSize))
+        }
 
-        let data = resized.jpegData(compressionQuality: 0.8)
-        store.updateCover(id: playlistID, imageData: data)
+        store.updateCover(id: playlistID, imageData: resized.jpegData(compressionQuality: 0.8))
         populateHeader()
     }
 
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
         picker.dismiss(animated: true)
+    }
+}
+
+// MARK: - Supporting Types
+
+@MainActor
+final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<PlaylistDetailSection, PlaylistDetailItem> {
+    private let playlistID: UUID
+    private let store: PlaylistStore
+    private let onDeleteSong: (PlaylistEntry) -> Void
+
+    init(
+        tableView: UITableView,
+        playlistID: UUID,
+        store: PlaylistStore,
+        onDeleteSong: @escaping (PlaylistEntry) -> Void,
+        cellProvider: @escaping UITableViewDiffableDataSource<PlaylistDetailSection, PlaylistDetailItem>.CellProvider,
+    ) {
+        self.playlistID = playlistID
+        self.store = store
+        self.onDeleteSong = onDeleteSong
+        super.init(tableView: tableView, cellProvider: cellProvider)
+    }
+
+    override func tableView(_: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        isSongItem(at: indexPath)
+    }
+
+    override func tableView(_: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool {
+        isSongItem(at: indexPath)
+    }
+
+    override func tableView(_: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+        guard let sourceItem = itemIdentifier(for: sourceIndexPath), case .song = sourceItem else { return }
+        let tracksSnapshot = snapshot().itemIdentifiers(inSection: .tracks)
+        guard let sourceTrackIndex = tracksSnapshot.firstIndex(of: sourceItem) else { return }
+
+        let destTrackIndex = itemIdentifier(for: destinationIndexPath).flatMap { tracksSnapshot.firstIndex(of: $0) }
+            ?? max(tracksSnapshot.count - 1, 0)
+        AppLog.info("PlaylistDetailViewController", "moveSong from=\(sourceTrackIndex) to=\(destTrackIndex) playlistID=\(playlistID)")
+        store.moveSong(in: playlistID, from: sourceTrackIndex, to: destTrackIndex)
+    }
+
+    override func tableView(
+        _: UITableView,
+        commit editingStyle: UITableViewCell.EditingStyle,
+        forRowAt indexPath: IndexPath,
+    ) {
+        guard editingStyle == .delete,
+              let item = itemIdentifier(for: indexPath),
+              case let .song(entryID, _) = item,
+              let song = store.playlist(for: playlistID)?.songs.first(where: { $0.entryID == entryID })
+        else { return }
+        onDeleteSong(song)
+    }
+
+    private func isSongItem(at indexPath: IndexPath) -> Bool {
+        guard let item = itemIdentifier(for: indexPath), case .song = item else { return false }
+        return true
+    }
+}
+
+@MainActor
+private final class PlaylistHeaderCell: TableBaseCell {
+    let artworkImageView = MuseAmpImageView()
+
+    private let shadowContainer: UIView = {
+        let view = UIView()
+        view.layer.shadowColor = UIColor.black.cgColor
+        view.layer.shadowOpacity = 0.25
+        view.layer.shadowRadius = 10
+        view.layer.shadowOffset = CGSize(width: 0, height: 5)
+        return view
+    }()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+
+        artworkImageView.configure(placeholder: "music.note.list", cornerRadius: 12)
+        shadowContainer.addSubview(artworkImageView)
+        contentView.addSubview(shadowContainer)
+
+        artworkImageView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        shadowContainer.snp.makeConstraints { make in
+            make.size.equalTo(200)
+            make.top.bottom.equalToSuperview().inset(InterfaceStyle.Spacing.medium)
+            make.centerX.equalToSuperview()
+        }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        artworkImageView.reset()
     }
 }

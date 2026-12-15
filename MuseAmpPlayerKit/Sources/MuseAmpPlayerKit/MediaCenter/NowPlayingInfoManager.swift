@@ -10,24 +10,17 @@ import MediaPlayer
 
 @MainActor
 final class NowPlayingInfoManager {
-    private static let subtitleExpirationInterval: TimeInterval = 10
-
     private let artworkLoader = ArtworkLoader()
     private let publisher: any NowPlayingStatePublishing
     private var artworkTask: Task<Void, Never>?
     private var currentItemID: String?
     private var currentInfo: [String: Any] = [:]
-    private var originalArtist: String?
-    private var subtitleExpirationTask: Task<Void, Never>?
 
     init(publisher: any NowPlayingStatePublishing) {
         self.publisher = publisher
     }
 
     func setTrack(_ item: PlayerItem) {
-        subtitleExpirationTask?.cancel()
-        subtitleExpirationTask = nil
-        originalArtist = item.artist
         currentItemID = item.id
         currentInfo = [
             MPMediaItemPropertyTitle: item.title,
@@ -86,37 +79,7 @@ final class NowPlayingInfoManager {
         publisher.playbackState = mediaPlaybackState(for: state)
     }
 
-    func updateSubtitle(_ text: String?) {
-        guard currentItemID != nil else { return }
-
-        subtitleExpirationTask?.cancel()
-        subtitleExpirationTask = nil
-
-        guard let text, !text.isEmpty else {
-            if let originalArtist {
-                currentInfo[MPMediaItemPropertyArtist] = originalArtist
-                publishCurrentInfo()
-            }
-            return
-        }
-
-        currentInfo[MPMediaItemPropertyArtist] = text
-        publishCurrentInfo()
-
-        subtitleExpirationTask = Task { [weak self] in
-            let nanoseconds = UInt64(Self.subtitleExpirationInterval * 1_000_000_000)
-            try? await Task.sleep(nanoseconds: nanoseconds)
-            guard !Task.isCancelled else { return }
-            guard let self, let originalArtist else { return }
-            currentInfo[MPMediaItemPropertyArtist] = originalArtist
-            publishCurrentInfo()
-        }
-    }
-
     func clear() {
-        subtitleExpirationTask?.cancel()
-        subtitleExpirationTask = nil
-        originalArtist = nil
         artworkTask?.cancel()
         artworkTask = nil
         currentItemID = nil
