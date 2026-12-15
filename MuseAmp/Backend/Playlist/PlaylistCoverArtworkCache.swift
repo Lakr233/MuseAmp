@@ -6,24 +6,26 @@
 //
 
 import Kingfisher
+import LRUCache
 import MuseAmpDatabaseKit
 import UIKit
 
 actor PlaylistCoverArtworkCache {
     private let directory: URL
-    private let memoryCache = NSCache<NSString, UIImage>()
+    private let memoryCache = LRUCache<String, UIImage>(countLimit: 512)
 
     init(directory: URL? = nil) {
         let cachesDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         self.directory = directory
             ?? cachesDirectory.appendingPathComponent("PlaylistCoverArtworkCache", isDirectory: true)
-        memoryCache.countLimit = 512
     }
 
     func invalidateCache(for playlist: Playlist) {
-        let prefix = "v3-\(playlist.id.uuidString)-"
-        memoryCache.removeAllObjects()
+        let prefix = cacheKeyPrefix(for: playlist)
+        for key in Array(memoryCache.keys) where key.hasPrefix(prefix) {
+            memoryCache.removeValue(forKey: key)
+        }
         let fileManager = FileManager.default
         if let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
             for file in files where file.deletingPathExtension().lastPathComponent.hasPrefix(prefix) {
@@ -45,13 +47,13 @@ actor PlaylistCoverArtworkCache {
         let fileURL = directory.appendingPathComponent(cacheKey).appendingPathExtension("png")
 
         if !shuffled {
-            if let image = memoryCache.object(forKey: cacheKey as NSString) {
+            if let image = memoryCache.value(forKey: cacheKey) {
                 AppLog.verbose(self, "playlist cover cache memory hit key=\(cacheKey)")
                 return image
             }
 
             if let image = UIImage(contentsOfFile: fileURL.path) {
-                memoryCache.setObject(image, forKey: cacheKey as NSString)
+                memoryCache.setValue(image, forKey: cacheKey)
                 AppLog.verbose(self, "playlist cover cache disk hit key=\(cacheKey)")
                 return image
             }
@@ -71,11 +73,7 @@ actor PlaylistCoverArtworkCache {
             height: sidePixels / gridDimension,
             urlResolver: urlResolver,
         )
-        let successCount = images.reduce(into: 0) { count, image in
-            if image != nil {
-                count += 1
-            }
-        }
+        let successCount = images.count(where: { $0 != nil })
         if successCount == 0 {
             AppLog.warning(
                 self,
@@ -85,7 +83,7 @@ actor PlaylistCoverArtworkCache {
             AppLog.verbose(self, "playlist cover cache render loaded images key=\(cacheKey) success=\(successCount)/\(images.count)")
         }
         let image = Self.render(images: images, gridDimension: gridDimension, sideLength: sideLength, scale: scale)
-        memoryCache.setObject(image, forKey: cacheKey as NSString)
+        memoryCache.setValue(image, forKey: cacheKey)
         write(image: image, to: fileURL)
         if !shuffled {
             NotificationCenter.default.post(
@@ -95,6 +93,27 @@ actor PlaylistCoverArtworkCache {
             )
         }
         return image
+    }
+
+    func cachedOrRenderedImage(
+        for playlist: Playlist,
+        sideLength: CGFloat,
+        scale: CGFloat,
+        shuffled: Bool = false,
+        paths: LibraryPaths?,
+        apiBaseURL: URL?,
+    ) async -> UIImage {
+        await image(for: playlist, sideLength: sideLength, scale: scale, shuffled: shuffled) { entry, width, height in
+            paths?.cachedArtworkURL(for: entry.trackID)
+                ?? APIClient.resolveMediaURL(entry.artworkURL, width: width, height: height, baseURL: apiBaseURL)
+        }
+    }
+}
+
+extension LibraryPaths {
+    nonisolated func cachedArtworkURL(for trackID: String) -> URL? {
+        let url = artworkCacheURL(for: trackID)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 }
 
@@ -126,7 +145,7 @@ private extension PlaylistCoverArtworkCache {
             return "artwork:\(artworkURL)"
         }
 
-        if let albumID = normalizedIdentity(entry.albumID), albumID != "unknown" {
+        if let albumID = normalizedIdentity(entry.albumID), albumID.isKnownAlbumID {
             return "album-id:\(albumID)"
         }
 
@@ -171,26 +190,15 @@ private extension PlaylistCoverArtworkCache {
                     height: cellLength,
                 )
 
-                guard images.indices.contains(index) else {
-                    placeholderColor.setFill()
-                    rendererContext.cgContext.fill(rect)
-                    continue
+                if images.indices.contains(index), let image = images[index] {
+                    drawAspectFill(image, in: rect)
                 }
-
-                guard let image = images[index] else {
-                    placeholderColor.setFill()
-                    rendererContext.cgContext.fill(rect)
-                    continue
-                }
-                drawAspectFill(image, in: rect)
             }
         }
     }
 
     static func drawAspectFill(_ image: UIImage, in rect: CGRect) {
         guard image.size.width > 0, image.size.height > 0 else {
-            UIColor.systemGray5.setFill()
-            UIRectFill(rect)
             return
         }
 
@@ -245,9 +253,13 @@ private extension PlaylistCoverArtworkCache {
         }
     }
 
+    func cacheKeyPrefix(for playlist: Playlist) -> String {
+        "v3-\(playlist.id.uuidString)-"
+    }
+
     func cacheKey(for playlist: Playlist, sidePixels: Int) -> String {
         let timestamp = Int((playlist.updatedAt.timeIntervalSince1970 * 1000).rounded())
-        return "v3-\(playlist.id.uuidString)-\(timestamp)-\(playlist.songs.count)-\(sidePixels)"
+        return "\(cacheKeyPrefix(for: playlist))\(timestamp)-\(playlist.songs.count)-\(sidePixels)"
     }
 
     func write(image: UIImage, to fileURL: URL) {

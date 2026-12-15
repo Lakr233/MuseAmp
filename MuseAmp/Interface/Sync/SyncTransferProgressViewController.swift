@@ -5,11 +5,10 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import ConfigurableKit
 import UIKit
 
-final class SyncTransferProgressViewController: SafeAreaStackScrollController {
+final class SyncTransferProgressViewController: SyncStackViewController {
     enum Phase {
         case fetchingManifest
         case comparing(totalSongs: Int, missingSongs: Int)
@@ -63,8 +62,6 @@ final class SyncTransferProgressViewController: SafeAreaStackScrollController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        scrollView.applySoftEdgeEffects()
         backgroundInterruptionObserver.start()
         startTransfer()
     }
@@ -87,107 +84,100 @@ final class SyncTransferProgressViewController: SafeAreaStackScrollController {
     override func setupContentViews() {
         super.setupContentViews()
 
+        addSectionHeader("Transfer")
         switch phase {
         case .fetchingManifest:
-            addSectionHeader("Transfer")
             addInfoView(
                 title: "Status",
-                value: "Fetching song list...",
+                value: String(localized: "Fetching song list..."),
                 description: String(localized: "Asking the sender for the current transfer manifest and song metadata."),
             )
 
         case let .comparing(totalSongs, missingSongs):
-            addSectionHeader("Transfer")
             addInfoView(
                 title: "Status",
-                value: "Comparing library...",
+                value: String(localized: "Comparing library..."),
                 description: String(localized: "Checking which songs you already have so duplicates can be skipped."),
             )
             addInfoView(
                 title: "Total Songs",
-                rawValue: "\(totalSongs)",
+                value: "\(totalSongs)",
                 description: String(localized: "The total number of tracks offered by the sender."),
             )
             addInfoView(
                 title: "Missing",
-                rawValue: "\(missingSongs)",
+                value: "\(missingSongs)",
                 description: String(localized: "Only these songs still need to be downloaded on this device."),
             )
 
         case let .downloading(current, total, title):
-            addSectionHeader("Transfer")
             addInfoView(
                 title: "Status",
-                value: "Downloading...",
+                value: String(localized: "Downloading..."),
                 description: String(localized: "Receiving audio files from the sender over your local network."),
             )
             addInfoView(
                 title: "Progress",
-                rawValue: "\(current) / \(max(total, 1))",
+                value: "\(current) / \(max(total, 1))",
                 description: String(localized: "Downloaded songs out of the full transfer queue."),
             )
             addInfoView(
                 title: "Current",
-                rawValue: title,
+                value: title,
                 description: String(localized: "The track that is currently being downloaded right now."),
             )
 
         case let .importing(current, total):
-            addSectionHeader("Transfer")
             addInfoView(
                 title: "Status",
-                value: "Importing...",
+                value: String(localized: "Importing..."),
                 description: String(localized: "Writing finished downloads into your local library database."),
             )
             addInfoView(
                 title: "Progress",
-                rawValue: "\(current) / \(max(total, 1))",
+                value: "\(current) / \(max(total, 1))",
                 description: String(localized: "Imported songs out of the downloaded files that were received."),
             )
 
         case let .complete(imported, skipped, failed):
-            addSectionHeader("Transfer")
             addInfoView(
                 title: "Status",
-                value: "Complete",
+                value: String(localized: "Complete"),
                 description: String(localized: "The transfer finished and the results are summarized below."),
             )
             addInfoView(
                 title: "Imported",
-                rawValue: "\(imported)",
+                value: "\(imported)",
                 description: String(localized: "Songs that were added to your library successfully."),
             )
             addInfoView(
                 title: "Skipped",
-                rawValue: "\(skipped) \(String(localized: "already existed"))",
+                value: "\(skipped) \(String(localized: "already existed"))",
                 description: String(localized: "These tracks were already in your library, so they were left untouched."),
             )
             addInfoView(
                 title: "Failed",
-                rawValue: "\(failed)",
+                value: "\(failed)",
                 description: String(localized: "Files that could not be downloaded or imported cleanly."),
             )
 
             addSectionHeader("Actions")
-            stackView.addArrangedSubviewWithMargin(makeDoneObject().createView())
-            stackView.addArrangedSubview(SeparatorView())
+            addDoneActionRow()
 
         case let .interrupted(message):
-            addSectionHeader("Transfer")
             addInfoView(
                 title: "Status",
-                value: "Interrupted",
+                value: String(localized: "Interrupted"),
                 description: String(localized: "The transfer stopped early, but any finished work was preserved."),
             )
             addInfoView(
                 title: "Message",
-                rawValue: message,
+                value: message,
                 description: String(localized: "A few extra details about what interrupted the transfer."),
             )
 
             addSectionHeader("Actions")
-            stackView.addArrangedSubviewWithMargin(makeDoneObject().createView())
-            stackView.addArrangedSubview(SeparatorView())
+            addDoneActionRow()
         }
     }
 }
@@ -224,10 +214,12 @@ private extension SyncTransferProgressViewController {
                 guard !missingEntries.isEmpty else {
                     AppLog.info(self, "startTransfer allTracksExist, nothing to import")
                     session.stopReceiver()
-                    presentAlertAndPop(
-                        title: String(localized: "Nothing to Import"),
+                    presentOKAlert(
+                        title: "Nothing to Import",
                         message: String(localized: "All songs are already in your library."),
-                    )
+                    ) { [weak self] in
+                        self?.navigationController?.popViewController(animated: true)
+                    }
                     await session.reportTransferCompletion(
                         endpoint: endpoint,
                         token: token,
@@ -240,7 +232,7 @@ private extension SyncTransferProgressViewController {
                     endpoint: endpoint,
                     token: token,
                     entries: missingEntries,
-                    progress: { [weak self] current, total, entry, _ in
+                    progress: { [weak self] current, total, entry in
                         guard let self else {
                             return
                         }
@@ -249,42 +241,17 @@ private extension SyncTransferProgressViewController {
                             total: total,
                             title: "\(entry.artistName) - \(entry.title)",
                         )
-                        maybeRefreshProgressUI(force: false)
+                        maybeRefreshProgressUI()
                     },
                 )
                 AppLog.info(self, "startTransfer downloadPhase done downloaded=\(downloadedURLs.count)/\(missingEntries.count)")
 
-                phase = .importing(current: 0, total: downloadedURLs.count)
-                refreshUI()
-
-                let importResult = await session.importDownloadedFiles(
-                    downloadedURLs,
-                    progress: { [weak self] current, total in
-                        guard let self else {
-                            return
-                        }
-                        phase = .importing(current: current, total: total)
-                        refreshUI()
-                    },
-                )
-                let summary = SyncReceiveSummary(
+                await importAndComplete(
+                    downloadedURLs: downloadedURLs,
                     offeredCount: offeredCount,
                     requestedCount: missingEntries.count,
-                    downloadedCount: downloadedURLs.count,
-                    importResult: importResult,
+                    logCompletion: true,
                 )
-                AppLog.info(
-                    self,
-                    "startTransfer complete imported=\(importResult.succeeded) duplicates=\(importResult.duplicates) errors=\(importResult.errors) noMetadata=\(importResult.noMetadata) alreadyInLibrary=\(offeredCount - missingEntries.count) skipped=\(summary.skipped) failed=\(summary.failed)",
-                )
-
-                session.stopReceiver()
-                phase = .complete(
-                    imported: summary.imported,
-                    skipped: summary.skipped,
-                    failed: summary.failed,
-                )
-                refreshUI()
                 await session.reportTransferCompletion(
                     endpoint: endpoint,
                     token: token,
@@ -296,7 +263,7 @@ private extension SyncTransferProgressViewController {
                     downloadedURLs: error.downloadedURLs,
                     offeredCount: offeredCount,
                     expectedEntries: missingEntries.count,
-                    message: String(localized: "Transfer was interrupted. Imported the files that finished downloading."),
+                    message: Self.interruptedMessage,
                 )
             } catch is CancellationError {
                 AppLog.warning(self, "startTransfer cancelled downloaded=\(downloadedURLs.count)")
@@ -304,7 +271,7 @@ private extension SyncTransferProgressViewController {
                     downloadedURLs: downloadedURLs,
                     offeredCount: offeredCount,
                     expectedEntries: missingEntries.count,
-                    message: String(localized: "Transfer was interrupted. Imported the files that finished downloading."),
+                    message: Self.interruptedMessage,
                 )
             } catch {
                 AppLog.error(self, "startTransfer failed: \(error.localizedDescription)")
@@ -318,105 +285,29 @@ private extension SyncTransferProgressViewController {
         }
     }
 
+    static var interruptedMessage: String {
+        String(localized: "Transfer was interrupted. Imported the files that finished downloading.")
+    }
+
     func handleBackgroundInterruption() {
         transferTask?.cancel()
     }
 
-    func maybeRefreshProgressUI(force: Bool) {
+    func maybeRefreshProgressUI() {
         let now = Date()
-        guard force || now.timeIntervalSince(lastProgressRefreshDate) > 0.1 else {
+        guard now.timeIntervalSince(lastProgressRefreshDate) > 0.1 else {
             return
         }
         lastProgressRefreshDate = now
         refreshUI()
     }
 
-    func refreshUI() {
-        stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        setupContentViews()
-    }
-
-    func addSectionHeader(_ title: String.LocalizationValue) {
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: title)),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-    }
-
-    func addInfoView(
-        title: String.LocalizationValue,
-        value: String.LocalizationValue,
-        description: String? = nil,
-    ) {
-        addInfoView(
-            title: title,
-            rawValue: String(localized: value),
-            description: description,
-        )
-    }
-
-    func addInfoView(
-        title: String.LocalizationValue,
-        rawValue: String,
-        description: String? = nil,
-    ) {
-        let view = ConfigurableInfoView()
-        view.configure(icon: UIImage(systemName: "info.circle"))
-        view.configure(title: String(localized: title))
-        if let description {
-            view.configure(description: description)
-        }
-        view.configure(value: rawValue)
-        stackView.addArrangedSubviewWithMargin(view)
-        stackView.addArrangedSubview(SeparatorView())
-    }
-
-    func makeDoneObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "checkmark.circle",
-            title: "Done",
-            explain: "Return to transfer options.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                await MainActor.run { self?.popToRoleSelection() }
-            },
-        )
-    }
-
-    func presentAlertAndPop(title: String, message: String) {
-        let alert = AlertViewController(title: .init(title), message: .init(message)) { [weak self] context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose {
-                    self?.navigationController?.popViewController(animated: true)
-                }
-            }
-        }
-        present(alert, animated: true)
-    }
-
-    func popToRoleSelection() {
-        guard let navigationController else {
-            return
-        }
-        if let target = navigationController.viewControllers.first(where: { $0 is SyncRoleSelectionViewController }) {
-            navigationController.popToViewController(target, animated: true)
-        } else {
-            navigationController.popToRootViewController(animated: true)
-        }
-    }
-
-    func finishInterruptedTransfer(
+    func importAndComplete(
         downloadedURLs: [URL],
         offeredCount: Int,
-        expectedEntries: Int,
-        message: String,
+        requestedCount: Int,
+        logCompletion: Bool = false,
     ) async {
-        guard !downloadedURLs.isEmpty else {
-            session.stopReceiver()
-            phase = .interrupted(message)
-            refreshUI()
-            return
-        }
-
         phase = .importing(current: 0, total: downloadedURLs.count)
         refreshUI()
 
@@ -433,10 +324,16 @@ private extension SyncTransferProgressViewController {
 
         let summary = SyncReceiveSummary(
             offeredCount: offeredCount,
-            requestedCount: expectedEntries,
+            requestedCount: requestedCount,
             downloadedCount: downloadedURLs.count,
             importResult: importResult,
         )
+        if logCompletion {
+            AppLog.info(
+                self,
+                "startTransfer complete imported=\(importResult.succeeded) duplicates=\(importResult.duplicates) errors=\(importResult.errors) noMetadata=\(importResult.noMetadata) alreadyInLibrary=\(offeredCount - requestedCount) skipped=\(summary.skipped) failed=\(summary.failed)",
+            )
+        }
         session.stopReceiver()
         phase = .complete(
             imported: summary.imported,
@@ -444,5 +341,24 @@ private extension SyncTransferProgressViewController {
             failed: summary.failed,
         )
         refreshUI()
+    }
+
+    func finishInterruptedTransfer(
+        downloadedURLs: [URL],
+        offeredCount: Int,
+        expectedEntries: Int,
+        message: String,
+    ) async {
+        guard !downloadedURLs.isEmpty else {
+            session.stopReceiver()
+            phase = .interrupted(message)
+            refreshUI()
+            return
+        }
+        await importAndComplete(
+            downloadedURLs: downloadedURLs,
+            offeredCount: offeredCount,
+            requestedCount: expectedEntries,
+        )
     }
 }

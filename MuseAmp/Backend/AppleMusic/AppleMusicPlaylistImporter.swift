@@ -11,14 +11,16 @@ import MuseAmpDatabaseKit
 @available(iOS 16.0, macCatalyst 17.0, *)
 final class AppleMusicPlaylistImporter {
     struct ImportResult {
-        let playlistID: UUID?
         let playlistName: String
         let totalSongCount: Int
         let importedCount: Int
-        let unmatchedSongs: [AppleMusicSongSummary]
+
+        var unmatchedCount: Int {
+            totalSongCount - importedCount
+        }
     }
 
-    private let libraryService = AppleMusicLibraryService()
+    let libraryService = AppleMusicLibraryService()
     private let matcher: AppleMusicSongMatcher
     private let playlistStore: PlaylistStore
     private let maxConcurrentMatches = 4
@@ -28,60 +30,32 @@ final class AppleMusicPlaylistImporter {
         self.playlistStore = playlistStore
     }
 
-    var authorizationState: AppleMusicAuthorizationState {
-        libraryService.authorizationState()
-    }
-
-    func requestAuthorization() async -> AppleMusicAuthorizationState {
-        await libraryService.requestAuthorization()
-    }
-
-    func fetchLibraryPlaylists() async throws -> [AppleMusicPlaylistSummary] {
-        try await libraryService.fetchLibraryPlaylists()
-    }
-
     func importPlaylist(
         _ playlist: AppleMusicPlaylistSummary,
         progressCallback: ((_ processed: Int, _ total: Int) -> Void)? = nil,
     ) async throws -> ImportResult {
         AppLog.info(self, "importPlaylist started id=\(playlist.id) name=\(playlist.name)")
         let songs = try await libraryService.fetchSongs(inPlaylistWithID: playlist.id)
-        guard !songs.isEmpty else {
+        var importedCount = 0
+        if songs.isEmpty {
             AppLog.info(self, "importPlaylist name=\(playlist.name) has no songs")
-            return ImportResult(
-                playlistID: nil,
-                playlistName: playlist.name,
-                totalSongCount: 0,
-                importedCount: 0,
-                unmatchedSongs: [],
-            )
+        } else {
+            let entries = await matchSongs(songs, progressCallback: progressCallback).compactMap(\.self)
+            importedCount = entries.count
+            if entries.isEmpty {
+                AppLog.warning(self, "importPlaylist matched none name=\(playlist.name) total=\(songs.count)")
+            } else {
+                playlistStore.importPlaylist(name: playlist.name, entries: entries)
+                AppLog.info(
+                    self,
+                    "importPlaylist finished name=\(playlist.name) imported=\(entries.count)/\(songs.count)",
+                )
+            }
         }
-
-        let matches = await matchSongs(songs, progressCallback: progressCallback)
-        let entries = matches.compactMap(\.self)
-        let unmatched = zip(songs, matches).filter { $0.1 == nil }.map(\.0)
-        guard !entries.isEmpty else {
-            AppLog.warning(self, "importPlaylist matched none name=\(playlist.name) total=\(songs.count)")
-            return ImportResult(
-                playlistID: nil,
-                playlistName: playlist.name,
-                totalSongCount: songs.count,
-                importedCount: 0,
-                unmatchedSongs: unmatched,
-            )
-        }
-
-        let created = playlistStore.importPlaylist(name: playlist.name, entries: entries)
-        AppLog.info(
-            self,
-            "importPlaylist finished name=\(playlist.name) imported=\(entries.count)/\(songs.count)",
-        )
         return ImportResult(
-            playlistID: created.id,
             playlistName: playlist.name,
             totalSongCount: songs.count,
-            importedCount: entries.count,
-            unmatchedSongs: unmatched,
+            importedCount: importedCount,
         )
     }
 

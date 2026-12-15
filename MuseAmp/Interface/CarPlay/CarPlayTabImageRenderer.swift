@@ -1,0 +1,91 @@
+//
+//  CarPlayTabImageRenderer.swift
+//  MuseAmp
+//
+//  Created by @Lakr233 on 2026/12/14.
+//
+
+#if canImport(CarPlay) && !targetEnvironment(macCatalyst)
+    import UIKit
+
+    /// Draws the tabs of the CarPlay root list's tab strip like the car's
+    /// own tab bar: the tab's symbol alone, white, and for the chosen tab
+    /// the same symbol on a soft pill. CarPlay takes no custom views, so each tab is an
+    /// image, carrying a light and a dark look picked by the car's
+    /// appearance.
+    @MainActor
+    enum CarPlayTabImageRenderer {
+        /// How a tab fills its image, in fractions so it scales with the
+        /// size the car asks for.
+        struct Layout {
+            /// The symbol's point size, as a fraction of the image height.
+            let glyphSize: CGFloat
+            /// The chosen tab's pill, as fractions of the band the tab sits in.
+            let pillWidth: CGFloat
+            let pillHeight: CGFloat
+            /// Space kept clear above the band, as a fraction of the image
+            /// height.
+            let topInset: CGFloat
+
+            /// A header grid button: the car puts it against the top edge
+            /// of the screen, so it keeps a little room there, and the pill
+            /// fills the rest of the square.
+            static let headerButton = Layout(glyphSize: 0.46, pillWidth: 1, pillHeight: 0.87, topInset: 0.08)
+            /// An image of the first-row strip on older iOS: the car frames
+            /// each image in a tile, so the pill is the bar's wide, low one.
+            static let rowImage = Layout(glyphSize: 0.26, pillWidth: 0.92, pillHeight: 0.5, topInset: 0)
+        }
+
+        private struct Look {
+            let glyph: UIColor
+            let pill: UIColor
+        }
+
+        /// The car tab bar's colors, measured from the CarPlay simulator.
+        private static func look(for style: UIUserInterfaceStyle) -> Look {
+            if style == .dark {
+                Look(
+                    glyph: .white,
+                    pill: UIColor(red: 0.85, green: 0.87, blue: 1, alpha: 0.16),
+                )
+            } else {
+                Look(
+                    glyph: UIColor(white: 0, alpha: 0.85),
+                    pill: UIColor(white: 0, alpha: 0.08),
+                )
+            }
+        }
+
+        static func tabImage(
+            symbolName: String,
+            isSelected: Bool,
+            size: CGSize,
+            layout: Layout,
+            traitCollection: UITraitCollection,
+        ) -> UIImage {
+            let topInset = size.height * layout.topInset
+            let band = CGRect(x: 0, y: topInset, width: size.width, height: size.height - topInset)
+            let pill = CGRect(
+                x: band.midX - band.width * layout.pillWidth / 2,
+                y: band.midY - band.height * layout.pillHeight / 2,
+                width: band.width * layout.pillWidth,
+                height: band.height * layout.pillHeight,
+            )
+            let pointSize = size.height * layout.glyphSize
+            return CarPlayArtworkLoader.makeDynamicImage(size: size, traitCollection: traitCollection) { style, _ in
+                let look = look(for: style)
+                if isSelected {
+                    look.pill.setFill()
+                    UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).fill()
+                }
+                CarPlayArtworkLoader.drawSymbol(
+                    symbolName,
+                    color: look.glyph,
+                    pointSize: pointSize,
+                    weight: .regular,
+                    in: band,
+                )
+            }.withRenderingMode(.alwaysOriginal)
+        }
+    }
+#endif

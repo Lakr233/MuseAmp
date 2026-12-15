@@ -5,34 +5,23 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
+import LRUCache
 import MuseAmpDatabaseKit
-import SnapKit
 import UIKit
 
-class PlaylistCell: AmMediaCell {
-    static let cellReuseID = "PlaylistCell"
-    private static let renderedArtworkCache = NSCache<NSString, UIImage>()
+final class PlaylistCell: AmMediaCell {
+    private static let renderedArtworkCache = LRUCache<String, UIImage>(countLimit: 256)
 
     private var representedPlaylistID: UUID?
     private var representedArtworkKey: String?
     private var hasLoadedArtwork = false
     private var coverTask: Task<Void, Never>?
     private let artworkSideLength: CGFloat = 44
-
-    private let highlightView: UIView = {
-        let view = UIView()
-        view.backgroundColor = UIColor.tintColor.withAlphaComponent(0.1)
-        view.alpha = 0
-        view.isUserInteractionEnabled = false
-        return view
-    }()
+    private let highlightView = CellTintHighlightView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        contentView.insertSubview(highlightView, at: 0)
-        highlightView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
+        highlightView.install(in: contentView)
     }
 
     @available(*, unavailable)
@@ -40,7 +29,13 @@ class PlaylistCell: AmMediaCell {
         fatalError()
     }
 
-    func configure(with playlist: Playlist, subtitle: String, apiClient: APIClient?, artworkCache: PlaylistCoverArtworkCache?, paths: LibraryPaths? = nil) {
+    func configure(
+        with playlist: Playlist,
+        subtitle: String?,
+        apiClient: APIClient?,
+        artworkCache: PlaylistCoverArtworkCache?,
+        paths: LibraryPaths? = nil,
+    ) {
         let artworkKey = artworkKey(for: playlist, sideLength: artworkSideLength, scale: UIScreen.main.scale)
         let shouldPreserveArtwork = representedPlaylistID == playlist.id
             && representedArtworkKey == artworkKey
@@ -52,31 +47,61 @@ class PlaylistCell: AmMediaCell {
             content: MediaRowContent(
                 title: playlist.name,
                 subtitle: subtitle,
-                artwork: ArtworkContent(
-                    placeholderIcon: "music.note.list",
-                    cornerRadius: 6,
-                ),
+                placeholderIcon: "music.note.list",
             ),
         )
 
-        loadCoverArtwork(for: playlist, artworkKey: artworkKey, shouldPreserve: shouldPreserveArtwork, apiClient: apiClient, artworkCache: artworkCache, paths: paths)
+        loadCoverArtwork(
+            for: playlist,
+            artworkKey: artworkKey,
+            shouldPreserve: shouldPreserveArtwork,
+            apiClient: apiClient,
+            artworkCache: artworkCache,
+            paths: paths,
+        )
+    }
+
+    func configureSearch(
+        with playlist: Playlist,
+        query: String,
+        matchingSongNames: [String],
+        fallbackSubtitle: String? = nil,
+        apiClient: APIClient?,
+        artworkCache: PlaylistCoverArtworkCache?,
+        paths: LibraryPaths? = nil,
+    ) {
+        let matchedSubtitle: String? = if !matchingSongNames.isEmpty {
+            if matchingSongNames.count > 3 {
+                "\(matchingSongNames.prefix(3).joined(separator: ", ")) + \(matchingSongNames.count - 3)"
+            } else {
+                matchingSongNames.prefix(3).joined(separator: ", ")
+            }
+        } else {
+            nil
+        }
+
+        configure(
+            with: playlist,
+            subtitle: matchedSubtitle ?? fallbackSubtitle,
+            apiClient: apiClient,
+            artworkCache: artworkCache,
+            paths: paths,
+        )
+        applySearchHighlight(
+            title: playlist.name,
+            subtitle: matchedSubtitle,
+            query: query,
+            subtitleColor: .secondaryLabel,
+        )
     }
 
     override func setHighlighted(_ highlighted: Bool, animated: Bool) {
         super.setHighlighted(highlighted, animated: animated)
-        highlightView.layer.removeAllAnimations()
-        if highlighted {
-            highlightView.alpha = 1
-        } else {
-            Interface.animate(duration: 0.25) {
-                self.highlightView.alpha = 0
-            }
-        }
+        highlightView.setHighlighted(highlighted)
     }
 
     override func prepareForReuse() {
-        highlightView.layer.removeAllAnimations()
-        highlightView.alpha = 0
+        highlightView.reset()
         coverTask?.cancel()
         coverTask = nil
         representedPlaylistID = nil
@@ -87,12 +112,19 @@ class PlaylistCell: AmMediaCell {
 
     // MARK: - Artwork
 
-    func loadCoverArtwork(for playlist: Playlist, artworkKey: String, shouldPreserve: Bool, apiClient: APIClient?, artworkCache: PlaylistCoverArtworkCache?, paths: LibraryPaths? = nil) {
+    private func loadCoverArtwork(
+        for playlist: Playlist,
+        artworkKey: String,
+        shouldPreserve: Bool,
+        apiClient: APIClient?,
+        artworkCache: PlaylistCoverArtworkCache?,
+        paths: LibraryPaths?,
+    ) {
         coverTask?.cancel()
         coverTask = nil
 
         if let coverData = playlist.coverImageData, let image = UIImage(data: coverData) {
-            Self.renderedArtworkCache.setObject(image, forKey: artworkKey as NSString)
+            Self.renderedArtworkCache.setValue(image, forKey: artworkKey)
             hasLoadedArtwork = true
             setArtworkImage(image)
             return
@@ -109,7 +141,7 @@ class PlaylistCell: AmMediaCell {
             return
         }
 
-        if let cachedImage = Self.renderedArtworkCache.object(forKey: artworkKey as NSString) {
+        if let cachedImage = Self.renderedArtworkCache.value(forKey: artworkKey) {
             hasLoadedArtwork = true
             setArtworkImage(cachedImage)
             return
@@ -118,32 +150,29 @@ class PlaylistCell: AmMediaCell {
         hasLoadedArtwork = false
         resetArtwork()
         let apiBaseURL = apiClient?.baseURL
+        let sideLength = artworkSideLength
+        let scale = UIScreen.main.scale
         coverTask = Task { @MainActor [weak self, playlist, apiBaseURL, artworkKey, paths] in
             guard let artworkCache else { return }
-            let image = await artworkCache.image(
+            let image = await artworkCache.cachedOrRenderedImage(
                 for: playlist,
-                sideLength: self?.artworkSideLength ?? 44,
-                scale: UIScreen.main.scale,
-            ) { entry, width, height in
-                if let paths {
-                    let localURL = paths.artworkCacheURL(for: entry.trackID)
-                    if FileManager.default.fileExists(atPath: localURL.path) {
-                        return localURL
-                    }
-                }
-                return APIClient.resolveMediaURL(entry.artworkURL, width: width, height: height, baseURL: apiBaseURL)
-            }
+                sideLength: sideLength,
+                scale: scale,
+                paths: paths,
+                apiBaseURL: apiBaseURL,
+            )
 
-            guard !Task.isCancelled else { return }
-            guard self?.representedPlaylistID == playlist.id else { return }
-            guard self?.representedArtworkKey == artworkKey else { return }
-            Self.renderedArtworkCache.setObject(image, forKey: artworkKey as NSString)
+            guard !Task.isCancelled,
+                  self?.representedPlaylistID == playlist.id,
+                  self?.representedArtworkKey == artworkKey
+            else { return }
+            Self.renderedArtworkCache.setValue(image, forKey: artworkKey)
             self?.setArtworkImage(image)
             self?.hasLoadedArtwork = true
         }
     }
 
-    func artworkKey(for playlist: Playlist, sideLength: CGFloat, scale: CGFloat) -> String {
+    private func artworkKey(for playlist: Playlist, sideLength: CGFloat, scale: CGFloat) -> String {
         let sidePixels = max(Int((sideLength * scale).rounded()), 1)
         let timestamp = Int((playlist.updatedAt.timeIntervalSince1970 * 1000).rounded())
         if playlist.coverImageData != nil {

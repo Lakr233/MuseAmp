@@ -1,10 +1,9 @@
+import MuseAmpPlayerKit
 import SnapKit
 import UIKit
 
 @MainActor
 final class NowPlayingQueueHeaderCell: TableBaseCell {
-    static let reuseID = "NowPlayingQueueHeaderCell"
-
     private nonisolated enum Layout {
         static let controlSize: CGFloat = 40
         static let actionsWidth: CGFloat = 92
@@ -43,7 +42,6 @@ final class NowPlayingQueueHeaderCell: TableBaseCell {
         return stack
     }()
 
-    private var actionsWidthConstraint: Constraint?
     private var onShuffleTap: () -> Void = {}
     private var onRepeatTap: () -> Void = {}
     private var isShuffleFeedbackActive = false
@@ -73,21 +71,15 @@ final class NowPlayingQueueHeaderCell: TableBaseCell {
             make.trailing.equalTo(contentView.layoutMarginsGuide.snp.trailing)
             make.centerY.equalTo(contentView)
             make.height.equalTo(Layout.controlSize)
-            actionsWidthConstraint = make.width.equalTo(Layout.actionsWidth).constraint
+            make.width.equalTo(Layout.actionsWidth)
         }
 
-        for (tag, button) in [shuffleButton, repeatButton].enumerated() {
-            button.tag = tag + 1
+        for button in [shuffleButton, repeatButton] {
             button.snp.makeConstraints { make in
                 make.size.equalTo(Layout.controlSize)
             }
             button.addTarget(self, action: #selector(handleTap(_:)), for: .touchUpInside)
         }
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
     }
 
     override func prepareForReuse() {
@@ -96,58 +88,36 @@ final class NowPlayingQueueHeaderCell: TableBaseCell {
         onShuffleTap = {}
         onRepeatTap = {}
         isShuffleFeedbackActive = false
-        actionsStack.isHidden = true
-        actionsWidthConstraint?.update(offset: 0)
         shuffleButton.alpha = 1
     }
 
     func configure(
-        content: AMNowPlayingQueueHeaderContent,
+        content: NowPlayingQueueHeaderContent,
         onShuffleTap: @escaping () -> Void = {},
         onRepeatTap: @escaping () -> Void = {},
     ) {
-        switch content {
-        case let .title(title):
-            titleLabel.text = title
-            self.onShuffleTap = {}
-            self.onRepeatTap = {}
-            isShuffleFeedbackActive = false
-            actionsStack.isHidden = true
-            actionsWidthConstraint?.update(offset: 0)
-        case let .controls(title, repeatMode, isShuffleFeedbackActive, isShuffleEnabled):
-            titleLabel.text = title
-            self.onShuffleTap = onShuffleTap
-            self.onRepeatTap = onRepeatTap
-            actionsStack.isHidden = false
-            actionsWidthConstraint?.update(offset: Layout.actionsWidth)
+        titleLabel.text = content.title
+        self.onShuffleTap = onShuffleTap
+        self.onRepeatTap = onRepeatTap
 
-            let repeatSymbol = switch repeatMode {
-            case .off, .queue:
-                "repeat"
-            case .track:
-                "repeat.1"
-            }
+        let repeatSymbol = content.repeatMode == .track ? "repeat.1" : "repeat"
+        shuffleButton.isEnabled = content.isShuffleEnabled
 
-            shuffleButton.isEnabled = isShuffleEnabled
+        let shouldAnimateShuffleFeedback = !isShuffleFeedbackActive && content.isShuffleFeedbackActive
+        isShuffleFeedbackActive = content.isShuffleFeedbackActive
 
-            let shouldAnimateShuffleFeedback = self.isShuffleFeedbackActive == false
-                && isShuffleFeedbackActive
-            self.isShuffleFeedbackActive = isShuffleFeedbackActive
+        applyConfiguration(
+            to: shuffleButton,
+            symbolName: "shuffle",
+            isActive: content.isShuffleFeedbackActive && content.isShuffleEnabled,
+        )
+        applyConfiguration(
+            to: repeatButton,
+            symbolName: repeatSymbol,
+            isActive: content.repeatMode != .off,
+        )
 
-            applyConfiguration(
-                to: shuffleButton,
-                symbolName: "shuffle",
-                isActive: isShuffleFeedbackActive && isShuffleEnabled,
-            )
-            applyConfiguration(
-                to: repeatButton,
-                symbolName: repeatSymbol,
-                isActive: repeatMode != .off,
-            )
-
-            guard shouldAnimateShuffleFeedback else {
-                return
-            }
+        if shouldAnimateShuffleFeedback {
             animateShuffleFeedback()
         }
     }
@@ -156,13 +126,10 @@ final class NowPlayingQueueHeaderCell: TableBaseCell {
         #if os(iOS)
             buttonFeedbackGenerator.impactOccurred()
         #endif
-        switch sender.tag {
-        case 1:
+        if sender === shuffleButton {
             onShuffleTap()
-        case 2:
+        } else if sender === repeatButton {
             onRepeatTap()
-        default:
-            break
         }
     }
 
@@ -180,24 +147,16 @@ final class NowPlayingQueueHeaderCell: TableBaseCell {
                 weight: isActive ? .bold : .semibold,
             ),
         )
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+        configuration.contentInsets = .zero
         configuration.background.cornerRadius = 12
-        configuration.background.backgroundColor = isActive
-            ? Palette.activeBackground
-            : Palette.inactiveBackground
-        configuration.background.strokeColor = isActive
-            ? Palette.activeBorder
-            : Palette.inactiveBorder
+        configuration.background.backgroundColor = isActive ? Palette.activeBackground : Palette.inactiveBackground
+        configuration.background.strokeColor = isActive ? Palette.activeBorder : Palette.inactiveBorder
         configuration.background.strokeWidth = isActive ? 1.2 : 1
         button.configuration = configuration
     }
 
     private func animateShuffleFeedback() {
-        guard window != nil else {
-            return
-        }
-
-        shuffleButton.layer.removeAnimation(forKey: "queueShuffleFade")
+        guard window != nil else { return }
         shuffleButton.alpha = 1
 
         Interface.keyframeAnimate(duration: 0.26) {

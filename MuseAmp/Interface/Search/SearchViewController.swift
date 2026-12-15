@@ -6,20 +6,32 @@
 //
 
 import Combine
-import ConfigurableKit
-import Kingfisher
 import MuseAmpDatabaseKit
 import SnapKit
-import Then
 import UIKit
 
 nonisolated enum SearchSection: Hashable {
     case albums
     case songs
     case lyrics
-    case loading
 
     static let resultSections: [SearchSection] = [.albums, .songs, .lyrics]
+
+    var title: String {
+        switch self {
+        case .albums: String(localized: "Albums")
+        case .songs: String(localized: "Songs")
+        case .lyrics: String(localized: "Lyrics")
+        }
+    }
+
+    var tieBreakerOrder: Int {
+        switch self {
+        case .songs: 0
+        case .albums: 1
+        case .lyrics: 2
+        }
+    }
 }
 
 nonisolated enum SearchItem: Hashable {
@@ -27,7 +39,6 @@ nonisolated enum SearchItem: Hashable {
     case album(String)
     case lyricsMatch(String)
     case showMore(SearchSection)
-    case loadingIndicator
 }
 
 private nonisolated enum SearchFocus {
@@ -54,25 +65,7 @@ class SearchViewController: UIViewController {
     var debounceTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
 
-    lazy var playlistMenuProvider = AddToPlaylistMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: self,
-    )
-    lazy var playbackMenuProvider = PlaybackMenuProvider(
-        playbackController: environment.playbackController,
-    )
-    lazy var lyricsReloadPresenter = LyricsReloadPresenter(
-        reloadService: environment.lyricsReloadService,
-        viewController: self,
-    )
-    lazy var songContextMenuProvider = SongContextMenuProvider(
-        playlistMenuProvider: playlistMenuProvider,
-        lyricsReloadPresenter: lyricsReloadPresenter,
-    )
-    lazy var albumNavigationHelper = AlbumNavigationHelper(
-        environment: environment,
-        viewController: self,
-    )
+    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self, includesExport: false)
     lazy var lyricsSearchService = LyricsSearchService(
         database: environment.libraryDatabase,
         lyricsCacheStore: environment.lyricsCacheStore,
@@ -89,6 +82,38 @@ class SearchViewController: UIViewController {
     /// consumed would swallow a later, user-driven appearance.
     private var automaticFocusSuppressedUntil: Date = .distantPast
 
+    private let loadingIndicator: UIActivityIndicatorView = {
+        let spinner = UIActivityIndicatorView(style: .large)
+        spinner.hidesWhenStopped = true
+        return spinner
+    }()
+
+    private lazy var loadingContainerView: UIView = {
+        let container = UIView()
+        container.addSubview(loadingIndicator)
+        loadingIndicator.snp.makeConstraints { $0.center.equalToSuperview() }
+        return container
+    }()
+
+    private let errorLabel: UILabel = {
+        let label = UILabel()
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.font = .preferredFont(forTextStyle: .body)
+        return label
+    }()
+
+    private lazy var errorContainerView: UIView = {
+        let container = UIView()
+        container.addSubview(errorLabel)
+        errorLabel.snp.makeConstraints { make in
+            make.centerY.equalToSuperview()
+            make.leading.trailing.equalTo(container.safeAreaLayoutGuide).inset(16)
+        }
+        return container
+    }()
+
     lazy var diffableDataSource: UITableViewDiffableDataSource<SearchSection, SearchItem> = {
         let ds = UITableViewDiffableDataSource<SearchSection, SearchItem>(tableView: tableView) { [weak self] tableView, indexPath, item in
             guard let self else { return UITableViewCell() }
@@ -97,6 +122,16 @@ class SearchViewController: UIViewController {
         ds.defaultRowAnimation = .fade
         return ds
     }()
+
+    lazy var historyDataSource = UITableViewDiffableDataSource<Int, String>(tableView: historyTableView) { tableView, indexPath, query in
+        let cell = tableView.dequeueReusableCell(withIdentifier: SearchHistoryCell.reuseID, for: indexPath)
+        var config = cell.defaultContentConfiguration()
+        config.image = UIImage(systemName: "clock.arrow.circlepath")
+        config.text = query
+        config.imageProperties.tintColor = .secondaryLabel
+        cell.contentConfiguration = config
+        return cell
+    }
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -118,13 +153,9 @@ class SearchViewController: UIViewController {
         configureHistoryTableView()
         loadHistory()
 
-        ConfigurableKit.publisher(
-            forKey: AppPreferences.cleanSongTitleKey, type: Bool.self,
-        )
-        .dropFirst()
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in self?.tableView.reloadData() }
-        .store(in: &cancellables)
+        LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
+            LibraryUI.reconfigureAllItems(in: self?.diffableDataSource)
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -165,7 +196,6 @@ class SearchViewController: UIViewController {
         tableView.register(AmSongCell.self, forCellReuseIdentifier: AmSongCell.reuseID)
         tableView.register(AmMediaCell.self, forCellReuseIdentifier: AmMediaCell.reuseID)
         tableView.register(ShowMoreCell.self, forCellReuseIdentifier: ShowMoreCell.reuseID)
-        tableView.register(SearchLoadingCell.self, forCellReuseIdentifier: SearchLoadingCell.reuseID)
         tableView.register(SearchSectionHeaderView.self, forHeaderFooterViewReuseIdentifier: SearchSectionHeaderView.reuseID)
         tableView.accessibilityIdentifier = "search.results"
         tableView.rowHeight = UITableView.automaticDimension
@@ -180,16 +210,16 @@ class SearchViewController: UIViewController {
 
     private func configureHistoryTableView() {
         historyTableView.delegate = self
-        historyTableView.dataSource = self
-        historyTableView.register(UITableViewCell.self, forCellReuseIdentifier: "HistoryCell")
+        historyTableView.register(SearchHistoryCell.self, forCellReuseIdentifier: SearchHistoryCell.reuseID)
+        historyTableView.register(SearchSectionHeaderView.self, forHeaderFooterViewReuseIdentifier: SearchSectionHeaderView.reuseID)
         historyTableView.separatorStyle = .none
         historyTableView.sectionHeaderTopPadding = 0
         historyTableView.keyboardDismissMode = .onDrag
-        historyTableView.register(SearchSectionHeaderView.self, forHeaderFooterViewReuseIdentifier: SearchSectionHeaderView.reuseID)
         historyTableView.clipsToBounds = true
         historyTableView.applySoftEdgeEffects()
         view.addSubview(historyTableView)
         historyTableView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        historyTableView.dataSource = historyDataSource
     }
 
     private func cell(for tableView: UITableView, at indexPath: IndexPath, item: SearchItem) -> UITableViewCell {
@@ -201,106 +231,57 @@ class SearchViewController: UIViewController {
                     .compactMap(\.self)
                     .joinedForDisplay
                 let title = song.attributes.name.sanitizedTrackTitle
-                cell.configure(
-                    content: SongRowContent(
-                        title: title,
-                        subtitle: subtitle.nilIfEmpty,
-                        trailingText: song.attributes.durationInMillis.map { formattedDuration(millis: $0) },
-                        artworkURL: apiClient.mediaURL(from: song.attributes.artwork?.url, width: 88, height: 88),
-                    ),
-                )
-                cell.setAttributedTitle(
-                    SearchHighlightHelper.attributedString(
-                        text: title,
-                        query: searchState.currentQuery,
-                        font: .systemFont(ofSize: 16),
-                        color: .label,
-                    ),
-                )
-                cell.setAttributedSubtitle(
-                    subtitle.nilIfEmpty.map {
-                        SearchHighlightHelper.attributedString(
-                            text: $0,
-                            query: searchState.currentQuery,
-                            font: .systemFont(ofSize: 13),
-                            color: PlatformInterfacePalette.secondaryText,
-                        )
-                    },
-                )
+                cell.configure(content: SongRowContent(
+                    title: title,
+                    subtitle: subtitle.nilIfEmpty,
+                    trailingText: song.attributes.durationInMillis.map { formattedDuration(millis: $0) },
+                    artworkURL: apiClient.mediaURL(from: song.attributes.artwork?.url, width: 88, height: 88),
+                ))
+                cell.applySearchHighlight(title: title, subtitle: subtitle, query: searchState.currentQuery)
             }
             cell.accessibilityIdentifier = "search.result.songs.\(indexPath.row)"
             return cell
+
         case let .album(id):
             let cell = tableView.dequeueReusableCell(withIdentifier: AmMediaCell.reuseID, for: indexPath) as! AmMediaCell
             if let album = searchState.albums.items.first(where: { $0.id == id }) {
-                cell.configure(
-                    content: MediaRowContent(
-                        title: album.attributes.name,
-                        subtitle: album.attributes.artistName,
-                        artwork: ArtworkContent(
-                            placeholderIcon: "square.stack.fill",
-                            cornerRadius: 6,
-                        ),
-                    ),
-                )
+                cell.configure(content: MediaRowContent(
+                    title: album.attributes.name,
+                    subtitle: album.attributes.artistName,
+                    placeholderIcon: "square.stack.fill",
+                ))
                 cell.loadArtwork(url: apiClient.mediaURL(from: album.attributes.artwork?.url, width: 88, height: 88))
-                cell.setAttributedTitle(
-                    SearchHighlightHelper.attributedString(
-                        text: album.attributes.name,
-                        query: searchState.currentQuery,
-                        font: .systemFont(ofSize: 16),
-                        color: .label,
-                    ),
-                )
-                cell.setAttributedSubtitle(
-                    SearchHighlightHelper.attributedString(
-                        text: album.attributes.artistName,
-                        query: searchState.currentQuery,
-                        font: .systemFont(ofSize: 14),
-                        color: PlatformInterfacePalette.secondaryText,
-                    ),
+                cell.applySearchHighlight(
+                    title: album.attributes.name,
+                    subtitle: album.attributes.artistName,
+                    query: searchState.currentQuery,
+                    subtitleFontSize: 14,
                 )
             }
             cell.accessibilityIdentifier = "search.result.albums.\(indexPath.row)"
             return cell
+
         case let .lyricsMatch(id):
             let cell = tableView.dequeueReusableCell(withIdentifier: AmSongCell.reuseID, for: indexPath) as! AmSongCell
             if let match = searchState.lyricsMatches.first(where: { $0.track.trackID == id }) {
                 let track = match.track
-                let title = track.title.sanitizedTrackTitle
                 let subtitle = [match.matchedLine, track.artistName].joinedForDisplay
-                let artworkFileURL = environment.paths.artworkCacheURL(for: track.trackID)
-                let artworkURL = FileManager.default.fileExists(atPath: artworkFileURL.path) ? artworkFileURL : nil
-                cell.configure(
-                    content: SongRowContent(
-                        title: title,
-                        subtitle: subtitle.nilIfEmpty,
-                        trailingText: track.durationSeconds > 0
-                            ? formattedDuration(millis: Int((track.durationSeconds * 1000).rounded()))
-                            : nil,
-                        artworkURL: artworkURL,
-                    ),
-                )
-                cell.setAttributedSubtitle(
-                    subtitle.nilIfEmpty.map {
-                        SearchHighlightHelper.attributedString(
-                            text: $0,
-                            query: searchState.currentQuery,
-                            font: .systemFont(ofSize: 13),
-                            color: PlatformInterfacePalette.secondaryText,
-                        )
-                    },
-                )
+                cell.configure(content: SongRowContent(
+                    title: track.title.sanitizedTrackTitle,
+                    subtitle: subtitle.nilIfEmpty,
+                    trailingText: track.durationSeconds > 0
+                        ? formattedDuration(millis: Int((track.durationSeconds * 1000).rounded()))
+                        : nil,
+                    artworkURL: environment.paths.cachedArtworkURL(for: track.trackID),
+                ))
+                cell.applySearchHighlight(subtitle: subtitle, query: searchState.currentQuery)
             }
             cell.accessibilityIdentifier = "search.result.lyrics.\(indexPath.row)"
             return cell
+
         case let .showMore(section):
             let cell = tableView.dequeueReusableCell(withIdentifier: ShowMoreCell.reuseID, for: indexPath) as! ShowMoreCell
             cell.configure(isLoading: searchState.loadingMore.contains(section))
-            return cell
-        case .loadingIndicator:
-            let cell = tableView.dequeueReusableCell(withIdentifier: SearchLoadingCell.reuseID, for: indexPath) as! SearchLoadingCell
-            cell.startAnimating()
             return cell
         }
     }
@@ -308,10 +289,7 @@ class SearchViewController: UIViewController {
     func applySnapshot(animating: Bool = true) {
         var snapshot = NSDiffableDataSourceSnapshot<Section, SearchItem>()
 
-        if searchState.isSearching {
-            snapshot.appendSections([.loading])
-            snapshot.appendItems([.loadingIndicator], toSection: .loading)
-        } else {
+        if !searchState.isSearching {
             for section in searchState.sectionOrder {
                 switch section {
                 case .albums where !searchState.albums.items.isEmpty:
@@ -332,38 +310,34 @@ class SearchViewController: UIViewController {
                         searchState.lyricsMatches.map { .lyricsMatch($0.track.trackID) },
                         toSection: .lyrics,
                     )
-                case .loading:
+                default:
                     break
-                default: break
                 }
             }
         }
+
         let showMoreItems = snapshot.itemIdentifiers.filter {
             if case .showMore = $0 {
                 return true
-            }; return false
+            }
+            return false
         }
         if !showMoreItems.isEmpty {
             snapshot.reconfigureItems(showMoreItems)
         }
         diffableDataSource.apply(snapshot, animatingDifferences: animating)
 
-        if let errorMessage = searchState.searchError, !searchState.hasResults {
-            let container = UIView()
-            let label = UILabel()
-            label.text = errorMessage
-            label.textColor = .secondaryLabel
-            label.textAlignment = .center
-            label.numberOfLines = 0
-            label.font = .preferredFont(forTextStyle: .body)
-            container.addSubview(label)
-            label.snp.makeConstraints { make in
-                make.centerY.equalToSuperview()
-                make.leading.trailing.equalTo(container.safeAreaLayoutGuide).inset(16)
-            }
-            tableView.backgroundView = container
+        if searchState.isSearching {
+            loadingIndicator.startAnimating()
+            tableView.backgroundView = loadingContainerView
         } else {
-            tableView.backgroundView = nil
+            loadingIndicator.stopAnimating()
+            if let errorMessage = searchState.searchError, !searchState.hasResults {
+                errorLabel.text = errorMessage
+                tableView.backgroundView = errorContainerView
+            } else {
+                tableView.backgroundView = nil
+            }
         }
     }
 }

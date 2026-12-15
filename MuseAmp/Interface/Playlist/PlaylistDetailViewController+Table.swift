@@ -13,8 +13,7 @@ import UIKit
 extension PlaylistDetailViewController {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard environment != nil,
-              let item = dataSource.itemIdentifier(for: indexPath),
+        guard let item = dataSource.itemIdentifier(for: indexPath),
               case let .song(entryID, _) = item,
               let songs = playlist?.songs,
               let songIndex = songs.firstIndex(where: { $0.entryID == entryID })
@@ -50,57 +49,36 @@ extension PlaylistDetailViewController {
                 self?.confirmRemove(song: song)
             }
 
-            var destructiveActions: [UIMenuElement] = [removeAction]
-            if environment != nil {
-                destructiveActions.append(UIAction(
-                    title: String(localized: "Delete Song"),
-                    image: UIImage(systemName: "trash"),
-                    attributes: .destructive,
-                ) { [weak self] _ in
-                    self?.confirmDeleteSong(song)
-                })
+            let deleteAction = UIAction(
+                title: String(localized: "Delete Song"),
+                image: UIImage(systemName: "trash"),
+                attributes: .destructive,
+            ) { [weak self] _ in
+                self?.confirmDeleteSong(song)
             }
-            var repairAction: UIAction?
-            if let environment,
-               let track = environment.libraryDatabase.trackOrNil(byID: song.trackID),
-               track.trackID.isCatalogID || track.albumID.isCatalogID
-            {
-                repairAction = TrackArtworkRepairPresenter.makeMenuAction { [weak self] _ in
-                    guard let self else { return }
-                    TrackArtworkRepairPresenter.present(
-                        on: self,
-                        track: track,
-                        repairService: environment.trackArtworkRepairService,
-                    )
-                }
-            }
+            let repairAction = LibraryUI.repairArtworkAction(
+                forTrackID: song.trackID,
+                on: self,
+                environment: environment,
+            )
 
-            return songContextMenuProvider.menu(
+            return menus.songContext.menu(
                 title: song.title,
                 for: song,
-                context: .playlist,
                 configuration: .init(
                     availablePlaylists: { [weak self] in self?.availableTargetPlaylists(for: song) ?? [] },
-                    showInAlbum: environment == nil ? nil : { [weak self] in
-                        self?.openAlbum(for: song)
-                    },
+                    showInAlbum: { [weak self] in self?.openAlbum(for: song) },
                     exportItems: { [weak self] in
                         guard let item = self?.exportItem(for: song) else { return [] }
                         return [item]
                     },
-                    primaryActions: playbackMenuProvider?.songPrimaryActions(
-                        trackProvider: { [weak self] in
-                            self?.playbackTrack(for: song)
-                        },
-                        queueProvider: { [weak self] in
-                            self?.playlistPlaybackTracks() ?? []
-                        },
-                        sourceProvider: { [weak self] in
-                            .playlist(self?.playlistID ?? UUID())
-                        },
-                    ) ?? [],
+                    primaryActions: menus.playback.songPrimaryActions(
+                        trackProvider: { [weak self] in self?.playbackTrack(for: song) },
+                        queueProvider: { [weak self] in self?.playlistPlaybackTracks() ?? [] },
+                        sourceProvider: { [weak self] in .playlist(self?.playlistID ?? UUID()) },
+                    ),
                     secondaryActions: repairAction.map { [$0] } ?? [],
-                    destructiveActions: destructiveActions,
+                    destructiveActions: [removeAction, deleteAction],
                 ),
             )
         }
@@ -110,14 +88,14 @@ extension PlaylistDetailViewController {
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        contextMenuTargetedPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        contextMenuTargetedPreview(for: configuration)
     }
 
     func tableView(

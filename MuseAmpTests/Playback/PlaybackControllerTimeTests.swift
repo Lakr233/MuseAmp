@@ -6,6 +6,7 @@ import Foundation
 import MuseAmpDatabaseKit
 @testable import MuseAmpPlayerKit
 import Testing
+import UIKit
 
 @Suite(.serialized)
 @MainActor
@@ -33,6 +34,97 @@ struct PlaybackControllerTimeTests {
     }
 
     @Test
+    func `CarPlay keeps time updates flowing while the app window is in the background`() async throws {
+        let (controller, _) = try await makePlayingController()
+
+        controller.setUIPublishingSuspended(false, for: .carPlay)
+        controller.setUIPublishingSuspended(true)
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 42, duration: 180)
+        #expect(controller.latestSnapshot.currentTime == 42)
+
+        controller.setUIPublishingSuspended(true, for: .carPlay)
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 50, duration: 180)
+        #expect(controller.latestSnapshot.currentTime == 42)
+    }
+
+    @Test
+    func `time updates resume when the app window returns after CarPlay disconnects`() async throws {
+        let (controller, _) = try await makePlayingController()
+
+        controller.setUIPublishingSuspended(false, for: .carPlay)
+        controller.setUIPublishingSuspended(true, for: .carPlay)
+        controller.setUIPublishingSuspended(true)
+        controller.setUIPublishingSuspended(false)
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 12, duration: 180)
+
+        #expect(controller.latestSnapshot.currentTime == 12)
+    }
+
+    @Test
+    func `a new controller publishes nothing until an interface is on screen`() throws {
+        let harness = try makeController()
+        let controller = harness.controller
+
+        #expect(controller.visibleInterfaces.isEmpty)
+        #expect(controller.isUIPublishingSuspended)
+        #expect(harness.player.isPeriodicTimeObserverSuspended)
+
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 42, duration: 180)
+        #expect(controller.latestSnapshot.currentTime != 42)
+    }
+
+    @Test
+    func `the app window publishes when boot finishes after its scene became active`() async throws {
+        let harness = try makeController()
+        let controller = harness.controller
+        let track = try makeTrack(id: "late-boot", locations: harness.locations)
+        // Playback restored while the environment was loading, before any
+        // scene callback could reach the controller.
+        _ = await controller.play(tracks: [track], source: .library)
+        #expect(controller.snapshot.currentTrack == nil)
+
+        let isVisible = SceneDelegate.isAppWindowVisible(activationState: .foregroundActive)
+        controller.setUIPublishingSuspended(!isVisible)
+
+        #expect(controller.visibleInterfaces == [.appWindow])
+        #expect(!harness.player.isPeriodicTimeObserverSuspended)
+        #expect(controller.snapshot.currentTrack?.id == "late-boot")
+        controller.musicPlayer(MusicPlayer(), didUpdateTime: 42, duration: 180)
+        #expect(controller.latestSnapshot.currentTime == 42)
+    }
+
+    @Test
+    func `boot finishing while the scene is not active keeps publishing off`() throws {
+        let harness = try makeController()
+        let controller = harness.controller
+
+        for state in [UIScene.ActivationState.foregroundInactive, .background, .unattached] {
+            let isVisible = SceneDelegate.isAppWindowVisible(activationState: state)
+            controller.setUIPublishingSuspended(!isVisible)
+        }
+        controller.setUIPublishingSuspended(!SceneDelegate.isAppWindowVisible(activationState: nil))
+
+        #expect(controller.isUIPublishingSuspended)
+        #expect(harness.player.isPeriodicTimeObserverSuspended)
+    }
+
+    @Test
+    func `showing the first interface before the saved queue is restored keeps the saved queue`() async throws {
+        let first = try makeController()
+        let track = try makeTrack(id: "saved", locations: first.locations)
+        _ = await first.controller.play(tracks: [track], source: .library)
+        first.controller.persistPlaybackState()
+
+        let relaunched = try makeController(relaunching: first).controller
+        relaunched.setUIPublishingSuspended(false, for: .carPlay)
+
+        #expect(FileManager.default.fileExists(atPath: first.locations.playbackStateURL.path))
+        let restored = await relaunched.restorePersistedPlaybackIfNeeded()
+        #expect(restored)
+        #expect(relaunched.snapshot.currentTrack?.id == "saved")
+    }
+
+    @Test
     func `playbackTimeSubject emits on time update`() async throws {
         let (controller, _) = try await makePlayingController()
 
@@ -56,21 +148,18 @@ struct PlaybackControllerTimeTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
         let engine = TimeTestMockEngine()
         let player = MusicPlayer(engine: engine)
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
             player: player,
         )
+        controller.setUIPublishingSuspended(false)
 
         let fileURL = try makeLocalAudioFile(
             locations: locations,
@@ -100,21 +189,18 @@ struct PlaybackControllerTimeTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
         let engine = TimeTestMockEngine()
         let player = MusicPlayer(engine: engine)
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
             player: player,
         )
+        controller.setUIPublishingSuspended(false)
 
         let fileURL = try makeLocalAudioFile(
             locations: locations,
@@ -155,23 +241,57 @@ struct PlaybackControllerTimeTests {
 
     // MARK: - Helpers
 
+    private struct ControllerHarness {
+        let controller: PlaybackController
+        let player: MuseAmpPlayerKit.MusicPlayer
+        let locations: LibraryPaths
+        let database: MusicLibraryDatabase
+        let sandbox: TestLibrarySandbox
+    }
+
+    /// A controller as the app creates it, before any interface is shown.
+    /// Passing an earlier harness relaunches on the same library.
+    private func makeController(relaunching previous: ControllerHarness? = nil) throws -> ControllerHarness {
+        let sandbox = previous?.sandbox ?? TestLibrarySandbox()
+        let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
+        try locations.ensureDirectoriesExist()
+        let database = try previous?.database ?? sandbox.makeDatabase()
+        let player = MusicPlayer(engine: TimeTestMockEngine())
+        let controller = PlaybackController(
+            database: database,
+            metadataReader: EmbeddedMetadataReader(),
+            paths: locations,
+            playlistStore: PlaylistStore(database: database),
+            player: player,
+        )
+        return ControllerHarness(
+            controller: controller,
+            player: player,
+            locations: locations,
+            database: database,
+            sandbox: sandbox,
+        )
+    }
+
+    private func makeTrack(id: String, locations: LibraryPaths) throws -> PlaybackTrack {
+        let fileURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/\(id).wav")
+        return PlaybackTrack(id: id, title: id, artistName: "Artist", albumName: "Album", localFileURL: fileURL)
+    }
+
     private func makePlayingController() async throws -> (PlaybackController, TestLibrarySandbox) {
         let sandbox = TestLibrarySandbox()
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let downloadStore = DownloadStore(database: database, paths: locations)
         let playlistStore = PlaylistStore(database: database)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
 
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: downloadStore,
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: playlistStore,
         )
+        controller.setUIPublishingSuspended(false)
 
         let fileURL = try makeLocalAudioFile(
             locations: locations,

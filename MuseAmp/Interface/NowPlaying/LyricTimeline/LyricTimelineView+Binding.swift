@@ -21,72 +21,58 @@ extension LyricTimelineView {
     }
 
     func bindDataSource() {
-        let lyricsService = environment.lyricsService
-        let lyricsReloadPublisher = NotificationCenter.default.publisher(for: .lyricsDidUpdate)
-            .receive(on: DispatchQueue.main)
-            .compactMap { [weak self] notification -> String? in
-                guard let self else { return nil }
-                let trackIDs = (notification.userInfo?[AppNotificationUserInfoKey.trackIDs] as? [String]) ?? []
-                guard let currentTrackID = environment.playbackController.snapshot.currentTrack?.id,
+        lyricsUpdateObserver = NotificationCenter.default.addObserver(
+            forName: .lyricsDidUpdate,
+            object: nil,
+            queue: .main,
+        ) { [weak self] notification in
+            let trackIDs = (notification.userInfo?[AppNotificationUserInfoKey.trackIDs] as? [String]) ?? []
+            Task { @MainActor [weak self] in
+                guard let self,
+                      let currentTrackID = environment.playbackController.snapshot.currentTrack?.id,
                       trackIDs.contains(currentTrackID)
                 else {
-                    return nil
+                    return
                 }
                 AppLog.info(self, "lyricsDidUpdate matched current track trackID=\(currentTrackID)")
-                return currentTrackID
+                reloadLyrics(for: currentTrackID, resetTime: false)
             }
-            .map(Optional.some)
+        }
 
-        let phase = environment.playbackController.$snapshot
+        let trackIDs = environment.playbackController.$snapshot
             .map(\.currentTrack?.id)
             .removeDuplicates()
-            .merge(with: lyricsReloadPublisher)
-            .map { [weak self] trackID -> AnyPublisher<LyricsPhase, Never> in
-                AppLog.info(self ?? "LyricTimelineView", "trackID changed trackID=\(trackID ?? "nil")")
-                guard let trackID else {
-                    return Just(LyricsPhase.loaded(.empty)).eraseToAnyPublisher()
-                }
-                var loadTask: Task<Void, Never>?
-                // A Future replays its result, so the loading indicator below
-                // sees it even when the load finishes before it subscribes.
-                let load = Future<LyricsPhase, Never> { promise in
-                    loadTask = Task {
-                        await promise(.success(Self.loadPhase(for: trackID, using: lyricsService)))
-                    }
-                }
-                let loadingIndicator = Just(LyricsPhase.loading)
-                    .delay(for: .seconds(Layout.loadingIndicatorDelay), scheduler: DispatchQueue.main)
-                    .prefix(untilOutputFrom: load)
-                return load
-                    .merge(with: loadingIndicator)
-                    .prepend(.pending)
-                    .handleEvents(receiveCancel: { loadTask?.cancel() })
-                    .eraseToAnyPublisher()
-            }
-            .switchToLatest()
 
         // A track change must invalidate the previous track's cached playback
         // time, otherwise the first snapshot of the new song is built against
-        // the old song's position and the list parks at the bottom.
+        // the old song's position and the list parks at the bottom. Reset time
+        // inside `reloadLyrics(for:resetTime:)` only after updating the phase,
+        // and pair each phase with its `trackID` so stale lyrics are never
+        // rendered against the incoming track's timestamp.
         let playbackTime = environment.playbackController.playbackTimeSubject
             .map(\.currentTime)
-            .merge(
-                with: environment.playbackController.$snapshot
-                    .map(\.currentTrack?.id)
-                    .removeDuplicates()
-                    .map { _ in TimeInterval.zero },
-            )
+            .merge(with: playbackTimeResetSubject)
+            .prepend(.zero)
 
-        let dataSource = phase
+        reloadLyrics(for: environment.playbackController.snapshot.currentTrack?.id, resetTime: false)
+
+        let snapshotUpdates = lyricsPhaseSubject
             .combineLatest(playbackTime)
             .receive(on: DispatchQueue.main)
-            .map { phase, currentTime in
-                (phase, Self.buildSnapshot(phase: phase, currentTime: currentTime))
+            .compactMap { [weak self] tagged, currentTime -> (String?, LyricsPhase, Snapshot)? in
+                guard let self,
+                      tagged.trackID == environment.playbackController.snapshot.currentTrack?.id
+                else { return nil }
+                return (tagged.trackID, tagged.phase, Self.buildSnapshot(phase: tagged.phase, currentTime: currentTime))
             }
 
-        dataSource
-            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
-            .sink { [weak self] phase, snapshot in
+        let uniqueUpdates = snapshotUpdates
+            .removeDuplicates { lhs, rhs in
+                lhs.0 == rhs.0 && lhs.1 == rhs.1 && lhs.2 == rhs.2
+            }
+
+        uniqueUpdates
+            .sink { [weak self] _, phase, snapshot in
                 guard let self else { return }
                 AppLog.verbose(self, "snapshot received itemCount=\(snapshot.items.count)")
                 if case let .loaded(parsed) = phase {
@@ -96,6 +82,16 @@ extension LyricTimelineView {
                 }
                 applySnapshot(snapshot)
                 focusSubject.send()
+            }
+            .store(in: &cancellables)
+
+        trackIDs
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] trackID in
+                guard let self else { return }
+                AppLog.info(self, "trackID changed trackID=\(trackID ?? "nil")")
+                reloadLyrics(for: trackID, resetTime: true)
             }
             .store(in: &cancellables)
 
@@ -133,14 +129,14 @@ extension LyricTimelineView {
                 }
                 // Nothing else re-anchors the list while the active line stays
                 // the same (last line, long gap, paused), so return to it now.
-                focusCurrentLine(isUserInitialed: false)
+                focusCurrentLine()
             }
             .store(in: &cancellables)
 
         focusSubject
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
-                self?.focusCurrentLine(isUserInitialed: false)
+                self?.focusCurrentLine()
             }
             .store(in: &cancellables)
 
@@ -156,6 +152,40 @@ extension LyricTimelineView {
             .store(in: &cancellables)
     }
 
+    private func reloadLyrics(for trackID: String?, resetTime: Bool) {
+        lyricsLoadTask?.cancel()
+        lyricsLoadTask = nil
+
+        guard let trackID else {
+            lyricsPhaseSubject.send((nil, .loaded(.empty)))
+            if resetTime {
+                playbackTimeResetSubject.send(.zero)
+            }
+            return
+        }
+
+        let lyricsService = environment.lyricsService
+        lyricsPhaseSubject.send((trackID, .pending))
+        if resetTime {
+            playbackTimeResetSubject.send(.zero)
+        }
+        lyricsLoadTask = Task { @MainActor [weak self] in
+            let indicatorTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(Layout.loadingIndicatorDelay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.lyricsPhaseSubject.send((trackID, .loading))
+            }
+            defer { indicatorTask.cancel() }
+            let phase = await withTaskCancellationHandler {
+                await Self.loadPhase(for: trackID, using: lyricsService)
+            } onCancel: {
+                indicatorTask.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            self?.lyricsPhaseSubject.send((trackID, phase))
+        }
+    }
+
     nonisolated static func parseLyrics(from lyricsText: String?) -> ParsedLyrics {
         guard let trimmed = lyricsText?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty
@@ -164,7 +194,7 @@ extension LyricTimelineView {
         }
 
         let converted = if AppPreferences.isLyricsAutoConvertChineseEnabled {
-            LyricsChineseScriptConverter.convertToSystemScript(trimmed)
+            ChineseScriptSearchNormalizer.convertToSystemScript(trimmed)
         } else {
             trimmed
         }

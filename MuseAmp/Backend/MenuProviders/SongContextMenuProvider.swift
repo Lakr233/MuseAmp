@@ -9,18 +9,6 @@ import MuseAmpDatabaseKit
 import UIKit
 
 final class SongContextMenuProvider {
-    enum Context {
-        case album
-        case downloads
-        case library
-        case playlist
-        case search
-
-        var allowsShowInAlbum: Bool {
-            self != .album
-        }
-    }
-
     struct Configuration {
         var availablePlaylists: (() -> [Playlist])?
         var onAddToPlaylist: ((UUID) -> Void)?
@@ -31,43 +19,36 @@ final class SongContextMenuProvider {
         var lyricsActionsBeforeReload: [UIMenuElement] = []
         var secondaryActions: [UIMenuElement] = []
         var destructiveActions: [UIMenuElement] = []
-        var includesCopyMenu = true
     }
 
     private let playlistMenuProvider: AddToPlaylistMenuProvider?
     private let exportPresenter: SongExportPresenter?
-    private let lyricsReloadPresenter: LyricsReloadPresenter?
+    private let lyricsReloadService: LyricsReloadService?
+    private weak var viewController: UIViewController?
 
     init(
         playlistMenuProvider: AddToPlaylistMenuProvider? = nil,
         exportPresenter: SongExportPresenter? = nil,
-        lyricsReloadPresenter: LyricsReloadPresenter? = nil,
+        lyricsReloadService: LyricsReloadService? = nil,
+        viewController: UIViewController? = nil,
     ) {
         self.playlistMenuProvider = playlistMenuProvider
         self.exportPresenter = exportPresenter
-        self.lyricsReloadPresenter = lyricsReloadPresenter
+        self.lyricsReloadService = lyricsReloadService
+        self.viewController = viewController
     }
 
     func menu(
         title: String? = nil,
         for song: PlaylistEntry,
-        context: Context,
         configuration: Configuration = .init(),
-    ) -> UIMenu? {
-        var sections: [UIMenuElement] = []
-
-        // Playback: play, play next, add to queue, like
-        if let primarySection = MenuSectionProvider.inline(configuration.primaryActions) {
-            sections.append(primarySection)
-        }
-
-        // Library: playlist, show in album
+    ) -> UIMenu {
         var libraryActions: [UIMenuElement] = []
         if let playlistMenu = makeAddToPlaylistMenu(for: song, configuration: configuration) {
             libraryActions.append(playlistMenu)
         }
         libraryActions.append(contentsOf: configuration.libraryActions)
-        if context.allowsShowInAlbum, let showInAlbum = configuration.showInAlbum {
+        if let showInAlbum = configuration.showInAlbum {
             libraryActions.append(UIAction(
                 title: String(localized: "Show in Album"),
                 image: UIImage(systemName: "music.note.list"),
@@ -75,53 +56,38 @@ final class SongContextMenuProvider {
                 showInAlbum()
             })
         }
-        if let librarySection = MenuSectionProvider.inline(libraryActions) {
-            sections.append(librarySection)
-        }
 
-        // Export & Lyrics
-        var exportActions: [UIMenuElement] = []
-        if let exportAction = makeExportAction(configuration.exportItems) {
-            exportActions.append(exportAction)
-        }
-        if let exportLyricsAction = makeExportLyricsAction(configuration.exportItems) {
-            exportActions.append(exportLyricsAction)
-        }
+        var exportActions: [UIMenuElement] = [
+            makeExportAction(
+                title: String(localized: "Export"),
+                symbol: "square.and.arrow.up",
+                exportItems: configuration.exportItems,
+            ) { presenter, items in
+                presenter.present(items: items)
+            },
+            makeExportAction(
+                title: String(localized: "Export Lyrics"),
+                symbol: "text.quote",
+                exportItems: configuration.exportItems,
+            ) { presenter, items in
+                presenter.presentLyricsExport(items: items)
+            },
+        ].compactMap(\.self)
         exportActions.append(contentsOf: configuration.lyricsActionsBeforeReload)
         if let reloadLyricsAction = makeReloadLyricsAction(for: song) {
             exportActions.append(reloadLyricsAction)
         }
-        if let exportSection = MenuSectionProvider.inline(exportActions) {
-            sections.append(exportSection)
-        }
 
-        // Copy & Info
-        if configuration.includesCopyMenu {
-            var copyChildren: [UIMenuElement] = [makeCopyMenu(for: song)]
-            copyChildren.append(makeInfoMenu(for: song))
-            if let copySection = MenuSectionProvider.inline(copyChildren) {
-                sections.append(copySection)
-            }
-        }
+        let sections: [UIMenuElement] = [
+            configuration.primaryActions,
+            libraryActions,
+            exportActions,
+            [makeCopyMenu(for: song), makeInfoMenu(for: song)],
+            configuration.secondaryActions,
+            configuration.destructiveActions,
+        ].compactMap(MenuSectionProvider.inline)
 
-        // Secondary: repair artwork, etc.
-        if let secondarySection = MenuSectionProvider.inline(configuration.secondaryActions) {
-            sections.append(secondarySection)
-        }
-
-        // Destructive: delete, move out
-        if let destructiveSection = MenuSectionProvider.inline(configuration.destructiveActions) {
-            sections.append(destructiveSection)
-        }
-
-        guard !sections.isEmpty else {
-            return nil
-        }
-
-        if let title {
-            return UIMenu(title: title, children: sections)
-        }
-        return UIMenu(children: sections)
+        return UIMenu(title: title ?? "", children: sections)
     }
 }
 
@@ -134,63 +100,45 @@ private extension SongContextMenuProvider {
             return nil
         }
 
-        if let availablePlaylists = configuration.availablePlaylists,
-           !availablePlaylists().isEmpty
-        {
-            return playlistMenuProvider.contextMenu(
-                for: [song],
-                playlistsProvider: availablePlaylists,
-                onAdd: configuration.onAddToPlaylist,
-            )
-        }
-
+        let hasAvailablePlaylists = configuration.availablePlaylists.map { !$0().isEmpty } ?? false
         return playlistMenuProvider.menu(
-            for: [song],
+            songsProvider: { [song] },
+            playlistsProvider: hasAvailablePlaylists ? configuration.availablePlaylists : nil,
+            allowsCreatingPlaylist: !hasAvailablePlaylists,
             onAdd: configuration.onAddToPlaylist,
         )
     }
 
-    func makeExportAction(_ exportItems: (() -> [SongExportItem])?) -> UIAction? {
-        guard let exportItems,
-              let exportPresenter
-        else {
+    func makeExportAction(
+        title: String,
+        symbol: String,
+        exportItems: (() -> [SongExportItem])?,
+        present: @escaping (SongExportPresenter, [SongExportItem]) -> Void,
+    ) -> UIAction? {
+        guard let exportItems, let exportPresenter else {
             return nil
         }
 
-        return UIAction(
-            title: String(localized: "Export"),
-            image: UIImage(systemName: "square.and.arrow.up"),
-        ) { _ in
+        return UIAction(title: title, image: UIImage(systemName: symbol)) { _ in
             let items = exportItems()
             guard !items.isEmpty else { return }
-            exportPresenter.present(items: items)
-        }
-    }
-
-    func makeExportLyricsAction(_ exportItems: (() -> [SongExportItem])?) -> UIAction? {
-        guard let exportItems,
-              let exportPresenter
-        else {
-            return nil
-        }
-
-        return UIAction(
-            title: String(localized: "Export Lyrics"),
-            image: UIImage(systemName: "text.quote"),
-        ) { _ in
-            let items = exportItems()
-            guard !items.isEmpty else { return }
-            exportPresenter.presentLyricsExport(items: items)
+            present(exportPresenter, items)
         }
     }
 
     func makeReloadLyricsAction(for song: PlaylistEntry) -> UIAction? {
-        guard let lyricsReloadPresenter else { return nil }
+        guard let lyricsReloadService, let viewController else { return nil }
         return UIAction(
             title: String(localized: "Reload Lyrics"),
             image: UIImage(systemName: "arrow.clockwise"),
-        ) { _ in
-            lyricsReloadPresenter.reloadLyrics(for: song.trackID, title: song.title)
+        ) { [weak viewController] _ in
+            guard let viewController else { return }
+            LyricsReloadPresenter.reloadLyrics(
+                for: song.trackID,
+                title: song.title,
+                using: lyricsReloadService,
+                on: viewController,
+            )
         }
     }
 
@@ -198,20 +146,18 @@ private extension SongContextMenuProvider {
         var children: [UIAction] = []
 
         if let albumID = song.albumID, !albumID.isEmpty {
-            children.append(UIAction(
+            children.append(CopyMenuProvider.copyAction(
                 title: String(localized: "Album") + ": \(albumID)",
-                image: UIImage(systemName: "square.stack"),
-            ) { _ in
-                UIPasteboard.general.string = albumID
-            })
+                symbol: "square.stack",
+                value: albumID,
+            ))
         }
 
-        children.append(UIAction(
+        children.append(CopyMenuProvider.copyAction(
             title: String(localized: "Song") + ": \(song.trackID)",
-            image: UIImage(systemName: "music.note"),
-        ) { _ in
-            UIPasteboard.general.string = song.trackID
-        })
+            symbol: "music.note",
+            value: song.trackID,
+        ))
 
         return UIMenu(
             title: String(localized: "Info"),
@@ -221,31 +167,27 @@ private extension SongContextMenuProvider {
     }
 
     func makeCopyMenu(for song: PlaylistEntry) -> UIMenu {
-        let copyName = UIAction(
-            title: String(localized: "Song Name"),
-            subtitle: song.title,
-            image: UIImage(systemName: "textformat"),
-        ) { _ in
-            UIPasteboard.general.string = song.title
-        }
-
-        let copyArtist = UIAction(
-            title: String(localized: "Artist Name"),
-            subtitle: song.artistName,
-            image: UIImage(systemName: "person.text.rectangle"),
-        ) { _ in
-            UIPasteboard.general.string = song.artistName
-        }
-
-        var children: [UIMenuElement] = [copyName, copyArtist]
+        var children: [UIMenuElement] = [
+            CopyMenuProvider.copyAction(
+                title: String(localized: "Song Name"),
+                subtitle: song.title,
+                symbol: "textformat",
+                value: song.title,
+            ),
+            CopyMenuProvider.copyAction(
+                title: String(localized: "Artist Name"),
+                subtitle: song.artistName,
+                symbol: "person.text.rectangle",
+                value: song.artistName,
+            ),
+        ]
         if let albumName = song.albumTitle, !albumName.isEmpty {
-            children.append(UIAction(
+            children.append(CopyMenuProvider.copyAction(
                 title: String(localized: "Album Name"),
                 subtitle: albumName,
-                image: UIImage(systemName: "square.stack"),
-            ) { _ in
-                UIPasteboard.general.string = albumName
-            })
+                symbol: "square.stack",
+                value: albumName,
+            ))
         }
 
         return CopyMenuProvider.menu(children: children)

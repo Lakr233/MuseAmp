@@ -25,21 +25,22 @@ final class SyncTransferSession {
     let apiClient: APIClient
 
     var onDiscoveredDevicesChanged: (([DiscoveredDevice]) -> Void) = { _ in }
-    var onSenderProgressChanged: (@MainActor (SyncSenderTransferProgress) -> Void) = { _ in }
+    #if !os(tvOS)
+        var onSenderProgressChanged: (@MainActor (SyncSenderTransferProgress) -> Void) = { _ in }
 
-    private let preparedTrackBuilder: SyncPreparedTrackBuilder
-    private let fileManager: FileManager
+        private let preparedTrackBuilder: SyncPreparedTrackBuilder
 
-    private(set) var password = SyncPasswordGenerator.generate()
-    private(set) var senderProgress: SyncSenderTransferProgress?
-    private(set) var runningServer: SyncServer.RunningServer?
+        private(set) var password = SyncPasswordGenerator.generate()
+        private(set) var senderProgress: SyncSenderTransferProgress?
 
-    private var preparedBatch: PreparedTransferBatch?
-    private var server: SyncServer?
-    private var advertiser: SyncBonjourAdvertiser?
+        private var preparedBatch: PreparedTransferBatch?
+        private var server: SyncServer?
+        private var advertiser: SyncBonjourAdvertiser?
+        private var advertisedBonjourToken = SyncBonjourIdentity.makeToken()
+    #endif
+
     private var browser: SyncBonjourBrowser?
     private var receiverDirectoryURL: URL?
-    private var advertisedBonjourToken = SyncBonjourIdentity.makeToken()
 
     init(
         paths: LibraryPaths,
@@ -47,159 +48,126 @@ final class SyncTransferSession {
         lyricsCacheStore: LyricsCacheStore,
         audioFileImporter: AudioFileImporter,
         apiClient: APIClient,
-        fileManager: FileManager = .default,
     ) {
         self.paths = paths
         self.libraryDatabase = libraryDatabase
         self.audioFileImporter = audioFileImporter
         self.apiClient = apiClient
-        self.fileManager = fileManager
-        preparedTrackBuilder = SyncPreparedTrackBuilder(
-            paths: paths,
-            lyricsCacheStore: lyricsCacheStore,
-            apiClient: apiClient,
-            fileManager: fileManager,
-        )
+        #if !os(tvOS)
+            preparedTrackBuilder = SyncPreparedTrackBuilder(
+                paths: paths,
+                lyricsCacheStore: lyricsCacheStore,
+                apiClient: apiClient,
+            )
+        #else
+            _ = lyricsCacheStore
+        #endif
     }
 
     var deviceName: String {
         UIDevice.current.name
     }
 
-    var advertisedDeviceName: String {
-        SyncBonjourIdentity.makeAdvertisedDeviceName(
-            baseName: deviceName,
-            token: advertisedBonjourToken,
-        )
-    }
-
-    var advertisedServiceName: String {
-        SyncBonjourIdentity.makeAdvertisedServiceName(
-            baseName: deviceName,
-            token: advertisedBonjourToken,
-        )
-    }
-
     var discoveredDevices: [DiscoveredDevice] {
         browser?.devices ?? []
     }
 
-    var currentConnectionInfo: SyncConnectionInfo? {
-        guard let runningServer else {
-            return nil
-        }
-        return SyncConnectionInfo(
-            serviceName: runningServer.serviceName,
-            password: password,
-            deviceName: advertisedDeviceName,
-            fallbackEndpoints: runningServer.preferredEndpoints,
-            protocolVersion: SyncConstants.protocolVersion,
-        )
-    }
-
-    var preparedSongCount: Int {
-        preparedBatch?.manifest.entries.count ?? 0
-    }
-
-    var preparedSkippedItems: [PreparedTransferSkippedItem] {
-        preparedBatch?.skippedItems ?? []
-    }
-
-    func prepareSender(
-        tracks: [AudioTrackRecord],
-        session: SyncPlaylistSession? = nil,
-        password overridePassword: String? = nil,
-        includeLyrics: Bool = false,
-        progress: (@Sendable @MainActor (_ current: Int, _ total: Int) -> Void)? = nil,
-    ) async throws {
-        await stopSender()
-        advertisedBonjourToken = SyncBonjourIdentity.makeToken()
-        password = overridePassword ?? SyncPasswordGenerator.generate()
-        AppLog.info(
-            self,
-            "prepareSender tracks=\(tracks.count) session=\(session != nil) passwordOverride=\(overridePassword != nil) passwordLength=\(password.count) includeLyrics=\(includeLyrics)",
-        )
-        senderProgress = nil
-        preparedBatch = try await preparedTrackBuilder.prepareBatch(
-            deviceName: deviceName,
-            tracks: tracks,
-            session: session,
-            includeLyrics: includeLyrics,
-            progress: progress,
-        )
-    }
-
-    func prepareSender(
-        playlist: Playlist,
-        includeLyrics: Bool = false,
-        progress: (@Sendable @MainActor (_ current: Int, _ total: Int) -> Void)? = nil,
-    ) async throws -> SyncPlaylistTransferPlan {
-        guard let plan = SyncPlaylistTransferPlan(
-            playlist: playlist,
-            database: libraryDatabase,
-            paths: paths,
-        ) else {
-            throw SyncTransferError.noPreparedSongs
+    #if !os(tvOS)
+        var advertisedDeviceName: String {
+            SyncBonjourIdentity.makeAdvertisedDeviceName(
+                baseName: deviceName,
+                token: advertisedBonjourToken,
+            )
         }
 
-        try await prepareSender(
-            tracks: plan.transferableTracks,
-            session: plan.session,
-            includeLyrics: includeLyrics,
-            progress: progress,
-        )
-        return plan
-    }
-
-    func startSender() async throws -> SyncServer.RunningServer {
-        guard let preparedBatch else {
-            throw SyncTransferError.noPreparedSongs
+        var advertisedServiceName: String {
+            SyncBonjourIdentity.makeAdvertisedServiceName(
+                baseName: deviceName,
+                token: advertisedBonjourToken,
+            )
         }
 
-        publishSenderProgress(
-            .waiting(
-                playlistName: preparedBatch.manifest.session?.playlistName,
-                totalTrackCount: preparedBatch.manifest.entries.count,
-            ),
-        )
+        var preparedSongCount: Int {
+            preparedBatch?.manifest.entries.count ?? 0
+        }
 
-        let server = SyncServer(
-            serviceName: advertisedServiceName,
-            password: password,
-            manifest: preparedBatch.manifest,
-            preparedFiles: preparedBatch.filesByTrackID,
-            onProgress: { [weak self] progress in
-                Task { @MainActor [weak self] in
-                    self?.publishSenderProgress(progress)
-                }
-            },
-        )
-        let runningServer = try await server.start()
-        let advertiser = SyncBonjourAdvertiser()
-        advertiser.start(
-            serviceName: runningServer.serviceName,
-            deviceName: advertisedDeviceName,
-            port: runningServer.port,
-            role: .sender,
-        )
+        var preparedSkippedItems: [PreparedTransferSkippedItem] {
+            preparedBatch?.skippedItems ?? []
+        }
 
-        self.server = server
-        self.advertiser = advertiser
-        self.runningServer = runningServer
-        AppLog.info(self, "startSender prepared=\(preparedBatch.manifest.entries.count) port=\(runningServer.port)")
-        return runningServer
-    }
+        func prepareSender(
+            tracks: [AudioTrackRecord],
+            session: SyncPlaylistSession? = nil,
+            password overridePassword: String? = nil,
+            includeLyrics: Bool = false,
+            progress: (@Sendable @MainActor (_ current: Int, _ total: Int) -> Void)? = nil,
+        ) async throws {
+            await stopSender()
+            advertisedBonjourToken = SyncBonjourIdentity.makeToken()
+            password = overridePassword ?? SyncPasswordGenerator.generate()
+            AppLog.info(
+                self,
+                "prepareSender tracks=\(tracks.count) session=\(session != nil) passwordOverride=\(overridePassword != nil) passwordLength=\(password.count) includeLyrics=\(includeLyrics)",
+            )
+            senderProgress = nil
+            preparedBatch = try await preparedTrackBuilder.prepareBatch(
+                deviceName: deviceName,
+                tracks: tracks,
+                session: session,
+                includeLyrics: includeLyrics,
+                progress: progress,
+            )
+        }
 
-    func stopSender() async {
-        advertiser?.stop()
-        advertiser = nil
-        await server?.stop()
-        server = nil
-        runningServer = nil
-        senderProgress = nil
-        preparedTrackBuilder.cleanup(batch: preparedBatch)
-        preparedBatch = nil
-    }
+        func startSender() async throws -> SyncConnectionInfo {
+            guard let preparedBatch else {
+                throw SyncTransferError.noPreparedSongs
+            }
+
+            publishSenderProgress(.waiting(totalTrackCount: preparedBatch.manifest.entries.count))
+
+            let server = SyncServer(
+                serviceName: advertisedServiceName,
+                password: password,
+                manifest: preparedBatch.manifest,
+                preparedFiles: preparedBatch.filesByTrackID,
+                onProgress: { [weak self] progress in
+                    Task { @MainActor [weak self] in
+                        self?.publishSenderProgress(progress)
+                    }
+                },
+            )
+            let runningServer = try await server.start()
+            let advertiser = SyncBonjourAdvertiser()
+            advertiser.start(
+                serviceName: runningServer.serviceName,
+                deviceName: advertisedDeviceName,
+                port: runningServer.port,
+                role: .sender,
+            )
+
+            self.server = server
+            self.advertiser = advertiser
+            AppLog.info(self, "startSender prepared=\(preparedBatch.manifest.entries.count) port=\(runningServer.port)")
+            return SyncConnectionInfo(
+                serviceName: runningServer.serviceName,
+                password: password,
+                deviceName: advertisedDeviceName,
+                fallbackEndpoints: runningServer.preferredEndpoints,
+                protocolVersion: SyncConstants.protocolVersion,
+            )
+        }
+
+        func stopSender() async {
+            advertiser?.stop()
+            advertiser = nil
+            await server?.stop()
+            server = nil
+            senderProgress = nil
+            preparedTrackBuilder.cleanup(batch: preparedBatch)
+            preparedBatch = nil
+        }
+    #endif
 
     func startBrowsing() {
         guard browser == nil else {
@@ -220,28 +188,14 @@ final class SyncTransferSession {
         browser = nil
     }
 
-    func resolveDevice(serviceName: String) async -> DiscoveredDevice? {
-        await browser?.resolveService(named: serviceName)
-    }
-
     func resolveEndpoints(for connectionInfo: SyncConnectionInfo) async -> [SyncEndpoint] {
         var endpoints: [SyncEndpoint] = []
-        var seen = Set<SyncEndpoint>()
-
-        if let resolvedDevice = await resolveDevice(serviceName: connectionInfo.serviceName) {
-            let candidates = [resolvedDevice.preferredEndpoint].compactMap(\.self) + resolvedDevice.fallbackEndpoints
-            for endpoint in candidates where !seen.contains(endpoint) {
-                endpoints.append(endpoint)
-                seen.insert(endpoint)
-            }
+        if let resolvedDevice = await browser?.resolveService(named: connectionInfo.serviceName) {
+            endpoints.append(contentsOf: [resolvedDevice.preferredEndpoint].compactMap(\.self))
+            endpoints.append(contentsOf: resolvedDevice.fallbackEndpoints)
         }
-
-        for endpoint in connectionInfo.fallbackEndpoints where !seen.contains(endpoint) {
-            endpoints.append(endpoint)
-            seen.insert(endpoint)
-        }
-
-        return endpoints
+        endpoints.append(contentsOf: connectionInfo.fallbackEndpoints)
+        return endpoints.orderedUnique()
     }
 
     func authenticate(
@@ -288,7 +242,6 @@ final class SyncTransferSession {
             _ current: Int,
             _ total: Int,
             _ entry: SyncManifestEntry,
-            _ fractionCompleted: Double,
         ) -> Void)? = nil,
     ) async throws -> [URL] {
         let directoryURL: URL
@@ -303,27 +256,18 @@ final class SyncTransferSession {
         let client = apiClient
         var downloadedURLs: [URL] = []
         for (index, entry) in entries.enumerated() {
-            if Task.isCancelled {
-                AppLog.warning(
-                    self,
-                    "downloadEntries cancelled after \(downloadedURLs.count)/\(entries.count) file(s)",
-                )
-                throw PartialDownloadError(downloadedURLs: downloadedURLs)
-            }
-
             let destinationURL = directoryURL.appendingPathComponent(
                 "\(entry.trackID).\(entry.fileExtension.nilIfEmpty ?? "m4a")",
             )
             do {
+                try Task.checkCancellation()
                 let url = try await client.downloadTransferTrack(
                     endpoint: endpoint,
                     token: token,
                     entry: entry,
                     to: destinationURL,
-                    progress: { fractionCompleted in
-                        progress?(index + 1, entries.count, entry, fractionCompleted)
-                    },
                 )
+                progress?(index + 1, entries.count, entry)
                 downloadedURLs.append(url)
             } catch is CancellationError {
                 AppLog.warning(
@@ -362,7 +306,7 @@ final class SyncTransferSession {
         let result = await Task {
             await importer.importFiles(
                 urls: urls,
-                options: .offlineTransfer,
+                allowsBackgroundArtworkFetch: false,
                 progressCallback: progress,
             )
         }.value
@@ -407,7 +351,9 @@ final class SyncTransferSession {
     }
 
     func stopAll() async {
-        await stopSender()
+        #if !os(tvOS)
+            await stopSender()
+        #endif
         stopReceiver()
     }
 
@@ -513,19 +459,21 @@ private extension SyncTransferSession {
         }
     }
 
-    func publishSenderProgress(_ progress: SyncSenderTransferProgress) {
-        senderProgress = progress
-        onSenderProgressChanged(progress)
-    }
+    #if !os(tvOS)
+        func publishSenderProgress(_ progress: SyncSenderTransferProgress) {
+            senderProgress = progress
+            onSenderProgressChanged(progress)
+        }
+    #endif
 
     func prepareReceiverDirectoryURL() throws -> URL {
         if let receiverDirectoryURL {
             return receiverDirectoryURL
         }
 
-        let directoryURL = fileManager.temporaryDirectory
+        let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(Self.temporaryDirectoryPrefix)receive-\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(
+        try FileManager.default.createDirectory(
             at: directoryURL,
             withIntermediateDirectories: true,
         )
@@ -537,13 +485,7 @@ private extension SyncTransferSession {
         guard let receiverDirectoryURL else {
             return
         }
-        if fileManager.fileExists(atPath: receiverDirectoryURL.path) {
-            do {
-                try fileManager.removeItem(at: receiverDirectoryURL)
-            } catch {
-                AppLog.error(self, "cleanupReceiverDownloads failed path=\(receiverDirectoryURL.path) error=\(error.localizedDescription)")
-            }
-        }
+        removeSyncItemIfExists(at: receiverDirectoryURL, owner: self, context: "cleanupReceiverDownloads")
         self.receiverDirectoryURL = nil
     }
 }

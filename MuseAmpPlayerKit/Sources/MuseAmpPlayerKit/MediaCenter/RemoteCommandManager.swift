@@ -19,41 +19,32 @@ final class RemoteCommandManager {
         provider.commandCenter
     }
 
+    private var managedCommands: [MPRemoteCommand] {
+        [
+            commandCenter.playCommand,
+            commandCenter.pauseCommand,
+            commandCenter.togglePlayPauseCommand,
+            commandCenter.nextTrackCommand,
+            commandCenter.previousTrackCommand,
+            commandCenter.stopCommand,
+            commandCenter.changePlaybackPositionCommand,
+            commandCenter.changeRepeatModeCommand,
+            commandCenter.changeShuffleModeCommand,
+            commandCenter.likeCommand,
+        ]
+    }
+
     func register(player: MusicPlayer) {
-        commandCenter.playCommand.isEnabled = true
-        commandCenter.playCommand.addTarget { [weak player] _ in
-            player?.play()
-            return .success
-        }
-
-        commandCenter.pauseCommand.isEnabled = true
-        commandCenter.pauseCommand.addTarget { [weak player] _ in
-            player?.pause()
-            return .success
-        }
-
-        commandCenter.togglePlayPauseCommand.isEnabled = true
-        commandCenter.togglePlayPauseCommand.addTarget { [weak player] _ in
-            player?.togglePlayPause()
-            return .success
-        }
-
-        commandCenter.nextTrackCommand.isEnabled = true
-        commandCenter.nextTrackCommand.addTarget { [weak player] _ in
-            player?.next()
-            return .success
-        }
-
-        commandCenter.previousTrackCommand.isEnabled = true
-        commandCenter.previousTrackCommand.addTarget { [weak player] _ in
-            player?.previous()
-            return .success
-        }
-
-        commandCenter.stopCommand.isEnabled = true
-        commandCenter.stopCommand.addTarget { [weak player] _ in
-            player?.stop()
-            return .success
+        let voidCommands: [(KeyPath<MPRemoteCommandCenter, MPRemoteCommand>, @MainActor (MusicPlayer) -> Void)] = [
+            (\.playCommand, { $0.play() }),
+            (\.pauseCommand, { $0.pause() }),
+            (\.togglePlayPauseCommand, { $0.togglePlayPause() }),
+            (\.nextTrackCommand, { $0.next() }),
+            (\.previousTrackCommand, { $0.previous() }),
+            (\.stopCommand, { $0.stop() }),
+        ]
+        for (keyPath, action) in voidCommands {
+            registerVoidCommand(commandCenter[keyPath: keyPath], player: player, action: action)
         }
 
         commandCenter.changePlaybackPositionCommand.isEnabled = true
@@ -109,6 +100,32 @@ final class RemoteCommandManager {
         // Previous is always enabled when playing (restart current track behavior)
         commandCenter.previousTrackCommand.isEnabled = queue.nowPlaying != nil
         commandCenter.nextTrackCommand.isEnabled = !queue.upcoming.isEmpty || queue.repeatMode != .off
+        updatePlaybackModes(shuffled: queue.shuffled, repeatMode: queue.repeatMode)
+    }
+
+    /// Publishes the shuffle and repeat modes, so system interfaces such as
+    /// the CarPlay Now Playing buttons show the player's state. CarPlay reads
+    /// them from the shared command center, which differs from the now
+    /// playing session's command center, so both receive them.
+    func updatePlaybackModes(shuffled: Bool, repeatMode: RepeatMode) {
+        let shuffleType: MPShuffleType = shuffled ? .items : .off
+        let repeatType: MPRepeatType = switch repeatMode {
+        case .off:
+            .off
+        case .track:
+            .one
+        case .queue:
+            .all
+        }
+        var commandCenters = [commandCenter]
+        let sharedCommandCenter = MPRemoteCommandCenter.shared()
+        if sharedCommandCenter !== commandCenter {
+            commandCenters.append(sharedCommandCenter)
+        }
+        for center in commandCenters {
+            center.changeShuffleModeCommand.currentShuffleType = shuffleType
+            center.changeRepeatModeCommand.currentRepeatType = repeatType
+        }
     }
 
     func updateLikeCommand(
@@ -120,32 +137,28 @@ final class RemoteCommandManager {
         commandCenter.likeCommand.isEnabled = isEnabled
         commandCenter.likeCommand.isActive = isActive
         commandCenter.likeCommand.localizedTitle = localizedTitle
-        if let localizedShortTitle {
-            commandCenter.likeCommand.localizedShortTitle = localizedShortTitle
-        }
+        commandCenter.likeCommand.localizedShortTitle = localizedShortTitle ?? ""
     }
 
     func unregister() {
-        commandCenter.playCommand.removeTarget(nil)
-        commandCenter.playCommand.isEnabled = false
-        commandCenter.pauseCommand.removeTarget(nil)
-        commandCenter.pauseCommand.isEnabled = false
-        commandCenter.togglePlayPauseCommand.removeTarget(nil)
-        commandCenter.togglePlayPauseCommand.isEnabled = false
-        commandCenter.nextTrackCommand.removeTarget(nil)
-        commandCenter.nextTrackCommand.isEnabled = false
-        commandCenter.previousTrackCommand.removeTarget(nil)
-        commandCenter.previousTrackCommand.isEnabled = false
-        commandCenter.stopCommand.removeTarget(nil)
-        commandCenter.stopCommand.isEnabled = false
-        commandCenter.changePlaybackPositionCommand.removeTarget(nil)
-        commandCenter.changePlaybackPositionCommand.isEnabled = false
-        commandCenter.changeRepeatModeCommand.removeTarget(nil)
-        commandCenter.changeRepeatModeCommand.isEnabled = false
-        commandCenter.changeShuffleModeCommand.removeTarget(nil)
-        commandCenter.changeShuffleModeCommand.isEnabled = false
-        commandCenter.likeCommand.removeTarget(nil)
-        commandCenter.likeCommand.isEnabled = false
+        for command in managedCommands {
+            command.removeTarget(nil)
+            command.isEnabled = false
+        }
         commandCenter.likeCommand.isActive = false
+    }
+
+    private func registerVoidCommand(
+        _ command: MPRemoteCommand,
+        player: MusicPlayer,
+        action: @escaping @MainActor (MusicPlayer) -> Void,
+    ) {
+        command.isEnabled = true
+        command.addTarget { [weak player] _ in
+            if let player {
+                action(player)
+            }
+            return .success
+        }
     }
 }

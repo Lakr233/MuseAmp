@@ -1,68 +1,71 @@
+import Foundation
+import MuseAmpDatabaseKit
 import SnapKit
+import Then
 import UIKit
+
+struct SongRowContent: Hashable {
+    enum AppearanceStyle: Hashable {
+        case standard
+        case nowPlaying
+    }
+
+    let title: String
+    var subtitle: String?
+    var trailingText: String?
+    var placeholderIcon: String = "music.note"
+    var cornerRadius: CGFloat = 6
+    var artworkURL: URL?
+    var appearanceStyle: AppearanceStyle = .standard
+}
 
 @MainActor
 class AmSongCell: TableBaseCell {
     private nonisolated enum Layout {
-        static let defaultRowInsets = InterfaceStyle.Insets.symmetric(
-            vertical: 6,
-            horizontal: InterfaceStyle.Spacing.small,
+        static let defaultRowInsets = UIEdgeInsets(
+            top: 6,
+            left: InterfaceStyle.Spacing.small,
+            bottom: 6,
+            right: InterfaceStyle.Spacing.small,
         )
     }
 
-    class var reuseID: String {
-        String(describing: self)
+    private let artworkView = MuseAmpImageView().then {
+        $0.configure(placeholder: "music.note", cornerRadius: 6)
     }
 
-    private let artworkView: MuseAmpImageView = {
-        let view = MuseAmpImageView()
-        view.configure(placeholder: "music.note", cornerRadius: 6)
-        return view
-    }()
+    private let titleLabel = UILabel().then {
+        $0.font = .systemFont(ofSize: 16)
+        $0.textColor = .label
+    }
 
-    private let titleLabel: UILabel = {
-        let label = UILabel()
-        label.font = .systemFont(ofSize: 16)
-        label.textColor = .label
-        return label
-    }()
+    private let subtitleLabel = UILabel().then {
+        $0.font = .systemFont(ofSize: 13)
+        $0.textColor = .secondaryLabel
+    }
 
-    private let subtitleLabel: UILabel = {
-        let label = UILabel()
-        label.font = .systemFont(ofSize: 13)
-        label.textColor = PlatformInterfacePalette.secondaryText
-        return label
-    }()
+    private let trailingLabel = UILabel().then {
+        $0.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        $0.textColor = .tertiaryLabel
+        $0.textAlignment = .right
+        $0.setContentHuggingPriority(.required, for: .horizontal)
+        $0.setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
 
-    private let trailingLabel: UILabel = {
-        let label = UILabel()
-        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        label.textColor = PlatformInterfacePalette.tertiaryText
-        label.textAlignment = .right
-        label.setContentHuggingPriority(.required, for: .horizontal)
-        label.setContentCompressionResistancePriority(.required, for: .horizontal)
-        return label
-    }()
+    private let downloadedIndicator = UIImageView(
+        image: UIImage(systemName: "arrow.down.to.line.circle.fill"),
+    ).then {
+        $0.tintColor = .tintColor
+        $0.contentMode = .scaleAspectFit
+        $0.isHidden = true
+    }
 
-    private let downloadedIndicator: UIImageView = {
-        let imageView = UIImageView(image: UIImage(systemName: "arrow.down.to.line.circle.fill"))
-        imageView.tintColor = .tintColor
-        imageView.contentMode = .scaleAspectFit
-        imageView.isHidden = true
-        return imageView
-    }()
-
-    private let nowPlayingBackgroundView: UIView = {
-        let view = UIView()
-        view.backgroundColor = UIColor.tintColor.withAlphaComponent(0.1)
-        view.layer.cornerRadius = 4
-        view.isHidden = true
-        view.isUserInteractionEnabled = false
-        return view
-    }()
-
-    private let textStack = UIStackView()
-    private let row = UIStackView()
+    private let nowPlayingBackgroundView = UIView().then {
+        $0.backgroundColor = UIColor.tintColor.withAlphaComponent(0.1)
+        $0.layer.cornerRadius = 4
+        $0.isHidden = true
+        $0.isUserInteractionEnabled = false
+    }
 
     private var rowInsets = Layout.defaultRowInsets
     private var rowTopConstraint: Constraint?
@@ -72,21 +75,16 @@ class AmSongCell: TableBaseCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        clipsToBounds = true
-        contentView.clipsToBounds = true
 
-        textStack.addArrangedSubview(titleLabel)
-        textStack.addArrangedSubview(subtitleLabel)
-        textStack.axis = .vertical
-        textStack.spacing = InterfaceStyle.Spacing.xSmall
-
-        row.addArrangedSubview(artworkView)
-        row.addArrangedSubview(textStack)
-        row.addArrangedSubview(trailingLabel)
-        row.addArrangedSubview(downloadedIndicator)
-        row.axis = .horizontal
-        row.spacing = InterfaceStyle.Spacing.small
-        row.alignment = .center
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel]).then {
+            $0.axis = .vertical
+            $0.spacing = InterfaceStyle.Spacing.xSmall
+        }
+        let row = UIStackView(arrangedSubviews: [artworkView, textStack, trailingLabel, downloadedIndicator]).then {
+            $0.axis = .horizontal
+            $0.spacing = InterfaceStyle.Spacing.small
+            $0.alignment = .center
+        }
 
         contentView.addSubview(nowPlayingBackgroundView)
         contentView.addSubview(row)
@@ -115,12 +113,11 @@ class AmSongCell: TableBaseCell {
         subtitleLabel.text = content.subtitle
         trailingLabel.text = content.trailingText
         artworkView.configure(
-            placeholder: content.artwork.placeholderIcon,
-            cornerRadius: content.artwork.cornerRadius,
+            placeholder: content.placeholderIcon,
+            cornerRadius: content.cornerRadius,
         )
         artworkView.loadImage(url: content.artworkURL)
-        setDownloadedIndicatorVisible(content.showsDownloadedIndicator)
-        setTrailingLabelHidden(content.hidesTrailingText)
+        downloadedIndicator.isHidden = true
         applyAppearanceStyle(content.appearanceStyle)
     }
 
@@ -137,11 +134,12 @@ class AmSongCell: TableBaseCell {
     }
 
     func setRowInsets(_ insets: UIEdgeInsets) {
-        guard rowInsets != insets else {
-            return
-        }
+        guard rowInsets != insets else { return }
         rowInsets = insets
-        applyRowInsets()
+        rowTopConstraint?.update(offset: insets.top)
+        rowLeftConstraint?.update(offset: insets.left)
+        rowBottomConstraint?.update(inset: insets.bottom)
+        rowRightConstraint?.update(inset: insets.right)
     }
 
     func setDownloadedIndicatorVisible(_ visible: Bool) {
@@ -152,16 +150,12 @@ class AmSongCell: TableBaseCell {
         nowPlayingBackgroundView.isHidden = !isNowPlaying
     }
 
-    func setTrailingLabelHidden(_ isHidden: Bool) {
-        trailingLabel.isHidden = isHidden
-    }
-
     func applyAppearanceStyle(_ style: SongRowContent.AppearanceStyle) {
         switch style {
         case .standard:
             titleLabel.textColor = .label
-            subtitleLabel.textColor = PlatformInterfacePalette.secondaryText
-            trailingLabel.textColor = PlatformInterfacePalette.tertiaryText
+            subtitleLabel.textColor = .secondaryLabel
+            trailingLabel.textColor = .tertiaryLabel
         case .nowPlaying:
             titleLabel.textColor = .white
             subtitleLabel.textColor = UIColor.white.withAlphaComponent(0.78)
@@ -175,17 +169,34 @@ class AmSongCell: TableBaseCell {
         titleLabel.text = nil
         subtitleLabel.text = nil
         trailingLabel.text = nil
-        trailingLabel.isHidden = false
         downloadedIndicator.isHidden = true
         nowPlayingBackgroundView.isHidden = true
         setRowInsets(Layout.defaultRowInsets)
         applyAppearanceStyle(.standard)
     }
+}
 
-    private func applyRowInsets() {
-        rowTopConstraint?.update(offset: rowInsets.top)
-        rowLeftConstraint?.update(offset: rowInsets.left)
-        rowBottomConstraint?.update(inset: rowInsets.bottom)
-        rowRightConstraint?.update(inset: rowInsets.right)
+extension SongRowContent {
+    init(audioTrack: AudioTrackRecord, artworkURL: URL? = nil) {
+        let seconds = Int(audioTrack.durationSeconds)
+        self.init(
+            title: audioTrack.title.sanitizedTrackTitle,
+            subtitle: [audioTrack.artistName, audioTrack.albumTitle].joinedForDisplay,
+            trailingText: seconds > 0 ? formattedDuration(seconds: seconds) : nil,
+            artworkURL: artworkURL,
+        )
+    }
+
+    init(playlistEntry: PlaylistEntry, artworkURL: URL? = nil) {
+        let subtitle = [playlistEntry.artistName, playlistEntry.albumTitle]
+            .compactMap(\.self)
+            .joinedForDisplay
+
+        self.init(
+            title: playlistEntry.title.sanitizedTrackTitle,
+            subtitle: subtitle,
+            trailingText: playlistEntry.durationMillis.map { formattedDuration(millis: $0) },
+            artworkURL: artworkURL,
+        )
     }
 }

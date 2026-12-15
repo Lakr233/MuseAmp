@@ -7,120 +7,79 @@
 
 import Foundation
 import MuseAmpDatabaseKit
-import UIKit
 
-private struct PlaylistLocalArtworkPrefetchJob {
+private nonisolated struct PlaylistLocalArtworkPrefetchJob: Sendable {
     let trackID: String
     let localFileURL: URL
-    let destinationURL: URL
-    let remoteRequest: URLRequest?
-    let metadataReader: EmbeddedMetadataReader
+    let remoteURL: URL?
 }
 
 extension PlaylistDetailViewController {
-    func playbackTrack(for entry: PlaylistEntry) -> PlaybackTrack? {
-        guard let environment else {
-            return nil
-        }
-
+    func playbackTrack(for entry: PlaylistEntry) -> PlaybackTrack {
         if let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID) {
             return localTrack.playbackTrack(paths: environment.paths)
         }
-
         return entry.playbackTrack(apiClient: environment.apiClient)
     }
 
     func artworkURL(for entry: PlaylistEntry) -> URL? {
-        guard let environment else {
-            return APIClient.resolveMediaURL(entry.artworkURL, width: 88, height: 88)
-        }
-
         if let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID) {
-            let localArtworkURL = environment.paths.artworkCacheURL(for: localTrack.trackID)
-            guard FileManager.default.fileExists(atPath: localArtworkURL.path) else {
-                return nil
-            }
-            return localArtworkURL
+            return environment.paths.cachedArtworkURL(for: localTrack.trackID)
         }
-
         return environment.apiClient.mediaURL(from: entry.artworkURL, width: 88, height: 88)
     }
 
     func prefetchLocalArtworkIfNeeded() {
-        guard let environment,
-              let playlist
-        else {
-            localArtworkPrefetchTask?.cancel()
-            localArtworkPrefetchTask = nil
-            return
-        }
+        localArtworkPrefetchTask?.cancel()
+        localArtworkPrefetchTask = nil
 
+        guard let playlist else { return }
+
+        let paths = environment.paths
         let jobs = playlist.songs.compactMap { entry -> PlaylistLocalArtworkPrefetchJob? in
-            guard let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID) else {
-                return nil
-            }
-
-            let destinationURL = environment.paths.artworkCacheURL(for: localTrack.trackID)
-            guard FileManager.default.fileExists(atPath: destinationURL.path) == false else {
-                return nil
-            }
-
-            let remoteRequest = environment.apiClient
-                .mediaURL(from: entry.artworkURL, width: 600, height: 600)
-                .map { URLRequest(url: $0) }
+            guard let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID),
+                  paths.cachedArtworkURL(for: localTrack.trackID) == nil
+            else { return nil }
 
             return PlaylistLocalArtworkPrefetchJob(
                 trackID: localTrack.trackID,
-                localFileURL: environment.paths.absoluteAudioURL(for: localTrack.relativePath),
-                destinationURL: destinationURL,
-                remoteRequest: remoteRequest,
-                metadataReader: environment.metadataReader,
+                localFileURL: paths.absoluteAudioURL(for: localTrack.relativePath),
+                remoteURL: environment.apiClient.mediaURL(from: entry.artworkURL, width: 600, height: 600),
             )
         }
+        guard !jobs.isEmpty else { return }
 
-        guard jobs.isEmpty == false else {
-            localArtworkPrefetchTask?.cancel()
-            localArtworkPrefetchTask = nil
-            return
-        }
-
-        localArtworkPrefetchTask?.cancel()
+        let metadataReader = environment.metadataReader
         localArtworkPrefetchTask = Task.detached(priority: .utility) { [weak self] in
-            var didWriteArtwork = false
-
-            for job in jobs {
-                guard Task.isCancelled == false else {
-                    break
+            var updatedTrackIDs = Set<String>()
+            for job in jobs where !Task.isCancelled {
+                if await Self.cacheArtworkIfMissing(for: job, paths: paths, metadataReader: metadataReader) {
+                    updatedTrackIDs.insert(job.trackID)
                 }
-
-                let didWrite = await Self.ensureAppOwnedArtwork(for: job)
-                didWriteArtwork = didWriteArtwork || didWrite
             }
 
-            let shouldReload = didWriteArtwork
-            await MainActor.run { [weak self, shouldReload] in
-                guard let self else {
-                    return
-                }
+            let writtenTrackIDs = updatedTrackIDs
+            await MainActor.run { [weak self] in
+                guard let self else { return }
                 localArtworkPrefetchTask = nil
-                guard shouldReload else {
-                    return
-                }
-                applySnapshot()
+                guard !writtenTrackIDs.isEmpty else { return }
+                reconfigureSongCells(matchingTrackIDs: writtenTrackIDs)
             }
         }
     }
-}
 
-private extension PlaylistDetailViewController {
-    nonisolated static func ensureAppOwnedArtwork(for job: PlaylistLocalArtworkPrefetchJob) async -> Bool {
-        if FileManager.default.fileExists(atPath: job.destinationURL.path) {
-            return false
-        }
+    private nonisolated static func cacheArtworkIfMissing(
+        for job: PlaylistLocalArtworkPrefetchJob,
+        paths: LibraryPaths,
+        metadataReader: EmbeddedMetadataReader,
+    ) async -> Bool {
+        guard paths.cachedArtworkURL(for: job.trackID) == nil else { return false }
+        let destinationURL = paths.artworkCacheURL(for: job.trackID)
 
-        if let artworkData = await job.metadataReader.extractArtwork(from: job.localFileURL) {
+        if let artworkData = await metadataReader.extractArtwork(from: job.localFileURL) {
             do {
-                try writeArtworkData(artworkData, to: job.destinationURL)
+                try FileManager.default.createDirectory(at: paths.artworkCacheDirectory, withIntermediateDirectories: true)
+                try artworkData.write(to: destinationURL, options: .atomic)
                 AppLog.info("PlaylistDetailViewController", "stored embedded artwork trackID=\(job.trackID)")
                 return true
             } catch {
@@ -131,13 +90,15 @@ private extension PlaylistDetailViewController {
             }
         }
 
-        guard let remoteRequest = job.remoteRequest else {
-            return false
-        }
-
+        guard let remoteURL = job.remoteURL else { return false }
         do {
-            let (artworkData, _) = try await URLSession.shared.data(for: remoteRequest)
-            try writeArtworkData(artworkData, to: job.destinationURL)
+            try FileManager.default.createDirectory(at: paths.artworkCacheDirectory, withIntermediateDirectories: true)
+            _ = try await DownloadArtworkProcessor.cachedArtworkData(
+                trackID: job.trackID,
+                artworkURL: remoteURL,
+                locations: paths,
+                session: .shared,
+            )
             AppLog.info("PlaylistDetailViewController", "stored remote artwork trackID=\(job.trackID)")
             return true
         } catch {
@@ -147,17 +108,5 @@ private extension PlaylistDetailViewController {
             )
             return false
         }
-    }
-
-    nonisolated static func writeArtworkData(
-        _ artworkData: Data,
-        to destinationURL: URL,
-    ) throws {
-        try FileManager.default.createDirectory(
-            at: destinationURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true,
-            attributes: nil,
-        )
-        try artworkData.write(to: destinationURL, options: .atomic)
     }
 }

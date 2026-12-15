@@ -36,15 +36,17 @@ final class TVSceneDelegate: UIResponder, UIWindowSceneDelegate {
         bootController.onBootComplete = { [weak self, weak window] context in
             guard let self, let window else { return }
             self.context = context
+            // The playback controller publishes nothing until shown, and
+            // activation callbacks that arrived during boot were dropped.
+            let isVisible = window.windowScene?.activationState == .foregroundActive
+            AppLog.info(self, "onBootComplete windowVisible=\(isVisible)")
+            context.playbackController.setUIPublishingSuspended(!isVisible)
             bindPlaybackActivityHold(using: context)
             let rootController = TVRootViewController(context: context)
             rootController.loadViewIfNeeded()
-            UIView.transition(
-                with: window,
-                duration: 0.35,
-                options: [.transitionCrossDissolve, .beginFromCurrentState, .allowUserInteraction],
-                animations: { window.rootViewController = rootController },
-            )
+            Interface.transition(with: window, duration: 0.35) {
+                window.rootViewController = rootController
+            }
         }
         window.rootViewController = bootController
         window.makeKeyAndVisible()

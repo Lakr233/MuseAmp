@@ -26,7 +26,6 @@ extension DownloadManager {
         guard !isPausedAll else { return }
         updateDeferredStatesForPendingTasks()
         if activeCount == 0 {
-            syncDiggerHTTPHeadersIfNeeded()
             syncDiggerConcurrencyIfNeeded()
         }
         while activeCount < maxConcurrent {
@@ -46,11 +45,6 @@ extension DownloadManager {
             AppLog.warning(self, "startResolving: task not found for trackID=\(trackID)")
             return
         }
-
-        // A task that starts (or resumes) downloading is no longer
-        // intentionally paused; a stale entry here would swallow genuine
-        // cancellation errors in handleCompletion.
-        intentionallyPaused.remove(trackID)
 
         // URL already resolved (e.g. resuming after pause-during-resolve) — skip API call
         if let url = task.url {
@@ -125,70 +119,28 @@ extension DownloadManager {
         let destPath = record.targetRelativePath.isEmpty
             ? paths.inferredRelativePath(for: trackID, albumID: record.albumID)
             : record.targetRelativePath
-        let albumID = (destPath as NSString).deletingLastPathComponent
 
         if destPath != record.targetRelativePath {
-            let updated = DownloadJob(
-                jobID: record.jobID,
-                trackID: record.trackID,
-                albumID: record.albumID,
-                targetRelativePath: destPath,
-                sourceURL: record.sourceURL,
-                title: record.title,
-                artistName: record.artistName,
-                albumTitle: record.albumTitle,
-                artworkURL: record.artworkURL,
-                status: record.status,
-                progress: record.progress,
-                retryCount: record.retryCount,
-                errorMessage: record.errorMessage,
-                createdAt: record.createdAt,
-                updatedAt: Date(),
-            )
-            downloadStore.upsert(updated)
+            downloadStore.upsert(record.updating(targetRelativePath: destPath))
         }
 
-        let task = ActiveDownloadTask(
-            id: record.jobID,
-            trackID: trackID,
-            albumID: albumID,
-            title: record.title,
-            artistName: record.artistName,
-            albumName: record.albumTitle,
+        tasks[trackID] = makeTask(
+            from: record,
+            destPath: destPath,
             artworkURL: apiClient.mediaURL(from: record.artworkURL, width: 600, height: 600),
-            destinationRelativePath: destPath,
-            progress: 0,
-            speed: 0,
-            retryCount: record.retryCount,
             state: record.status == .waitingForNetwork ? .waitingForNetwork : .waiting,
-            queueOrder: allocateQueueOrder(),
         )
-        tasks[trackID] = task
     }
 
     func rehydrateFailedRecord(_ record: DownloadJob) {
         let trackID = record.trackID
         guard tasks[trackID] == nil else { return }
-        let destPath = record.targetRelativePath
-        let albumID = (destPath as NSString).deletingLastPathComponent
-
-        let task = ActiveDownloadTask(
-            id: record.jobID,
-            trackID: trackID,
-            albumID: albumID,
-            title: record.title,
-            artistName: record.artistName,
-            albumName: record.albumTitle,
+        tasks[trackID] = makeTask(
+            from: record,
             artworkURL: apiClient.mediaURL(from: record.artworkURL, width: 600, height: 600),
-            destinationRelativePath: destPath,
-            progress: 0,
-            speed: 0,
-            retryCount: record.retryCount,
             state: .failed,
             lastError: record.errorMessage,
-            queueOrder: allocateQueueOrder(),
         )
-        tasks[trackID] = task
     }
 
     func rehydrateFinalizingRecord(_ record: DownloadJob) {
@@ -196,52 +148,25 @@ extension DownloadManager {
         guard tasks[trackID] == nil else {
             return
         }
-        let destPath = record.targetRelativePath
-        let finalURL = paths.absoluteAudioURL(for: destPath)
+        let finalURL = paths.absoluteAudioURL(for: record.targetRelativePath)
         let tmpURL = Self.finalizingURL(for: finalURL)
         let fileURL = FileManager.default.fileExists(atPath: tmpURL.path) ? tmpURL : finalURL
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             AppLog.warning(
                 self, "rehydrateFinalizingRecord missing file for trackID=\(trackID), requeuing",
             )
-            let queuedRecord = DownloadJob(
-                jobID: record.jobID,
-                trackID: record.trackID,
-                albumID: record.albumID,
-                targetRelativePath: record.targetRelativePath,
-                title: record.title,
-                artistName: record.artistName,
-                albumTitle: record.albumTitle,
-                artworkURL: record.artworkURL,
-                status: .queued,
-                progress: 0,
-                retryCount: record.retryCount,
-                errorMessage: record.errorMessage,
-                createdAt: record.createdAt,
-                updatedAt: Date(),
-            )
+            let queuedRecord = record.updating(clearSourceURL: true, status: .queued, progress: 0)
             downloadStore.upsert(queuedRecord)
             rehydrateQueuedRecord(queuedRecord)
             return
         }
 
-        let albumID = (destPath as NSString).deletingLastPathComponent
-        let task = ActiveDownloadTask(
-            id: record.jobID,
-            trackID: trackID,
-            albumID: albumID,
-            title: record.title,
-            artistName: record.artistName,
-            albumName: record.albumTitle,
+        tasks[trackID] = makeTask(
+            from: record,
             artworkURL: apiClient.mediaURL(from: record.artworkURL, width: 600, height: 600),
-            destinationRelativePath: destPath,
-            progress: 1,
-            speed: 0,
-            retryCount: record.retryCount,
             state: .finalizing,
-            queueOrder: allocateQueueOrder(),
+            progress: 1,
         )
-        tasks[trackID] = task
         startFinalizing(trackID: trackID, fileURL: fileURL)
     }
 }

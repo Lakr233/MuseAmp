@@ -131,8 +131,8 @@ extension PopupBarSplitViewController {
         let hasMarginsHook = UISplitViewController.instancesRespond(to: popupBarMarginsSelector)
         let hasAppliedMargins = LNPopupBar.instancesRespond(to: popupBarAppliedMarginsSelector)
         guard hasMarginsHook, hasAppliedMargins else {
-            AppLog.Layout.error(
-                PopupBarSplitViewController.self,
+            AppLog.error(
+                "PopupBarSplitViewController+Layout",
                 "LNPopupController popup bar margins hook missing marginsHook=\(hasMarginsHook) appliedMargins=\(hasAppliedMargins); the split view popup bar falls back to the LNPopupController layout",
             )
             return false

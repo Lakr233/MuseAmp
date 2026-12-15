@@ -56,7 +56,7 @@ final class TVTransferProgressView: UIStackView {
 
     // MARK: - Configure
 
-    func configure(content: AMTVReceivingTracksContent) {
+    func configure(content: TVSessionStateAdapter.ReceivingProgress) {
         let title = String(localized: "Receiving playlist from \(content.sourceDeviceName)")
         let trackText = if let currentTrackTitle = content.currentTrackTitle {
             "\(currentTrackTitle)  \(content.receivedTrackCount)/\(content.totalTrackCount)"

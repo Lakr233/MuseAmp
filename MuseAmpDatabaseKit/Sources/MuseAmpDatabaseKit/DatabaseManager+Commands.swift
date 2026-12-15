@@ -14,80 +14,69 @@ public extension DatabaseManager {
     {
         let stateStore = try requireStateStore()
 
+        func mutatePlaylist(ids: Set<UUID>, _ body: () throws -> Void) rethrows -> LibraryCommandResult {
+            try body()
+            eventSubject.send(.playlistsChanged(ids: ids))
+            return .none
+        }
+
         switch command {
         case let .removeTrack(trackID):
             try removeTrackSynchronously(trackID: trackID)
             return LibraryCommandResult.none
-        case let .removeAlbum(albumID):
-            try removeAlbumSynchronously(albumID: albumID)
-            return LibraryCommandResult.none
         case let .upsertDownloadJob(job):
             try stateStore.upsertDownload(job)
-            eventSubject.send(.downloadsChanged(trackIDs: [job.trackID]))
             return LibraryCommandResult.none
         case let .deleteDownloadJobs(trackIDs):
             try stateStore.deleteDownloads(trackIDs: trackIDs)
-            eventSubject.send(.downloadsChanged(trackIDs: Set(trackIDs)))
-            return LibraryCommandResult.none
-        case let .enqueueDownloads(requests):
-            let result = try DownloadCoordinator(stateStore: stateStore, paths: paths, logger: logger).enqueue(requests)
-            eventSubject.send(.downloadsChanged(trackIDs: Set(requests.map(\.trackID))))
-            return .downloadsQueued(count: result.queued, skipped: result.skipped)
-        case let .retryDownload(trackID):
-            try DownloadCoordinator(stateStore: stateStore, paths: paths, logger: logger).retry(trackID: trackID)
-            eventSubject.send(.downloadsChanged(trackIDs: [trackID]))
-            return LibraryCommandResult.none
-        case let .cancelDownload(trackID):
-            try stateStore.deleteDownload(trackID: trackID)
-            eventSubject.send(.downloadsChanged(trackIDs: [trackID]))
             return LibraryCommandResult.none
         case let .createPlaylist(name):
             let playlist = try stateStore.createPlaylist(name: name)
             eventSubject.send(.playlistsChanged(ids: [playlist.id]))
             return .createdPlaylist(playlist)
         case let .renamePlaylist(id, name):
-            try stateStore.renamePlaylist(id: id, name: name)
-            eventSubject.send(.playlistsChanged(ids: [id]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [id]) {
+                try stateStore.renamePlaylist(id: id, name: name)
+            }
         case let .deletePlaylist(id):
-            try stateStore.deletePlaylist(id: id)
-            eventSubject.send(.playlistsChanged(ids: [id]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [id]) {
+                try stateStore.deletePlaylist(id: id)
+            }
         case let .addPlaylistEntry(entry, playlistID):
-            try stateStore.addPlaylistEntry(entry, playlistID: playlistID)
-            eventSubject.send(.playlistsChanged(ids: [playlistID]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [playlistID]) {
+                try stateStore.addPlaylistEntry(entry, playlistID: playlistID)
+            }
         case let .removePlaylistEntry(index, playlistID):
-            try stateStore.removePlaylistEntry(index: index, playlistID: playlistID)
-            eventSubject.send(.playlistsChanged(ids: [playlistID]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [playlistID]) {
+                try stateStore.removePlaylistEntry(index: index, playlistID: playlistID)
+            }
         case let .movePlaylistEntry(playlistID, from, to):
-            try stateStore.movePlaylistEntry(playlistID: playlistID, from: from, to: to)
-            eventSubject.send(.playlistsChanged(ids: [playlistID]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [playlistID]) {
+                try stateStore.movePlaylistEntry(playlistID: playlistID, from: from, to: to)
+            }
         case let .updatePlaylistCover(id, imageData):
-            try stateStore.updatePlaylistCover(id: id, imageData: imageData)
-            eventSubject.send(.playlistsChanged(ids: [id]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [id]) {
+                try stateStore.updatePlaylistCover(id: id, imageData: imageData)
+            }
         case let .updateEntryLyrics(lyrics, trackID, playlistID):
-            try stateStore.updateEntryLyrics(lyrics, trackID: trackID, playlistID: playlistID)
-            eventSubject.send(.playlistsChanged(ids: [playlistID]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [playlistID]) {
+                try stateStore.updateEntryLyrics(lyrics, trackID: trackID, playlistID: playlistID)
+            }
         case let .importLegacyPlaylists(playlists):
-            try stateStore.importLegacyPlaylists(playlists)
-            eventSubject.send(.playlistsChanged(ids: Set(playlists.map(\.id))))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: Set(playlists.map(\.id))) {
+                try stateStore.importLegacyPlaylists(playlists)
+            }
         case let .clearPlaylistEntries(playlistID):
-            try stateStore.clearPlaylistEntries(playlistID: playlistID)
-            eventSubject.send(.playlistsChanged(ids: [playlistID]))
-            return LibraryCommandResult.none
+            return try mutatePlaylist(ids: [playlistID]) {
+                try stateStore.clearPlaylistEntries(playlistID: playlistID)
+            }
         case let .duplicatePlaylist(id):
             guard let duplicated = try stateStore.duplicatePlaylist(id: id) else {
                 return LibraryCommandResult.none
             }
             eventSubject.send(.playlistsChanged(ids: [id, duplicated.id]))
             return .duplicatedPlaylist(duplicated)
-        case .rebuildIndex, .pruneInvalidFiles, .ingestAudioFile:
+        case .rebuildIndex, .ingestAudioFile:
             return nil
         }
     }
@@ -121,9 +110,6 @@ public extension DatabaseManager {
                 forceArtwork: forceArtwork,
                 progressCallback: progressCallback,
             )
-        case .pruneInvalidFiles:
-            _ = try await rebuildIndex(pruneInvalidFiles: true)
-            return .none
         case let .ingestAudioFile(url, metadata):
             let ingested = try await ingestAudioFile(url: url, metadata: metadata)
             return .ingestedTrack(ingested)

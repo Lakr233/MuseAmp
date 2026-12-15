@@ -27,7 +27,7 @@ struct PlaybackQueueRepeatTests {
         var queue = PlaybackQueue()
         let items = Self.makeItems(3)
         queue.load(items: items, startIndex: 0, shuffle: false)
-        queue.setRepeatMode(.queue)
+        queue.repeatMode = .queue
 
         _ = queue.advance() // items[1]
         _ = queue.advance() // items[2]
@@ -41,7 +41,7 @@ struct PlaybackQueueRepeatTests {
         var queue = PlaybackQueue()
         let items = Self.makeItems(2)
         queue.load(items: items, startIndex: 0, shuffle: false)
-        queue.setRepeatMode(.off)
+        queue.repeatMode = .off
 
         _ = queue.advance() // items[1]
         let result = queue.advance()
@@ -53,7 +53,7 @@ struct PlaybackQueueRepeatTests {
         var queue = PlaybackQueue()
         let items = Self.makeItems(2)
         queue.load(items: items, startIndex: 0, shuffle: false)
-        queue.setRepeatMode(.queue)
+        queue.repeatMode = .queue
 
         // First cycle
         _ = queue.advance() // items[1]
@@ -68,7 +68,7 @@ struct PlaybackQueueRepeatTests {
         var queue = PlaybackQueue()
         let items = Self.makeItems(10)
         queue.load(items: items, startIndex: 0, shuffle: true)
-        queue.setRepeatMode(.queue)
+        queue.repeatMode = .queue
 
         // Play through all items
         for _ in 0 ..< 9 {
@@ -85,13 +85,13 @@ struct PlaybackQueueRepeatTests {
         var queue = PlaybackQueue()
         queue.load(items: Self.makeItems(2), startIndex: 0, shuffle: false)
 
-        queue.setRepeatMode(.track)
+        queue.repeatMode = .track
         #expect(queue.repeatMode == .track)
 
-        queue.setRepeatMode(.queue)
+        queue.repeatMode = .queue
         #expect(queue.repeatMode == .queue)
 
-        queue.setRepeatMode(.off)
+        queue.repeatMode = .off
         #expect(queue.repeatMode == .off)
     }
 }

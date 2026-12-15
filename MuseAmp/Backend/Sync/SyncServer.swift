@@ -22,10 +22,10 @@ final nonisolated class SyncServer: @unchecked Sendable {
     private let preparedFiles: [String: URL]
     private let onProgress: (@Sendable (SyncSenderTransferProgress) -> Void)?
     private let queue = DispatchQueue(label: "wiki.qaq.MuseAmp.sync.server")
-    private let tokenStore = TokenStore()
 
     private var listener: NWListener?
     private var connectionIDs: [ObjectIdentifier: NWConnection] = [:]
+    private var receiverNamesByToken: [String: String] = [:]
     private var completedTrackIDs = Set<String>()
 
     init(
@@ -44,11 +44,7 @@ final nonisolated class SyncServer: @unchecked Sendable {
 
     func start() async throws -> RunningServer {
         if let listener, let port = listener.port?.rawValue {
-            return RunningServer(
-                port: Int(port),
-                serviceName: serviceName,
-                preferredEndpoints: Self.preferredEndpoints(port: Int(port)),
-            )
+            return makeRunningServer(port: Int(port))
         }
 
         let listener = try NWListener(using: .tcp, on: .any)
@@ -57,7 +53,7 @@ final nonisolated class SyncServer: @unchecked Sendable {
             self?.accept(connection)
         }
 
-        let once = ContinuationOnceGuard<RunningServer>()
+        let once = OnceGuard()
         return try await withCheckedThrowingContinuation { continuation in
             listener.stateUpdateHandler = { [weak self] state in
                 switch state {
@@ -65,26 +61,25 @@ final nonisolated class SyncServer: @unchecked Sendable {
                     guard let self,
                           let port = listener.port?.rawValue
                     else {
-                        once.resume(
-                            continuation,
-                            throwing: SyncTransferError.invalidServerResponse,
-                        )
+                        once.perform {
+                            continuation.resume(throwing: SyncTransferError.invalidServerResponse)
+                        }
                         return
                     }
-                    let runningServer = RunningServer(
-                        port: Int(port),
-                        serviceName: serviceName,
-                        preferredEndpoints: Self.preferredEndpoints(port: Int(port)),
-                    )
+                    let runningServer = makeRunningServer(port: Int(port))
                     AppLog.info(
                         self,
                         "Sync server ready service=\(serviceName) port=\(port)",
                     )
-                    once.resume(continuation, returning: runningServer)
+                    once.perform {
+                        continuation.resume(returning: runningServer)
+                    }
 
                 case let .failed(error):
                     AppLog.error(self ?? "SyncServer", "listener failed: \(error)")
-                    once.resume(continuation, throwing: error)
+                    once.perform {
+                        continuation.resume(throwing: error)
+                    }
 
                 default:
                     break
@@ -110,7 +105,7 @@ final nonisolated class SyncServer: @unchecked Sendable {
                     connection.cancel()
                 }
                 self.connectionIDs.removeAll()
-                self.tokenStore.clear()
+                self.receiverNamesByToken.removeAll()
                 continuation.resume()
             }
         }
@@ -118,39 +113,6 @@ final nonisolated class SyncServer: @unchecked Sendable {
 }
 
 private nonisolated extension SyncServer {
-    final nonisolated class TokenStore: @unchecked Sendable {
-        private let lock = NSLock()
-        private var receiverNamesByToken: [String: String] = [:]
-
-        func issueToken(
-            for submittedPassword: String,
-            expectedPassword: String,
-            receiverDeviceName: String,
-        ) -> String? {
-            guard submittedPassword == expectedPassword else {
-                return nil
-            }
-
-            let token = UUID().uuidString
-            lock.lock()
-            receiverNamesByToken[token] = receiverDeviceName
-            lock.unlock()
-            return token
-        }
-
-        func receiverDeviceName(for token: String) -> String? {
-            lock.lock()
-            defer { lock.unlock() }
-            return receiverNamesByToken[token]
-        }
-
-        func clear() {
-            lock.lock()
-            receiverNamesByToken.removeAll()
-            lock.unlock()
-        }
-    }
-
     nonisolated enum HTTPStatus: Int {
         case ok = 200
         case badRequest = 400
@@ -174,22 +136,27 @@ private nonisolated extension SyncServer {
         }
     }
 
+    nonisolated func makeRunningServer(port: Int) -> RunningServer {
+        RunningServer(
+            port: port,
+            serviceName: serviceName,
+            preferredEndpoints: Self.preferredEndpoints(port: port),
+        )
+    }
+
     nonisolated func accept(_ connection: NWConnection) {
         let identifier = ObjectIdentifier(connection)
         connectionIDs[identifier] = connection
         AppLog.verbose(self, "accept connection id=\(identifier.debugDescription) active=\(connectionIDs.count)")
         connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let self, let connection else {
+                return
+            }
             switch state {
             case let .failed(error):
-                guard let self, let connection else {
-                    return
-                }
                 AppLog.warning(self, "connection failed id=\(ObjectIdentifier(connection).debugDescription) error=\(error)")
-                connectionIDs.removeValue(forKey: ObjectIdentifier(connection))
+                fallthrough
             case .cancelled:
-                guard let self, let connection else {
-                    return
-                }
                 connectionIDs.removeValue(forKey: ObjectIdentifier(connection))
             default:
                 break
@@ -233,82 +200,44 @@ private nonisolated extension SyncServer {
             handleAuth(request, on: connection)
 
         case ("GET", "/manifest"):
-            guard let receiverDeviceName = authorizedReceiverDeviceName(for: request) else {
-                sendPlainResponse(
-                    status: .unauthorized,
-                    body: String(localized: "Unauthorized."),
-                    on: connection,
-                )
+            guard let receiverDeviceName = requireAuthorizedReceiver(for: request, on: connection) else {
                 return
             }
-            reportProgress(
-                phase: .manifestServed,
-                receiverDeviceName: receiverDeviceName,
-                currentTrackCount: 0,
-                currentTrackTitle: nil,
-            )
+            reportProgress(phase: .manifestServed, receiverDeviceName: receiverDeviceName)
             sendJSONResponse(status: .ok, payload: manifest, on: connection)
 
         case ("POST", "/complete"):
-            guard let receiverDeviceName = authorizedReceiverDeviceName(for: request) else {
-                sendPlainResponse(
-                    status: .unauthorized,
-                    body: String(localized: "Unauthorized."),
-                    on: connection,
-                )
+            guard let receiverDeviceName = requireAuthorizedReceiver(for: request, on: connection) else {
                 return
             }
-            handleCompletion(
-                request,
-                receiverDeviceName: receiverDeviceName,
-                on: connection,
-            )
+            handleCompletion(request, receiverDeviceName: receiverDeviceName, on: connection)
+
+        case let ("GET", path) where path.hasPrefix("/track/"):
+            guard let receiverDeviceName = requireAuthorizedReceiver(for: request, on: connection) else {
+                return
+            }
+            handleTrack(request, receiverDeviceName: receiverDeviceName, on: connection)
 
         default:
-            if request.method == "GET",
-               request.path.hasPrefix("/track/")
-            {
-                guard let receiverDeviceName = authorizedReceiverDeviceName(for: request) else {
-                    sendPlainResponse(
-                        status: .unauthorized,
-                        body: String(localized: "Unauthorized."),
-                        on: connection,
-                    )
-                    return
-                }
-                handleTrack(
-                    request,
-                    receiverDeviceName: receiverDeviceName,
-                    on: connection,
-                )
-            } else {
-                sendPlainResponse(
-                    status: .notFound,
-                    body: String(localized: "Not Found."),
-                    on: connection,
-                )
-            }
+            sendPlainResponse(
+                status: .notFound,
+                body: String(localized: "Not Found."),
+                on: connection,
+            )
         }
     }
 
     nonisolated func handleAuth(_ request: HTTPRequest, on connection: NWConnection) {
         do {
             let authRequest = try JSONDecoder().decode(SyncAuthRequest.self, from: request.body)
-            if let token = tokenStore.issueToken(
-                for: authRequest.password,
-                expectedPassword: password,
-                receiverDeviceName: authRequest.deviceName,
-            ) {
+            if authRequest.password == password {
+                let token = UUID().uuidString
+                receiverNamesByToken[token] = authRequest.deviceName
                 AppLog.info(
                     self,
                     "handleAuth succeeded receiver=\(sanitizedLogText(authRequest.deviceName))",
                 )
-                reportProgress(
-                    phase: .receiverConnected,
-                    receiverDeviceName: authRequest.deviceName,
-                    currentTrackCount: 0,
-                    currentTrackTitle: nil,
-                )
+                reportProgress(phase: .receiverConnected, receiverDeviceName: authRequest.deviceName)
                 sendJSONResponse(
                     status: .ok,
                     payload: SyncAuthResponse(success: true, token: token, message: nil),
@@ -366,7 +295,6 @@ private nonisolated extension SyncServer {
             phase: .completed,
             receiverDeviceName: receiverDeviceName,
             currentTrackCount: deliveredTrackCount,
-            currentTrackTitle: nil,
         )
         sendPlainResponse(status: .ok, body: "", on: connection)
     }
@@ -388,6 +316,7 @@ private nonisolated extension SyncServer {
 
         do {
             let fileSize = try (FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+            let handle = try FileHandle(forReadingFrom: fileURL)
             let requestedTrackCount = min(
                 completedTrackIDs.count + (completedTrackIDs.contains(trackID) ? 0 : 1),
                 manifest.entries.count,
@@ -398,6 +327,7 @@ private nonisolated extension SyncServer {
                 currentTrackCount: requestedTrackCount,
                 currentTrackTitle: currentTrackTitle(for: trackID),
             )
+            AppLog.verbose(self, "handleTrack begin trackID=\(trackID) path=\(fileURL.lastPathComponent)")
             let headerString = responseHeader(
                 status: .ok,
                 headers: [
@@ -409,11 +339,17 @@ private nonisolated extension SyncServer {
             connection.send(content: Data(headerString.utf8), completion: .contentProcessed { [weak self] error in
                 if let error {
                     AppLog.error(self ?? "SyncServer", "send header failed: \(error)")
+                    try? handle.close()
                     connection.cancel()
                     return
                 }
-                self?.streamFile(
-                    at: fileURL,
+                guard let self else {
+                    try? handle.close()
+                    connection.cancel()
+                    return
+                }
+                streamChunk(
+                    from: handle,
                     trackID: trackID,
                     receiverDeviceName: receiverDeviceName,
                     over: connection,
@@ -429,36 +365,22 @@ private nonisolated extension SyncServer {
         }
     }
 
-    nonisolated func authorizedReceiverDeviceName(for request: HTTPRequest) -> String? {
-        guard let authorization = request.headers["authorization"] else {
-            return nil
+    nonisolated func requireAuthorizedReceiver(
+        for request: HTTPRequest,
+        on connection: NWConnection,
+    ) -> String? {
+        if let authorization = request.headers["authorization"],
+           authorization.hasPrefix("Bearer "),
+           let receiverDeviceName = receiverNamesByToken[String(authorization.dropFirst("Bearer ".count))]
+        {
+            return receiverDeviceName
         }
-        guard authorization.hasPrefix("Bearer ") else {
-            return nil
-        }
-        let token = String(authorization.dropFirst("Bearer ".count))
-        return tokenStore.receiverDeviceName(for: token)
-    }
-
-    nonisolated func streamFile(
-        at fileURL: URL,
-        trackID: String,
-        receiverDeviceName: String?,
-        over connection: NWConnection,
-    ) {
-        AppLog.verbose(self, "streamFile begin trackID=\(trackID) path=\(fileURL.lastPathComponent)")
-        do {
-            let handle = try FileHandle(forReadingFrom: fileURL)
-            streamChunk(
-                from: handle,
-                trackID: trackID,
-                receiverDeviceName: receiverDeviceName,
-                over: connection,
-            )
-        } catch {
-            AppLog.error(self, "streamFile open failed path=\(fileURL.path) error=\(error.localizedDescription)")
-            connection.cancel()
-        }
+        sendPlainResponse(
+            status: .unauthorized,
+            body: String(localized: "Unauthorized."),
+            on: connection,
+        )
+        return nil
     }
 
     nonisolated func streamChunk(
@@ -485,7 +407,12 @@ private nonisolated extension SyncServer {
                 connection.cancel()
                 return
             }
-            self?.streamChunk(
+            guard let self else {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            streamChunk(
                 from: handle,
                 trackID: trackID,
                 receiverDeviceName: receiverDeviceName,
@@ -523,21 +450,19 @@ private nonisolated extension SyncServer {
             phase: .completed,
             receiverDeviceName: receiverDeviceName,
             currentTrackCount: completedTrackCount,
-            currentTrackTitle: nil,
         )
     }
 
     nonisolated func reportProgress(
         phase: SyncSenderTransferPhase,
         receiverDeviceName: String?,
-        currentTrackCount: Int,
-        currentTrackTitle: String?,
+        currentTrackCount: Int = 0,
+        currentTrackTitle: String? = nil,
     ) {
         onProgress?(
             SyncSenderTransferProgress(
                 phase: phase,
                 receiverDeviceName: receiverDeviceName.nilIfEmpty,
-                playlistName: manifest.session?.playlistName,
                 currentTrackCount: currentTrackCount,
                 totalTrackCount: manifest.entries.count,
                 currentTrackTitle: currentTrackTitle.nilIfEmpty,
@@ -550,16 +475,12 @@ private nonisolated extension SyncServer {
         body: String,
         on connection: NWConnection,
     ) {
-        let bodyData = Data(body.utf8)
-        let header = responseHeader(
+        sendResponse(
             status: status,
-            headers: [
-                "Content-Type": "text/plain; charset=utf-8",
-                "Content-Length": "\(bodyData.count)",
-                "Connection": "close",
-            ],
+            contentType: "text/plain; charset=utf-8",
+            body: Data(body.utf8),
+            on: connection,
         )
-        sendResponse(header: Data(header.utf8), body: bodyData, on: connection)
     }
 
     nonisolated func sendJSONResponse(
@@ -568,16 +489,12 @@ private nonisolated extension SyncServer {
         on connection: NWConnection,
     ) {
         do {
-            let bodyData = try JSONEncoder().encode(payload)
-            let header = responseHeader(
+            try sendResponse(
                 status: status,
-                headers: [
-                    "Content-Type": "application/json",
-                    "Content-Length": "\(bodyData.count)",
-                    "Connection": "close",
-                ],
+                contentType: "application/json",
+                body: JSONEncoder().encode(payload),
+                on: connection,
             )
-            sendResponse(header: Data(header.utf8), body: bodyData, on: connection)
         } catch {
             AppLog.error(self, "sendJSONResponse encode failed: \(error.localizedDescription)")
             sendPlainResponse(
@@ -589,23 +506,25 @@ private nonisolated extension SyncServer {
     }
 
     nonisolated func sendResponse(
-        header: Data,
+        status: HTTPStatus,
+        contentType: String,
         body: Data,
         on connection: NWConnection,
     ) {
-        connection.send(content: header, completion: .contentProcessed { error in
+        var payload = Data(responseHeader(
+            status: status,
+            headers: [
+                "Content-Type": contentType,
+                "Content-Length": "\(body.count)",
+                "Connection": "close",
+            ],
+        ).utf8)
+        payload.append(body)
+        connection.send(content: payload, completion: .contentProcessed { [weak self] error in
             if let error {
-                AppLog.error(self, "sendResponse header failed: \(error)")
-                connection.cancel()
-                return
+                AppLog.error(self ?? "SyncServer", "sendResponse failed: \(error)")
             }
-
-            connection.send(content: body, completion: .contentProcessed { error in
-                if let error {
-                    AppLog.error(self, "sendResponse body failed: \(error)")
-                }
-                connection.cancel()
-            })
+            connection.cancel()
         })
     }
 
@@ -622,13 +541,9 @@ private nonisolated extension SyncServer {
 
     nonisolated static func preferredEndpoints(port: Int) -> [SyncEndpoint] {
         var endpoints: [SyncEndpoint] = []
-        var seen = Set<SyncEndpoint>()
 
-        let hostName = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !hostName.isEmpty {
-            let endpoint = SyncEndpoint(host: hostName, port: port)
-            endpoints.append(endpoint)
-            seen.insert(endpoint)
+        if let hostName = ProcessInfo.processInfo.hostName.nilIfEmpty {
+            endpoints.append(SyncEndpoint(host: hostName, port: port))
         }
 
         var interfacePointer: UnsafeMutablePointer<ifaddrs>?
@@ -642,42 +557,14 @@ private nonisolated extension SyncServer {
             let flags = Int32(interface.ifa_flags)
             guard (flags & IFF_UP) != 0,
                   (flags & IFF_LOOPBACK) == 0,
-                  let address = interface.ifa_addr
+                  let address = interface.ifa_addr,
+                  let endpoint = SyncEndpoint(sockaddr: address, port: port)
             else {
                 continue
             }
-
-            let family = address.pointee.sa_family
-            guard family == UInt8(AF_INET) || family == UInt8(AF_INET6) else {
-                continue
-            }
-
-            var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            let addressLength = family == UInt8(AF_INET)
-                ? socklen_t(MemoryLayout<sockaddr_in>.size)
-                : socklen_t(MemoryLayout<sockaddr_in6>.size)
-            let result = getnameinfo(
-                address,
-                addressLength,
-                &hostBuffer,
-                socklen_t(hostBuffer.count),
-                nil,
-                0,
-                NI_NUMERICHOST,
-            )
-            guard result == 0 else {
-                continue
-            }
-
-            let host = hostBuffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-            let endpoint = SyncEndpoint(host: host, port: port)
-            guard !seen.contains(endpoint) else {
-                continue
-            }
             endpoints.append(endpoint)
-            seen.insert(endpoint)
         }
 
-        return endpoints
+        return endpoints.orderedUnique()
     }
 }

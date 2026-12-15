@@ -30,13 +30,14 @@ struct DatabaseIntegrityTests {
             )
             _ = try await manager.send(.addPlaylistEntry(entry, playlistID: playlist.id))
 
-            let request = DownloadRequest(
+            let job = DownloadJob(
                 trackID: "queued-track",
                 albumID: "state-album",
+                targetRelativePath: fixture.paths.inferredRelativePath(for: "queued-track", albumID: "state-album"),
                 title: "Queued Track",
                 artistName: "Queue Artist",
             )
-            _ = try await manager.send(.enqueueDownloads([request]))
+            _ = try await manager.send(.upsertDownloadJob(job))
 
             let sourceURL = try fixture.createIncomingAudioFile()
             let metadata = ImportedTrackMetadata(
@@ -67,9 +68,7 @@ struct DatabaseIntegrityTests {
         let queuedAfterReset = try reloadedManager.activeDownloads()
         #expect(queuedAfterReset.map(\.trackID) == ["queued-track"])
 
-        let tracksBeforeRebuild = try reloadedManager.searchTracks(
-            query: "Library Title", limit: 10,
-        )
+        let tracksBeforeRebuild = try reloadedManager.allTracks().filter { $0.title == "Library Title" }
         #expect(tracksBeforeRebuild.isEmpty)
 
         let rebuildResult = try await reloadedManager.send(.rebuildIndex(pruneInvalidFiles: true))
@@ -82,7 +81,7 @@ struct DatabaseIntegrityTests {
         #expect(deleted == 0)
         #expect(removedInvalidFiles.isEmpty)
 
-        let restoredTracks = try reloadedManager.searchTracks(query: "Library Title", limit: 10)
+        let restoredTracks = try reloadedManager.allTracks().filter { $0.title == "Library Title" }
         #expect(restoredTracks.count == 1)
     }
 
@@ -120,7 +119,7 @@ struct DatabaseIntegrityTests {
         #expect(!FileManager.default.fileExists(atPath: tempResidue.path))
         #expect(!FileManager.default.fileExists(atPath: unreadable.path))
 
-        let indexedTracks = try manager.searchTracks(query: "good-track", limit: 10)
+        let indexedTracks = try manager.allTracks().filter { $0.trackID == "good-track" }
         #expect(indexedTracks.count == 1)
         #expect(indexedTracks.first?.trackID == "good-track")
 
@@ -137,7 +136,7 @@ struct DatabaseIntegrityTests {
         #expect(secondUpserted == 0)
         #expect(secondDeleted == 1)
 
-        let tracksAfterDeletion = try manager.searchTracks(query: "good-track", limit: 10)
+        let tracksAfterDeletion = try manager.allTracks().filter { $0.trackID == "good-track" }
         #expect(tracksAfterDeletion.isEmpty)
     }
 
@@ -236,7 +235,7 @@ struct DatabaseIntegrityTests {
     }
 
     @Test
-    func `Removing tracks or albums keeps playlist snapshot entries`() async throws {
+    func `Removing tracks keeps playlist snapshot entries`() async throws {
         let fixture = try DatabaseIntegrityFixture()
         defer { try? fixture.cleanup() }
 
@@ -293,7 +292,7 @@ struct DatabaseIntegrityTests {
             playlistAfterTrackRemoval?.entries.map(\.trackID) == ["remove-track-1", "remove-track-2"],
         )
 
-        _ = try await manager.send(.removeAlbum(albumID: "remove-album"))
+        _ = try await manager.send(.removeTrack(trackID: "remove-track-2"))
         let tracksAfterAlbumRemoval = try manager.tracks(inAlbumID: "remove-album")
         #expect(tracksAfterAlbumRemoval.isEmpty)
 

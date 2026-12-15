@@ -5,16 +5,12 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
-import Combine
-import ConfigurableKit
 import LNPopupController
 import MuseAmpDatabaseKit
 import Then
 import UIKit
 
 nonisolated enum RootDestination: Int, CaseIterable, Hashable {
-    case library
     case albums
     case songs
     case downloads
@@ -24,8 +20,6 @@ nonisolated enum RootDestination: Int, CaseIterable, Hashable {
 
     var title: String {
         switch self {
-        case .library:
-            String(localized: "Library")
         case .albums:
             String(localized: "Albums")
         case .songs:
@@ -41,10 +35,29 @@ nonisolated enum RootDestination: Int, CaseIterable, Hashable {
         }
     }
 
+    var tabTitle: String {
+        self == .playlistList ? String(localized: "Playlist") : title
+    }
+
+    var tabIdentifier: String {
+        switch self {
+        case .albums:
+            "albums"
+        case .songs:
+            "songs"
+        case .downloads:
+            "downloads"
+        case .playlistList:
+            "playlist"
+        case .search:
+            "search"
+        case .settings:
+            "settings"
+        }
+    }
+
     var imageName: String {
         switch self {
-        case .library:
-            "music.note.house"
         case .albums:
             "square.stack"
         case .songs:
@@ -57,6 +70,24 @@ nonisolated enum RootDestination: Int, CaseIterable, Hashable {
             "gearshape"
         case .playlistList:
             "music.note.list"
+        }
+    }
+
+    @MainActor
+    func makeRootViewController(environment: AppEnvironment) -> UIViewController {
+        switch self {
+        case .albums:
+            SongLibraryViewController(environment: environment)
+        case .songs:
+            SongsViewController(environment: environment)
+        case .downloads:
+            DownloadsViewController(environment: environment)
+        case .search:
+            SearchViewController(environment: environment)
+        case .settings:
+            SettingsViewController(environment: environment)
+        case .playlistList:
+            PlaylistViewController(environment: environment)
         }
     }
 }
@@ -104,55 +135,60 @@ class MainController: UIViewController {
 
     // MARK: - Popup State (relaxed/catalyst)
 
-    var cancellables: Set<AnyCancellable> = []
-    var popupArtworkTask: Task<Void, Never>?
-    var popupArtworkURL: URL?
-    lazy var popupPlayPauseItem = UIBarButtonItem(
-        image: UIImage(systemName: "play.fill"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.environment.playbackController.togglePlayPause()
-        },
-    ).then { $0.accessibilityIdentifier = "popup.playPause" }
-    lazy var popupNextItem = UIBarButtonItem(
-        image: UIImage(systemName: "forward.fill"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.environment.playbackController.next()
-        },
-    ).then { $0.accessibilityIdentifier = "popup.next" }
-    var nowPlayingPopupContentViewController: NowPlayingRelaxedController?
-    var isNowPlayingPopupOpen = false
+    private var popupCoordinatorIfLoaded: PlaybackPopupCoordinator<NowPlayingRelaxedController>?
+    private var popupCoordinator: PlaybackPopupCoordinator<NowPlayingRelaxedController> {
+        if let popupCoordinatorIfLoaded {
+            return popupCoordinatorIfLoaded
+        }
+        let coordinator = PlaybackPopupCoordinator<NowPlayingRelaxedController>(
+            environment: environment,
+            container: popupContainerController,
+            presenter: self,
+            animatesInitialPresentation: false,
+            dismissesWhenOpen: true,
+            isActive: { [weak self] in
+                guard let self else { return false }
+                return currentLayoutMode != .compact
+            },
+            makeContent: { [environment] in
+                NowPlayingRelaxedController(environment: environment)
+            },
+            prepareContentForOpen: { $0.prepareForPopupOpen() },
+            activeNavigationController: { [weak self] in
+                self?.activeContentNavigationController
+            },
+            extraLyricsActions: { [weak self] in
+                guard let self else { return [] }
+                return [makePopupShowLyricsAction()]
+            },
+            onOpenStateChanged: { [weak self] isOpen, isFinished in
+                guard let self else { return }
+                setNeedsStatusBarAppearanceUpdate()
+                #if targetEnvironment(macCatalyst)
+                    if isOpen || isFinished {
+                        updateSidebarToggleVisibility()
+                    }
+                #endif
+            },
+        )
+        popupCoordinatorIfLoaded = coordinator
+        return coordinator
+    }
+
+    var nowPlayingPopupContentViewController: NowPlayingRelaxedController? {
+        popupCoordinatorIfLoaded?.contentViewController
+    }
+
+    var isNowPlayingPopupOpen: Bool {
+        popupCoordinatorIfLoaded?.isOpen ?? false
+    }
+
     /// Bumped on every layout transition, so a deferred reopen of Now
     /// Playing only runs for the layout that scheduled it.
     var layoutTransitionGeneration = 0
-    private(set) lazy var popupPagingHandler = PopupBarPagingHandler(
-        playbackController: environment.playbackController,
-        onRequestUpdate: { [weak self] in
-            guard let self else { return }
-            updateNowPlayingPopupItem(using: environment.playbackController.snapshot)
-        },
-    )
-
-    // MARK: - Popup Context Menu
-
-    lazy var popupPlaybackMenuProvider = PlaybackMenuProvider(
-        playbackController: environment.playbackController,
-    )
-    lazy var popupPlaylistMenuProvider = AddToPlaylistMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: self,
-    )
-    lazy var popupLyricsReloadPresenter = LyricsReloadPresenter(
-        reloadService: environment.lyricsReloadService,
-        viewController: self,
-    )
-    lazy var popupSongContextMenuProvider = SongContextMenuProvider(
-        playlistMenuProvider: popupPlaylistMenuProvider,
-        lyricsReloadPresenter: popupLyricsReloadPresenter,
-    )
     lazy var playlistTransferCoordinator: PlaylistTransferCoordinator = {
         let coordinator = PlaylistTransferCoordinator(
             viewController: self,
-            playlistStore: environment.playlistStore,
             environment: environment,
         )
         coordinator.onImportCompleted = { [weak self] playlist in
@@ -201,10 +237,7 @@ class MainController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let mode = computeLayoutMode()
-        if mode != currentLayoutMode {
-            transitionToMode(mode)
-        }
+        updateLayoutModeIfNeeded()
         #if targetEnvironment(macCatalyst)
             updateSidebarTogglePosition()
         #endif
@@ -221,9 +254,7 @@ class MainController: UIViewController {
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         guard previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass else { return }
-        let mode = computeLayoutMode()
-        guard mode != currentLayoutMode else { return }
-        transitionToMode(mode)
+        updateLayoutModeIfNeeded()
     }
 
     override var childForStatusBarHidden: UIViewController? {
@@ -241,6 +272,12 @@ class MainController: UIViewController {
     }
 
     // MARK: - Mode Computation
+
+    private func updateLayoutModeIfNeeded() {
+        let mode = computeLayoutMode()
+        guard mode != currentLayoutMode else { return }
+        transitionToMode(mode)
+    }
 
     private func computeLayoutMode() -> LayoutMode {
         #if targetEnvironment(macCatalyst)
@@ -261,8 +298,8 @@ class MainController: UIViewController {
         // old root, so folding or unfolding keeps both.
         let wasNowPlayingOpen = isNowPlayingOpen(in: previousMode)
         let carriedDestination = rootDestination(in: previousMode)
-        AppLog.Layout.info(
-            self,
+        AppLog.info(
+            "MainController+Layout",
             "transitionToMode \(String(describing: previousMode)) -> \(mode) nowPlayingOpen=\(wasNowPlayingOpen) destination=\(carriedDestination.map { String(describing: $0) } ?? "nil")",
         )
         currentLayoutMode = mode
@@ -280,23 +317,20 @@ class MainController: UIViewController {
             if isRootSwap {
                 suppressSearchFieldFocusAfterRootSwap()
             }
-        case .relaxed:
+        case .relaxed, .catalyst:
             teardownCompactLayout()
             adoptSidebarDestination(carriedDestination)
             if isRootSwap {
                 suppressSearchFieldFocusAfterRootSwap()
             }
-            installRelaxedLayout()
-        case .catalyst:
-            teardownCompactLayout()
-            adoptSidebarDestination(carriedDestination)
-            if isRootSwap {
-                suppressSearchFieldFocusAfterRootSwap()
+            if mode == .catalyst {
+                installCatalystLayout()
+                #if targetEnvironment(macCatalyst)
+                    installSidebarToggleButton()
+                #endif
+            } else {
+                installRelaxedLayout()
             }
-            installCatalystLayout()
-            #if targetEnvironment(macCatalyst)
-                installSidebarToggleButton()
-            #endif
         }
 
         if mode != .compact, previousMode == nil || previousMode == .compact {
@@ -307,15 +341,62 @@ class MainController: UIViewController {
 
         if mode != .compact, previousMode == .compact {
             sidebarViewController.loadViewIfNeeded()
-            if let selectedPlaylistID {
-                sidebarViewController.selectItem(.playlist(selectedPlaylistID))
-            } else {
-                sidebarViewController.selectItem(.destination(selectedDestination))
-            }
+            syncSidebarSelection()
             if wasNowPlayingOpen {
                 reopenNowPlayingPopupAfterLayout()
             }
         }
+    }
+
+    private func bindPlaybackPopup() {
+        guard currentLayoutMode != .compact else { return }
+        popupCoordinator.bind()
+        popupCoordinator.prepareContent()
+    }
+
+    func unbindPlaybackPopup() {
+        popupCoordinatorIfLoaded?.unbind()
+    }
+
+    private func reopenNowPlayingPopupAfterLayout() {
+        let generation = layoutTransitionGeneration
+        popupCoordinator.reopenAfterLayout(
+            logSource: self,
+            label: "reopenNowPlayingPopupAfterLayout",
+            in: view,
+            shouldReopen: { [weak self] in
+                guard let self else { return false }
+                return generation == layoutTransitionGeneration
+                    && currentLayoutMode != .compact
+                    && rootSplitViewController.parent === self
+                    && view.window != nil
+            },
+        )
+    }
+
+    private func makePopupShowLyricsAction() -> UIAction {
+        UIAction(
+            title: String(localized: "Show Lyrics"),
+            image: UIImage(systemName: "text.quote"),
+        ) { [weak self] _ in
+            self?.presentPopupLyrics()
+        }
+    }
+
+    private func presentPopupLyrics() {
+        guard let controller = popupCoordinator.prepareContent() else { return }
+        popupCoordinator.present(openFullscreen: true, animated: true)
+        applyPopupLyricsSelection(on: controller)
+
+        DispatchQueue.main.async { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            applyPopupLyricsSelection(on: controller)
+        }
+    }
+
+    private func applyPopupLyricsSelection(on controller: NowPlayingRelaxedController) {
+        controller.controlIslandViewModel.setContentSelector(.lyrics)
+        controller.switchRightPanel(to: .lyrics, animated: true)
     }
 
     private func isNowPlayingOpen(in layoutMode: LayoutMode?) -> Bool {
@@ -351,7 +432,7 @@ class MainController: UIViewController {
         guard let searchViewController = navigationController?.topViewController as? SearchViewController else {
             return
         }
-        AppLog.Layout.info(self, "suppressSearchFieldFocusAfterRootSwap")
+        AppLog.info("MainController+Layout", "suppressSearchFieldFocusAfterRootSwap")
         searchViewController.suppressAutomaticFocusForLayoutSwap()
     }
 
@@ -386,52 +467,44 @@ class MainController: UIViewController {
 
         if #available(iOS 26.0, *), destination == .settings {
             presentSettingsSheet()
-            if let selectedPlaylistID {
-                sidebarViewController.selectItem(.playlist(selectedPlaylistID))
-            } else {
-                sidebarViewController.selectItem(.destination(selectedDestination))
-            }
+            syncSidebarSelection()
             return
-        }
-
-        if popupContainerController.popupPresentationState == .open {
-            popupContainerController.closePopup(animated: true)
         }
 
         selectedDestination = destination
         selectedPlaylistID = nil
-        let nav = contentNavigationController(for: destination)
-        installContentNavigationController(nav)
-
-        if rootSplitViewController.displayMode == .oneOverSecondary {
-            Interface.quickAnimate(duration: 0.25) {
-                self.rootSplitViewController.preferredDisplayMode = .secondaryOnly
-            } completion: { _ in
-                // A fold during the animation may have detached the split view.
-                guard self.rootSplitViewController.parent === self else { return }
-                self.rootSplitViewController.preferredDisplayMode = .automatic
-            }
-        }
+        presentContentNavigationController(contentNavigationController(for: destination))
     }
 
     func openPlaylistDetail(playlistID: UUID) {
         guard currentLayoutMode != .compact else { return }
 
+        selectedPlaylistID = playlistID
+        presentContentNavigationController(playlistNavigationController(for: playlistID))
+    }
+
+    private func syncSidebarSelection() {
+        if let selectedPlaylistID {
+            sidebarViewController.selectItem(.playlist(selectedPlaylistID))
+        } else {
+            sidebarViewController.selectItem(.destination(selectedDestination))
+        }
+    }
+
+    private func presentContentNavigationController(_ navigationController: UINavigationController) {
         if popupContainerController.popupPresentationState == .open {
             popupContainerController.closePopup(animated: true)
         }
 
-        selectedPlaylistID = playlistID
-        let nav = playlistNavigationController(for: playlistID)
-        installContentNavigationController(nav)
+        installContentNavigationController(navigationController)
 
         if rootSplitViewController.displayMode == .oneOverSecondary {
             Interface.quickAnimate(duration: 0.25) {
                 self.rootSplitViewController.preferredDisplayMode = .secondaryOnly
-            } completion: { _ in
+            } completion: { [weak self] _ in
                 // A fold during the animation may have detached the split view.
-                guard self.rootSplitViewController.parent === self else { return }
-                self.rootSplitViewController.preferredDisplayMode = .automatic
+                guard let self, rootSplitViewController.parent === self else { return }
+                rootSplitViewController.preferredDisplayMode = .automatic
             }
         }
     }
@@ -444,14 +517,7 @@ class MainController: UIViewController {
         }
 
         let detailVC = PlaylistDetailViewController(playlistID: playlistID, environment: environment)
-        let nav = UINavigationController(rootViewController: detailVC).then {
-            $0.navigationBar.prefersLargeTitles = false
-            #if targetEnvironment(macCatalyst)
-                // Keep the bar in-content; toolbar hosting would resurrect an
-                // empty title bar above the full-bleed window content.
-                $0.navigationBar.preferredBehavioralStyle = .pad
-            #endif
-        }
+        let nav = makeContentNavigationController(root: detailVC, prefersLargeTitles: false)
         playlistNavigationControllers[playlistID] = nav
         return nav
     }
@@ -459,11 +525,8 @@ class MainController: UIViewController {
     func cleanupStalePlaylistControllers(activeIDs: Set<UUID>) {
         let staleIDs = playlistNavigationControllers.keys.filter { !activeIDs.contains($0) }
         for id in staleIDs {
-            let nav = playlistNavigationControllers.removeValue(forKey: id)
-            if nav?.parent != nil {
-                nav?.willMove(toParent: nil)
-                nav?.view.removeFromSuperview()
-                nav?.removeFromParent()
+            if let nav = playlistNavigationControllers.removeValue(forKey: id) {
+                detachChild(nav)
             }
         }
 
@@ -500,41 +563,26 @@ class MainController: UIViewController {
             return existing
         }
 
-        let rootVC: UIViewController = switch destination {
-        case .library, .albums:
-            SongLibraryViewController(environment: environment).then {
-                $0.title = destination.title
-            }
-        case .songs:
-            SongsViewController(environment: environment).then {
-                $0.title = destination.title
-            }
-        case .downloads:
-            DownloadsViewController(downloadManager: environment.downloadManager, environment: environment).then {
-                $0.title = destination.title
-            }
-        case .search:
-            SearchViewController(environment: environment).then {
-                $0.title = destination.title
-            }
-        case .settings:
-            SettingsViewController(environment: environment).then {
-                $0.title = destination.title
-            }
-        case .playlistList:
-            PlaylistViewController(environment: environment).then {
-                $0.title = destination.title
-            }
+        let rootVC = destination.makeRootViewController(environment: environment).then {
+            $0.title = destination.title
         }
+        let nav = makeContentNavigationController(root: rootVC, prefersLargeTitles: destination != .search)
+        contentNavigationControllers[destination] = nav
+        return nav
+    }
 
-        let nav = UINavigationController(rootViewController: rootVC).then {
-            $0.navigationBar.prefersLargeTitles = destination != .search
+    private func makeContentNavigationController(
+        root: UIViewController,
+        prefersLargeTitles: Bool,
+    ) -> UINavigationController {
+        UINavigationController(rootViewController: root).then {
+            $0.navigationBar.prefersLargeTitles = prefersLargeTitles
             #if targetEnvironment(macCatalyst)
+                // Keep the bar in-content; toolbar hosting would resurrect an
+                // empty title bar above the full-bleed window content.
                 $0.navigationBar.preferredBehavioralStyle = .pad
             #endif
         }
-        contentNavigationControllers[destination] = nav
-        return nav
     }
 
     var activeContentNavigationController: UINavigationController? {
@@ -560,45 +608,25 @@ class MainController: UIViewController {
             emptySelectionMessage: String(localized: "Select at least one item to send to Apple TV."),
             checksLocalNetworkPermission: true,
         ) { tracks, picker in
-            let senderVC = SyncPlaylistAppleTVSenderViewController(
+            let senderVC = SyncServerStatusViewController(
                 tracks: tracks,
-                receiverInfo: receiverInfo,
+                mode: .appleTV(receiverInfo: receiverInfo),
                 environment: environment,
             )
             picker.navigationController?.pushViewController(senderVC, animated: true)
         }
-        let nav = UINavigationController(rootViewController: picker).then {
-            $0.navigationBar.prefersLargeTitles = false
-            $0.modalPresentationStyle = .formSheet
-        }
-        present(nav, animated: true)
+        picker.presentAsFormSheet(from: self)
     }
 
     // MARK: - External File Import
 
     func performFileImport(urls: [URL]) {
-        guard !urls.isEmpty else { return }
-
-        let alert = AlertProgressIndicatorViewController(
-            title: "Importing",
-            message: "Reading audio files...",
-        )
-        present(alert, animated: true)
-
-        Task { [weak self, importer = environment.audioFileImporter] in
-            let result = await importer.importFiles(urls: urls) { current, total in
-                alert.progressContext.purpose(
-                    message: String(localized: "Importing \(current) / \(total)..."),
-                )
-            }
-
+        AudioImportPresenter.presentImport(
+            on: self,
+            importer: environment.audioFileImporter,
+            urls: urls,
+        ) { [weak self] in
             self?.cleanupInbox()
-
-            await MainActor.run { [weak self] in
-                alert.dismiss(animated: true) {
-                    self?.showFileImportResult(result)
-                }
-            }
         }
     }
 
@@ -614,32 +642,6 @@ class MainController: UIViewController {
         serverProfileImportCoordinator.presentImportConfirmation(forFileURL: url)
     }
 
-    private func showFileImportResult(_ result: AudioImportResult) {
-        var lines: [String] = []
-        if result.succeeded > 0 {
-            lines.append(String(localized: "\(result.succeeded) song(s) imported."))
-        }
-        if result.duplicates > 0 {
-            lines.append(String(localized: "\(result.duplicates) duplicate(s) skipped."))
-        }
-        if result.noMetadata > 0 {
-            lines.append(String(localized: "\(result.noMetadata) file(s) had no metadata."))
-        }
-        if result.errors > 0 {
-            lines.append(String(localized: "\(result.errors) file(s) failed."))
-        }
-
-        let alert = AlertViewController(
-            title: "Import Complete",
-            message: .init(lines.joined(separator: "\n")),
-        ) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
-        }
-        present(alert, animated: true)
-    }
-
     private nonisolated func cleanupInbox() {
         let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Inbox", isDirectory: true)
@@ -649,7 +651,11 @@ class MainController: UIViewController {
                 at: inbox, includingPropertiesForKeys: nil,
             )
             for file in contents {
-                try? FileManager.default.removeItem(at: file)
+                do {
+                    try FileManager.default.removeItem(at: file)
+                } catch {
+                    AppLog.warning("MainController", "cleanupInbox failed to remove \(file.lastPathComponent): \(error)")
+                }
             }
         } catch {
             AppLog.warning("MainController", "cleanupInbox failed: \(error)")
@@ -659,12 +665,7 @@ class MainController: UIViewController {
     private func revealPlaylistImportSurface() {
         switch currentLayoutMode {
         case .compact:
-            let playlistTitle = String(localized: "Playlist")
-            if let playlistIndex = compactTabBarController.viewControllers?.firstIndex(where: {
-                $0.tabBarItem.title == playlistTitle
-            }) {
-                compactTabBarController.selectedIndex = playlistIndex
-            }
+            compactTabBarController.selectRootDestination(.playlistList)
         case .relaxed, .catalyst, .none:
             selectDestination(.playlistList)
         }

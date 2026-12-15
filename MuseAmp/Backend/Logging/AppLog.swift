@@ -16,18 +16,23 @@ nonisolated enum AppLog {
     /// hopping actors.
     private nonisolated(unsafe) static var configured = false
 
+    private static let disallowedCategoryCharacters: Set<Character> = ["[", "]", "|", "\n"]
+
     static func bootstrap(with locations: LibraryPaths) {
-        lock.lock()
-        if configured {
-            lock.unlock()
-            AppLog.info(self, "bootstrap skipped already configured")
-            return
+        let didConfigure = lock.withLock {
+            guard !configured else {
+                return false
+            }
+            try? locations.ensureDirectoriesExist()
+            try? Dog.shared.initialization(writableDir: locations.logsDirectory)
+            configured = true
+            return true
         }
-        try? locations.ensureDirectoriesExist()
-        try? Dog.shared.initialization(writableDir: locations.logsDirectory)
-        configured = true
-        lock.unlock()
-        AppLog.info(self, "bootstrap completed logsDir=\(locations.logsDirectory.path)")
+        if didConfigure {
+            AppLog.info(self, "bootstrap completed logsDir=\(locations.logsDirectory.path)")
+        } else {
+            AppLog.info(self, "bootstrap skipped already configured")
+        }
     }
 
     static func verbose(_ kind: Any, _ message: String) {
@@ -71,11 +76,7 @@ nonisolated enum AppLog {
     /// Strips characters that conflict with the Dog log format delimiters
     /// (`[`, `]`, `|`, newlines) so category headers parse cleanly.
     private static func sanitizeCategoryName(_ name: String) -> String {
-        guard !name.isEmpty else { return "Unknown" }
-        var sanitized = name
-        for ch: Character in ["[", "]", "|", "\n"] {
-            sanitized = sanitized.filter { $0 != ch }
-        }
+        let sanitized = name.filter { !disallowedCategoryCharacters.contains($0) }
         return sanitized.isEmpty ? "Unknown" : sanitized
     }
 
@@ -105,32 +106,5 @@ nonisolated enum AppLog {
             }
         }
         AppLog.info(self, "clearLogs exit")
-    }
-}
-
-extension AppLog {
-    /// Layout-specific log channel. Tags messages with a `ClassName+Layout`
-    /// category so view-layout state transitions are one menu item away in the
-    /// log viewer's category filter.
-    enum Layout {
-        static func verbose(_ kind: Any, _ message: String) {
-            log(kind, message, level: .verbose)
-        }
-
-        static func info(_ kind: Any, _ message: String) {
-            log(kind, message, level: .info)
-        }
-
-        static func warning(_ kind: Any, _ message: String) {
-            log(kind, message, level: .warning)
-        }
-
-        static func error(_ kind: Any, _ message: String) {
-            log(kind, message, level: .error)
-        }
-
-        private static func log(_ kind: Any, _ message: String, level: Dog.DogLevel) {
-            Dog.shared.join("\(AppLog.categoryName(for: kind))+Layout", message, level: level)
-        }
     }
 }

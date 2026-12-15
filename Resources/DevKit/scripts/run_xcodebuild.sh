@@ -129,6 +129,9 @@ normalize_log() {
         s/\r/\n/g;
         s/\x08//g;
         s/\x04//g;
+        # Concurrent stderr on Mac Catalyst can truncate com.apple.linkd.autoShortcut right before the next log timestamp.
+        # Strip only the truncated prefix so any trailing timestamped log entry is still checked for errors.
+        s{^[^\n]*Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named com\.appl(?=[0-9]{4}-[0-9]{2}-[0-9]{2})}{}gm;
         next if m{Metal\.xctoolchain/usr/lib/swift/maccatalyst};
         next if m{CoreData: error: Failed to create NSXPCConnection};
         next if m{connection to service named com\.apple\.linkd\.autoShortcut};

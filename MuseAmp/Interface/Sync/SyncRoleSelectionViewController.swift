@@ -6,10 +6,9 @@
 //
 
 import ConfigurableKit
-import Then
 import UIKit
 
-final class SyncRoleSelectionViewController: SafeAreaStackScrollController {
+final class SyncRoleSelectionViewController: SyncStackViewController {
     let environment: AppEnvironment
 
     init(environment: AppEnvironment) {
@@ -23,41 +22,32 @@ final class SyncRoleSelectionViewController: SafeAreaStackScrollController {
         fatalError()
     }
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        scrollView.applySoftEdgeEffects()
-    }
-
     override func setupContentViews() {
         super.setupContentViews()
 
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: "Choose Mode")),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeSendObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeReceiveObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
+        addSectionHeader("Choose Mode")
+        addActionRow(
+            icon: "square.and.arrow.up",
+            title: "Send Songs",
+            explain: "Select songs and let another device download them.",
+        ) { [weak self] in
+            self?.presentSendPicker()
+        }
+        addActionRow(
+            icon: "square.and.arrow.down",
+            title: "Receive Songs",
+            explain: "Find another device on your network and import songs you don't have yet.",
+        ) { [weak self] in
+            guard let self else { return }
+            navigationController?.pushViewController(
+                SyncReceiverViewController(environment: environment),
+                animated: true,
+            )
+        }
     }
 }
 
 private extension SyncRoleSelectionViewController {
-    func makeSendObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "square.and.arrow.up",
-            title: "Send Songs",
-            explain: "Select songs and let another device download them.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else {
-                    return
-                }
-                presentSendPicker()
-            },
-        )
-    }
-
     func presentSendPicker() {
         let environment = environment
         let picker = SyncContentPickerViewController(
@@ -72,27 +62,6 @@ private extension SyncRoleSelectionViewController {
             )
             picker.navigationController?.pushViewController(serverVC, animated: true)
         }
-        let nav = UINavigationController(rootViewController: picker).then {
-            $0.navigationBar.prefersLargeTitles = false
-            $0.modalPresentationStyle = .formSheet
-        }
-        present(nav, animated: true)
-    }
-
-    func makeReceiveObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "square.and.arrow.down",
-            title: "Receive Songs",
-            explain: "Find another device on your network and import songs you don't have yet.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else {
-                    return
-                }
-                navigationController?.pushViewController(
-                    SyncReceiverViewController(environment: environment),
-                    animated: true,
-                )
-            },
-        )
+        picker.presentAsFormSheet(from: self)
     }
 }

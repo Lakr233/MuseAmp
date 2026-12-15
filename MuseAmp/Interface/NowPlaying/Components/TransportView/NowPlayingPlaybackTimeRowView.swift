@@ -8,39 +8,17 @@ final class NowPlayingPlaybackTimeRowView: UIView {
     private var cancellables: Set<AnyCancellable> = []
     private var latestDuration: TimeInterval = 0
 
-    private let timeRow: UIStackView = {
-        let stackView = UIStackView()
-        stackView.axis = .horizontal
-        stackView.alignment = .center
-        stackView.distribution = .equalSpacing
-        stackView.spacing = 0
-        return stackView
-    }()
-
-    private let elapsedLabel: UILabel = {
-        let label = UILabel()
-        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        label.textColor = NowPlayingTransportView.Palette.secondaryText
-        label.textAlignment = .right
-        return label
-    }()
-
-    private let remainingLabel: UILabel = {
-        let label = UILabel()
-        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        label.textColor = NowPlayingTransportView.Palette.secondaryText
-        label.textAlignment = .left
-        return label
-    }()
+    private let elapsedLabel = makeTimeLabel(alignment: .right)
+    private let remainingLabel = makeTimeLabel(alignment: .left)
 
     init(playbackController: PlaybackController) {
         self.playbackController = playbackController
         super.init(frame: .zero)
-        timeRow.addArrangedSubview(elapsedLabel)
-        timeRow.addArrangedSubview(remainingLabel)
-        for label in [elapsedLabel, remainingLabel] {
-            label.setContentCompressionResistancePriority(NowPlayingArtworkLayout.contentPriority, for: .vertical)
-        }
+
+        let timeRow = UIStackView(arrangedSubviews: [elapsedLabel, remainingLabel])
+        timeRow.axis = .horizontal
+        timeRow.alignment = .center
+        timeRow.distribution = .equalSpacing
         addSubview(timeRow)
         timeRow.snp.makeConstraints { make in
             make.edges.equalToSuperview()
@@ -74,5 +52,14 @@ final class NowPlayingPlaybackTimeRowView: UIView {
                 remainingLabel.text = "-\(formattedPlaybackTime(max(effectiveDuration - currentTime, 0)))"
             }
             .store(in: &cancellables)
+    }
+
+    private static func makeTimeLabel(alignment: NSTextAlignment) -> UILabel {
+        let label = UILabel()
+        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        label.textColor = NowPlayingTransportView.Palette.secondaryText
+        label.textAlignment = alignment
+        label.setContentCompressionResistancePriority(NowPlayingArtworkLayout.contentPriority, for: .vertical)
+        return label
     }
 }

@@ -10,7 +10,6 @@ import Combine
 import Foundation
 import MuseAmpDatabaseKit
 import MuseAmpPlayerKit
-import SubsonicClientKit
 
 enum PlayNextResult {
     case played(Int)
@@ -21,8 +20,15 @@ enum PlayNextResult {
     case failed
 }
 
+/// An interface that shows playback state, such as the app window or the
+/// CarPlay screen.
+nonisolated enum PlaybackInterface: Hashable {
+    case appWindow
+    case carPlay
+}
+
 @MainActor
-final class PlaybackController: ObservableObject {
+final class PlaybackController {
     nonisolated struct QueueState {
         var currentSource: PlaybackSource?
         var trackLookup: [String: PlaybackTrack] = [:]
@@ -34,23 +40,15 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    nonisolated struct RestoreState {
-        var didAttemptPersistedRestore = false
-    }
-
-    nonisolated struct SeekState {
-        var pendingSeekSnapshotTime: TimeInterval?
-    }
-
     static let periodicPlaybackStatusLogInterval: TimeInterval = 15
     nonisolated static let queueItemIDPrefix = "queue-item"
+    private static let adHocQueueSourceName = "Queue"
 
     @Published var snapshot = PlaybackSnapshot.empty
     var latestSnapshot = PlaybackSnapshot.empty
     let playbackTimeSubject = PassthroughSubject<(currentTime: TimeInterval, duration: TimeInterval), Never>()
 
     let database: MusicLibraryDatabase
-    let downloadStore: DownloadStore
     let metadataReader: EmbeddedMetadataReader
     let paths: LibraryPaths
     let playlistStore: PlaylistStore
@@ -59,35 +57,43 @@ final class PlaybackController: ObservableObject {
     let playHistoryStore: PlayHistoryStore?
 
     var queueState = QueueState()
-    var restoreState = RestoreState()
-    var seekState = SeekState()
+    var didAttemptPersistedRestore = false
+    var pendingSeekSnapshotTime: TimeInterval?
     var playHistoryTracker = PlayHistoryTracker()
     nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
     nonisolated(unsafe) var playbackStatusLogTimer: Timer?
     nonisolated(unsafe) var routeChangeObserver: NSObjectProtocol?
-    var isUIPublishingSuspended = false
+    /// Interfaces currently showing playback. Snapshots and time updates
+    /// are published only while at least one of them is visible. It starts
+    /// empty because the process can launch for CarPlay alone, with no app
+    /// window. Each interface adds itself once it is on screen.
+    var visibleInterfaces: Set<PlaybackInterface> = []
+    var isUIPublishingSuspended: Bool {
+        visibleInterfaces.isEmpty
+    }
 
     init(
-        apiClient _: APIClient,
+        apiClient _: APIClient? = nil,
         database: MusicLibraryDatabase,
-        downloadStore: DownloadStore,
+        downloadStore _: DownloadStore? = nil,
         metadataReader: EmbeddedMetadataReader,
         paths: LibraryPaths,
         playlistStore: PlaylistStore,
-        player: MuseAmpPlayerKit.MusicPlayer,
+        player: MuseAmpPlayerKit.MusicPlayer? = nil,
         sessionStore: PlaybackSessionStore? = nil,
         playHistoryStore: PlayHistoryStore? = nil,
     ) {
+        let resolvedPlayer = player ?? MuseAmpPlayerKit.MusicPlayer(logger: Self.playerLogger)
         self.database = database
-        self.downloadStore = downloadStore
         self.metadataReader = metadataReader
         self.paths = paths
         self.playlistStore = playlistStore
-        self.player = player
+        self.player = resolvedPlayer
         self.sessionStore = sessionStore ?? PlaybackSessionStore(fileURL: paths.playbackStateURL)
         self.playHistoryStore = playHistoryStore
-        player.delegate = self
-        player.configureLikeCommand(
+        resolvedPlayer.delegate = self
+        resolvedPlayer.setPeriodicTimeObserverSuspended(isUIPublishingSuspended)
+        resolvedPlayer.configureLikeCommand(
             title: String(localized: "Like"),
             shortTitle: String(localized: "Like"),
         ) { [weak self] in
@@ -119,29 +125,6 @@ final class PlaybackController: ObservableObject {
         refreshSnapshot()
     }
 
-    convenience init(
-        apiClient: APIClient,
-        database: MusicLibraryDatabase,
-        downloadStore: DownloadStore,
-        metadataReader: EmbeddedMetadataReader,
-        paths: LibraryPaths,
-        playlistStore: PlaylistStore,
-        sessionStore: PlaybackSessionStore? = nil,
-        playHistoryStore: PlayHistoryStore? = nil,
-    ) {
-        self.init(
-            apiClient: apiClient,
-            database: database,
-            downloadStore: downloadStore,
-            metadataReader: metadataReader,
-            paths: paths,
-            playlistStore: playlistStore,
-            player: MuseAmpPlayerKit.MusicPlayer(logger: Self.playerLogger),
-            sessionStore: sessionStore,
-            playHistoryStore: playHistoryStore,
-        )
-    }
-
     // MARK: - Playback Control
 
     @discardableResult
@@ -156,7 +139,7 @@ final class PlaybackController: ObservableObject {
             return false
         }
 
-        let resolvedItems = await resolvePlayableItems(for: tracks)
+        let resolvedItems = resolvePlayableItems(for: tracks)
         guard !resolvedItems.isEmpty else {
             AppLog.warning(self, "play found no playable items source=\(String(describing: source))")
             return false
@@ -190,7 +173,7 @@ final class PlaybackController: ObservableObject {
     func playNext(_ tracks: [PlaybackTrack]) async -> PlayNextResult {
         guard !tracks.isEmpty else { return .failed }
         if player.queue.totalCount == 0 {
-            let started = await play(tracks: tracks, source: .adHoc(name: "Queue"))
+            let started = await play(tracks: tracks, source: .adHoc(name: Self.adHocQueueSourceName))
             return started ? .played(tracks.count) : .failed
         }
 
@@ -210,11 +193,9 @@ final class PlaybackController: ObservableObject {
             }
         }
 
-        let resolvedItems = await resolvePlayableItems(for: tracks)
+        let resolvedItems = resolvePlayableItems(for: tracks)
         guard !resolvedItems.isEmpty else { return .failed }
-        for resolvedItem in resolvedItems {
-            queueState.trackLookup[resolvedItem.item.id] = resolvedItem.track
-        }
+        registerTracks(for: resolvedItems)
         player.playNext(resolvedItems.map(\.item))
         refreshSnapshot(persistState: true)
         return .queued(resolvedItems.count)
@@ -224,15 +205,13 @@ final class PlaybackController: ObservableObject {
     func addToQueue(_ tracks: [PlaybackTrack]) async -> Int {
         guard !tracks.isEmpty else { return 0 }
         if player.queue.totalCount == 0 {
-            let started = await play(tracks: tracks, source: .adHoc(name: "Queue"))
+            let started = await play(tracks: tracks, source: .adHoc(name: Self.adHocQueueSourceName))
             return started ? tracks.count : 0
         }
 
-        let resolvedItems = await resolvePlayableItems(for: tracks)
+        let resolvedItems = resolvePlayableItems(for: tracks)
         guard !resolvedItems.isEmpty else { return 0 }
-        for resolvedItem in resolvedItems {
-            queueState.trackLookup[resolvedItem.item.id] = resolvedItem.track
-        }
+        registerTracks(for: resolvedItems)
         player.addToQueue(resolvedItems.map(\.item))
         refreshSnapshot(persistState: true)
         return resolvedItems.count
@@ -269,7 +248,7 @@ final class PlaybackController: ObservableObject {
         player.previous()
         if willRestart {
             beginPlayHistoryPlay(for: player.currentItem)
-            seekState.pendingSeekSnapshotTime = 0
+            pendingSeekSnapshotTime = 0
             refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
         }
     }
@@ -281,8 +260,8 @@ final class PlaybackController: ObservableObject {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            seekState.pendingSeekSnapshotTime = 0
-            _ = await player.seek(to: 0)
+            pendingSeekSnapshotTime = 0
+            await player.seek(to: 0)
             beginPlayHistoryPlay(for: player.currentItem)
             player.play()
             refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
@@ -306,11 +285,7 @@ final class PlaybackController: ObservableObject {
             let currentSourceID = Self.sourceTrackID(for: currentItem.id)
             if trackIDs.contains(currentSourceID) {
                 AppLog.info(self, "removeTracksFromQueue skipping current track trackID=\(currentSourceID)")
-                if player.queue.upcoming.isEmpty {
-                    player.stop()
-                } else {
-                    player.next()
-                }
+                removeCurrentItemFromQueue(currentItem)
                 removedCount += 1
             }
         }
@@ -329,14 +304,8 @@ final class PlaybackController: ObservableObject {
                 AppLog.warning(self, "removeFromQueue no current item to remove queueIndex=\(queueIndex)")
                 return
             }
-            if player.queue.upcoming.isEmpty {
-                AppLog.info(self, "removeFromQueue stopping playback because no upcoming track queueIndex=\(queueIndex)")
-                player.stop()
-                return
-            }
-            AppLog.info(self, "removeFromQueue advancing past current track queueIndex=\(queueIndex) itemID=\(currentItem.id)")
-            player.next()
-            player.removeFromQueue(id: currentItem.id)
+            AppLog.info(self, "removeFromQueue removing current track queueIndex=\(queueIndex) itemID=\(currentItem.id)")
+            removeCurrentItemFromQueue(currentItem)
             return
         }
         guard queueIndex > playerIndex else {
@@ -365,22 +334,29 @@ final class PlaybackController: ObservableObject {
     func seek(to seconds: TimeInterval) {
         AppLog.info(self, "seek requested target=\(formattedPlaybackTime(max(seconds, 0))) from=\(formattedPlaybackTime(player.currentTime))")
         let targetTime = max(seconds, 0)
-        seekState.pendingSeekSnapshotTime = targetTime
+        pendingSeekSnapshotTime = targetTime
         refreshSnapshot(currentTime: targetTime, duration: player.duration)
 
-        Task { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             await player.seek(to: targetTime)
-            await MainActor.run {
-                self.refreshSnapshot(currentTime: targetTime, duration: self.player.duration, persistState: true)
-            }
+            refreshSnapshot(currentTime: targetTime, duration: player.duration, persistState: true)
         }
     }
 
     func setRepeatMode(_ mode: RepeatMode) {
-        AppLog.info(self, "setRepeatMode from=\(string(for: player.repeatMode)) to=\(string(for: mode))")
+        AppLog.info(self, "setRepeatMode from=\(player.repeatMode.rawValue) to=\(mode.rawValue)")
         player.repeatMode = mode
         refreshSnapshot(persistState: true)
+    }
+
+    func cycleRepeatMode() {
+        let nextMode: RepeatMode = switch latestSnapshot.repeatMode {
+        case .off: .queue
+        case .queue: .track
+        case .track: .off
+        }
+        setRepeatMode(nextMode)
     }
 
     func setShuffle(_ enabled: Bool) {
@@ -395,17 +371,29 @@ final class PlaybackController: ObservableObject {
             return 0
         }
 
-        let resolvedItems = await resolvePlayableItems(for: tracks.shuffled())
+        let resolvedItems = resolvePlayableItems(for: tracks.shuffled())
         guard !resolvedItems.isEmpty else {
             return 0
         }
 
+        registerTracks(for: resolvedItems)
+        player.replaceUpcomingQueue(resolvedItems.map(\.item))
+        return resolvedItems.count
+    }
+
+    private func registerTracks(for resolvedItems: [ResolvedPlaybackItem]) {
         for resolvedItem in resolvedItems {
             queueState.trackLookup[resolvedItem.item.id] = resolvedItem.track
         }
+    }
 
-        player.replaceUpcomingQueue(resolvedItems.map(\.item))
-        return resolvedItems.count
+    private func removeCurrentItemFromQueue(_ currentItem: PlayerItem) {
+        if player.queue.upcoming.isEmpty {
+            player.stop()
+        } else {
+            player.next()
+            player.removeFromQueue(id: currentItem.id)
+        }
     }
 
     // MARK: - Liked Songs
@@ -437,25 +425,32 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - UI Publishing
 
-    func setUIPublishingSuspended(_ suspended: Bool) {
-        guard isUIPublishingSuspended != suspended else {
+    func setUIPublishingSuspended(_ suspended: Bool, for interface: PlaybackInterface = .appWindow) {
+        let wasSuspended = isUIPublishingSuspended
+        if suspended {
+            visibleInterfaces.remove(interface)
+        } else {
+            visibleInterfaces.insert(interface)
+        }
+        guard isUIPublishingSuspended != wasSuspended else {
             return
         }
 
-        isUIPublishingSuspended = suspended
-        player.setPeriodicTimeObserverSuspended(suspended)
-        AppLog.info(self, "Playback UI publishing suspended=\(suspended)")
+        player.setPeriodicTimeObserverSuspended(isUIPublishingSuspended)
+        AppLog.info(self, "Playback UI publishing suspended=\(isUIPublishingSuspended)")
 
-        if suspended {
+        if isUIPublishingSuspended {
             playbackStatusLogTimer?.invalidate()
             playbackStatusLogTimer = nil
             return
         }
 
+        // The first interface can appear while the saved session is still
+        // being restored. Saving an empty queue then would erase it.
         refreshSnapshot(
             currentTime: player.currentTime,
             duration: player.duration,
-            persistState: true,
+            persistState: player.queue.nowPlaying != nil,
         )
     }
 
@@ -471,10 +466,10 @@ final class PlaybackController: ObservableObject {
 
     @discardableResult
     func restorePersistedPlaybackIfNeeded(allowAutoPlay: Bool = false) async -> Bool {
-        guard !restoreState.didAttemptPersistedRestore else {
+        guard !didAttemptPersistedRestore else {
             return latestSnapshot.currentTrack != nil
         }
-        restoreState.didAttemptPersistedRestore = true
+        didAttemptPersistedRestore = true
 
         guard let session = sessionStore.load(),
               !session.queue.isEmpty
@@ -503,7 +498,7 @@ final class PlaybackController: ObservableObject {
                 ),
             )
         }
-        let resolvedItems = await resolvePlayableItems(for: tracks)
+        let resolvedItems = resolvePlayableItems(for: tracks)
         guard !resolvedItems.isEmpty else {
             sessionStore.clear()
             return false

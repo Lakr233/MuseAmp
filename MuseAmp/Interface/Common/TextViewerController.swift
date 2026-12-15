@@ -18,7 +18,7 @@ class TextViewerController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = PlatformInterfacePalette.primaryBackground
+        view.backgroundColor = .systemBackground
 
         navigationItem.largeTitleDisplayMode = .never
 

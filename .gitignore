@@ -114,9 +114,6 @@ fastlane/test_output
 ## User settings
 xcuserdata/
 
-# Repomix
-repomix-output.xml
-
 # General
 .DS_Store
 __MACOSX/

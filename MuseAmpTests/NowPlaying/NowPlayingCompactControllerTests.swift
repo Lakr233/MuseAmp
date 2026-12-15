@@ -7,7 +7,7 @@ import UIKit
 @MainActor
 struct NowPlayingCompactControllerTests {
     @Test
-    func `Now playing updates presentation state when track changes out of order`() throws {
+    func `Now playing updates presentation state when track changes`() throws {
         let sandbox = TestLibrarySandbox()
         let controller = NowPlayingCompactController(environment: sandbox.makeEnvironment())
         controller.loadViewIfNeeded()
@@ -35,11 +35,10 @@ struct NowPlayingCompactControllerTests {
         )
 
         controller.applyPresentationSnapshot(firstSnapshot)
-
-        controller.applyProgressSnapshot(secondSnapshot)
         controller.applyPresentationSnapshot(secondSnapshot)
 
         #expect(controller.currentPlaybackSnapshot.currentTrack?.id == "track-2")
+        #expect(controller.artworkBackgroundCoordinator.lastBackgroundSource == .artwork(url: secondArtworkURL))
     }
 
     @Test

@@ -6,6 +6,7 @@
 //
 
 import DominantColors
+import Foundation
 import Kingfisher
 import LRUCache
 import UIKit
@@ -40,8 +41,7 @@ final class NowPlayingArtworkBackgroundCoordinator {
     }
 
     func applyIdleBackground() {
-        paletteTask?.cancel()
-        paletteTask = nil
+        cancel()
         lastBackgroundSource = .idle
         backgroundView.apply(colors: idleColors)
     }
@@ -51,10 +51,7 @@ final class NowPlayingArtworkBackgroundCoordinator {
         paletteTask = nil
     }
 
-    func update(
-        using backgroundSource: BackgroundSource,
-        animated _: Bool,
-    ) {
+    func update(using backgroundSource: BackgroundSource) {
         switch (lastBackgroundSource, backgroundSource) {
         case let (.artwork(previousURL), .artwork(currentURL)):
             if previousURL == currentURL,
@@ -75,25 +72,12 @@ final class NowPlayingArtworkBackgroundCoordinator {
         case .idle:
             applyIdleBackground()
         case let .artwork(url):
-            if let cachedColors = artworkPaletteCache.value(forKey: url.absoluteString) {
-                backgroundView.apply(colors: cachedColors)
-                return
-            }
-
-            paletteTask = Task { [weak self] in
-                guard let self else { return }
-                let colors = await paletteColors(for: url)
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    guard self.lastBackgroundSource == backgroundSource else { return }
-                    if let colors {
-                        self.artworkPaletteCache.setValue(colors, forKey: url.absoluteString)
-                        self.backgroundView.apply(colors: colors)
-                    } else {
-                        self.backgroundView.apply(colors: self.idleColors)
-                    }
-                }
-            }
+            applyPalette(
+                for: url,
+                fallbackToIdle: true,
+                isStillCurrent: { [weak self] in self?.lastBackgroundSource == backgroundSource },
+                extract: { [weak self] in await self?.paletteColors(for: url) },
+            )
         }
     }
 
@@ -104,23 +88,12 @@ final class NowPlayingArtworkBackgroundCoordinator {
             return
         }
 
-        if let cachedColors = artworkPaletteCache.value(forKey: url.absoluteString) {
-            backgroundView.apply(colors: cachedColors)
-            return
-        }
-
-        cancel()
-        paletteTask = Task { [weak self] in
-            guard let self else { return }
-            let colors = await extractPalette(from: image)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard self.currentArtworkURL() == url else { return }
-                guard let colors else { return }
-                self.artworkPaletteCache.setValue(colors, forKey: url.absoluteString)
-                self.backgroundView.apply(colors: colors)
-            }
-        }
+        applyPalette(
+            for: url,
+            fallbackToIdle: false,
+            isStillCurrent: { [weak self] in self?.currentArtworkURL() == url },
+            extract: { [weak self] in await self?.extractPalette(from: image) },
+        )
     }
 
     nonisolated static func defaultIdleColors() -> [UIColor] {
@@ -130,6 +103,30 @@ final class NowPlayingArtworkBackgroundCoordinator {
             UIColor(white: 0.52, alpha: 1),
             UIColor(white: 0.48, alpha: 1),
         ]
+    }
+
+    private func applyPalette(
+        for url: URL,
+        fallbackToIdle: Bool,
+        isStillCurrent: @escaping () -> Bool,
+        extract: @escaping () async -> [UIColor]?,
+    ) {
+        if let cachedColors = artworkPaletteCache.value(forKey: url.absoluteString) {
+            backgroundView.apply(colors: cachedColors)
+            return
+        }
+
+        cancel()
+        paletteTask = Task { [weak self] in
+            let colors = await extract()
+            guard let self, !Task.isCancelled, isStillCurrent() else { return }
+            if let colors {
+                artworkPaletteCache.setValue(colors, forKey: url.absoluteString)
+                backgroundView.apply(colors: colors)
+            } else if fallbackToIdle {
+                backgroundView.apply(colors: idleColors)
+            }
+        }
     }
 
     private func paletteColors(for artworkURL: URL) async -> [UIColor]? {
@@ -145,13 +142,13 @@ final class NowPlayingArtworkBackgroundCoordinator {
             if image == nil {
                 AppLog.warning(
                     logOwner,
-                    "artwork background load failed source=file artwork=\(nowPlayingLogURLDescription(artworkURL))",
+                    "artwork background load failed source=file artwork=\(artworkURL.redactedLogDescription)",
                 )
             }
             return image
         }
 
-        let artworkDescription = nowPlayingLogURLDescription(artworkURL)
+        let artworkDescription = artworkURL.redactedLogDescription
         let logOwner = logOwner
         return await withCheckedContinuation { continuation in
             KingfisherManager.shared.retrieveImage(with: artworkURL) { result in

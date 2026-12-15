@@ -16,20 +16,15 @@ extension DatabaseManager {
     ) async throws -> LibraryCommandResult {
         let indexStore = try requireIndexStore()
 
-        eventSubject.send(.indexRebuildStarted)
         let result = try await libraryScanner().rebuildIndexFromDisk(
             pruneInvalidFiles: pruneInvalidFiles,
             forceArtwork: forceArtwork,
             progressCallback: progressCallback,
         )
-        try indexStore.setLastRebuild(timestamp: .init())
         try indexStore.setSchemaVersions(
             schema: DatabaseFormat.indexSchemaVersion,
             format: DatabaseFormat.indexFormatVersion,
         )
-        if !result.removedInvalidFiles.isEmpty {
-            eventSubject.send(.invalidFilesRemoved(relativePaths: result.removedInvalidFiles.map(\.relativePath)))
-        }
         if !result.transientFailureRelativePaths.isEmpty {
             logger.warning("DatabaseManager", "rebuild skipped \(result.transientFailureRelativePaths.count) file(s) after transient inspect failures; they remain on disk for the next rebuild")
         }
@@ -77,34 +72,23 @@ extension DatabaseManager {
         let lyrics = metadata.lyrics.nilIfEmpty ?? inspection.metadata.lyrics.nilIfEmpty
         if let lyrics {
             try? cacheCoordinator.writeLyrics(text: lyrics, trackID: metadata.trackID)
-            eventSubject.send(.lyricsCacheChanged(trackIDs: [metadata.trackID]))
         }
 
         let existing = try indexStore.track(byID: metadata.trackID)
-        let record = AudioTrackRecord(
+        // Values the caller does not know (a download the server sent without
+        // them) come from the file's own tags.
+        let record = AudioTrackRecord.from(
+            metadata: metadata,
+            fallback: inspection.metadata,
             trackID: metadata.trackID,
             albumID: metadata.albumID,
             fileExtension: inputExtension,
             relativePath: moved.relativePath,
             fileSizeBytes: fileSize,
             fileModifiedAt: modifiedAt,
-            durationSeconds: metadata.durationSeconds ?? inspection.metadata.durationSeconds ?? 0,
-            title: metadata.title,
-            artistName: metadata.artistName,
-            albumTitle: metadata.albumTitle,
-            // Values the caller does not know (a download the server sent
-            // without them) come from the file's own tags.
-            albumArtistName: metadata.albumArtistName.nilIfEmpty ?? inspection.metadata.albumArtistName.nilIfEmpty,
-            trackNumber: metadata.trackNumber ?? inspection.metadata.trackNumber,
-            discNumber: metadata.discNumber ?? inspection.metadata.discNumber,
-            genreName: metadata.genreName,
-            composerName: metadata.composerName,
-            releaseDate: metadata.releaseDate,
             hasEmbeddedLyrics: lyrics != nil,
             hasEmbeddedArtwork: inspection.embeddedArtwork != nil,
-            sourceKind: metadata.sourceKind,
-            createdAt: existing?.createdAt ?? .init(),
-            updatedAt: .init(),
+            createdAt: existing?.createdAt,
         )
         try indexStore.upsertTracks([record])
         try stateStore.deleteDownload(trackID: metadata.trackID)
@@ -115,8 +99,6 @@ extension DatabaseManager {
                 deleted: [],
             ),
         )
-        eventSubject.send(.downloadsChanged(trackIDs: [metadata.trackID]))
-        eventSubject.send(.metadataChanged(trackIDs: [metadata.trackID]))
         return record
     }
 
@@ -130,17 +112,5 @@ extension DatabaseManager {
         try indexStore.deleteTrack(trackID: trackID)
         eventSubject.send(.tracksChanged(inserted: [], updated: [], deleted: [trackID]))
         eventSubject.send(.artworkCacheChanged(trackIDs: [trackID]))
-        eventSubject.send(.lyricsCacheChanged(trackIDs: [trackID]))
-    }
-
-    func removeAlbumSynchronously(albumID: String) throws {
-        let indexStore = try requireIndexStore()
-        let tracks = try indexStore.tracks(inAlbumID: albumID)
-        try fileManager.removeAlbumDirectory(albumID: albumID)
-        for track in tracks {
-            cacheCoordinator.removeTrackCaches(trackID: track.trackID)
-        }
-        try indexStore.deleteAlbum(albumID: albumID)
-        eventSubject.send(.tracksChanged(inserted: [], updated: [], deleted: tracks.map(\.trackID)))
     }
 }

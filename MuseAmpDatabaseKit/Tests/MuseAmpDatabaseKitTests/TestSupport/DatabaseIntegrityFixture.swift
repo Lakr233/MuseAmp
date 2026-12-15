@@ -68,17 +68,10 @@ struct DatabaseIntegrityFixture {
     ) async -> DatabaseManager {
         let provider = inspectionProvider
         let dependencies = RuntimeDependencies(
-            resolveDownloadURL: { _ in
-                URL(fileURLWithPath: "/dev/null")
-            },
-            requestHeaders: { _ in [:] },
-            fetchLyrics: { _ in nil },
-            fetchArtworkData: { _ in nil },
             inspectAudioFile: overrideInspectAudioFile
                 ?? { fileURL in
                     try await provider.inspect(fileURL: fileURL)
                 },
-            setScreenAwake: { _ in },
         )
         return DatabaseManager(baseDirectory: rootURL, dependencies: dependencies, logSink: nil)
     }

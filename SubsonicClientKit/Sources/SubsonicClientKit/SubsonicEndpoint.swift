@@ -8,7 +8,7 @@
 import CryptoKit
 import Foundation
 
-enum SubsonicAuthenticationMode: String, Sendable {
+enum SubsonicAuthenticationMode: Sendable {
     case token
     case plain
 }
@@ -130,32 +130,13 @@ private extension SubsonicEndpoint {
         case .ping:
             []
         case let .search(query, type, limit, offset):
-            switch type {
-            case .song:
-                [
-                    URLQueryItem(name: "query", value: query),
-                    URLQueryItem(name: "songCount", value: "\(limit)"),
-                    URLQueryItem(name: "songOffset", value: "\(offset)"),
-                    URLQueryItem(name: "albumCount", value: "0"),
-                    URLQueryItem(name: "artistCount", value: "0"),
-                ]
-            case .album:
-                [
-                    URLQueryItem(name: "query", value: query),
-                    URLQueryItem(name: "albumCount", value: "\(limit)"),
-                    URLQueryItem(name: "albumOffset", value: "\(offset)"),
-                    URLQueryItem(name: "songCount", value: "0"),
-                    URLQueryItem(name: "artistCount", value: "0"),
-                ]
-            case .artist:
-                [
-                    URLQueryItem(name: "query", value: query),
-                    URLQueryItem(name: "artistCount", value: "\(limit)"),
-                    URLQueryItem(name: "artistOffset", value: "\(offset)"),
-                    URLQueryItem(name: "songCount", value: "0"),
-                    URLQueryItem(name: "albumCount", value: "0"),
-                ]
-            }
+            [
+                URLQueryItem(name: "query", value: query),
+                URLQueryItem(name: "\(type.rawValue)Count", value: "\(limit)"),
+                URLQueryItem(name: "\(type.rawValue)Offset", value: "\(offset)"),
+            ] + [SearchType.song, .album, .artist]
+                .filter { $0 != type }
+                .map { URLQueryItem(name: "\($0.rawValue)Count", value: "0") }
         case let .album(id), let .song(id), let .lyrics(id), let .stream(id), let .coverArt(id):
             [URLQueryItem(name: "id", value: id)]
         }

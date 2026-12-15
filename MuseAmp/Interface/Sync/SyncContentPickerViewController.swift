@@ -8,7 +8,6 @@
 import AlertController
 import MuseAmpDatabaseKit
 import SnapKit
-import Then
 import UIKit
 
 final class SyncContentPickerViewController: UIViewController {
@@ -54,7 +53,7 @@ final class SyncContentPickerViewController: UIViewController {
     private let segmentControl = UISegmentedControl(
         items: ContentTab.allCases.map(\.title),
     )
-    private let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
+    private let tableView = UITableView(frame: .zero, style: .plain)
     private var dataSource: UITableViewDiffableDataSource<Section, Item>!
 
     private lazy var sendButton = UIBarButtonItem(
@@ -93,6 +92,13 @@ final class SyncContentPickerViewController: UIViewController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError()
+    }
+
+    func presentAsFormSheet(from presenter: UIViewController) {
+        let navigationController = UINavigationController(rootViewController: self)
+        navigationController.navigationBar.prefersLargeTitles = false
+        navigationController.modalPresentationStyle = .formSheet
+        presenter.present(navigationController, animated: true)
     }
 
     override func viewDidLoad() {
@@ -143,7 +149,7 @@ private extension SyncContentPickerViewController {
         tableView.isEditing = true
         tableView.register(AmSongCell.self, forCellReuseIdentifier: AmSongCell.reuseID)
         tableView.register(AmMediaCell.self, forCellReuseIdentifier: AmMediaCell.reuseID)
-        tableView.register(PlaylistCell.self, forCellReuseIdentifier: PlaylistCell.cellReuseID)
+        tableView.register(PlaylistCell.self, forCellReuseIdentifier: PlaylistCell.reuseID)
         tableView.tableFooterView = UIView()
         tableView.keyboardDismissMode = .onDrag
         tableView.applySoftEdgeEffects()
@@ -172,26 +178,19 @@ private extension SyncContentPickerViewController {
 
                 let subtitle = [
                     album.artistName,
-                    album.trackCount == 1
-                        ? String(localized: "1 song")
-                        : String(localized: "\(album.trackCount) songs"),
+                    songCountText(album.trackCount),
                 ].joinedForDisplay
 
                 cell.configure(
                     content: MediaRowContent(
                         title: album.albumTitle,
                         subtitle: subtitle,
-                        artwork: ArtworkContent(placeholderIcon: "square.stack", cornerRadius: 6),
+                        placeholderIcon: "square.stack",
                     ),
-                    accessory: .none,
+                    showsDisclosureIndicator: false,
                 )
-                let artworkTrackID = album.artworkTrackID ?? album.albumID
-                let cacheURL = environment.paths.artworkCacheURL(for: artworkTrackID)
-                MuseAmpImageView.diskLoadQueue.async { [weak cell] in
-                    guard FileManager.default.fileExists(atPath: cacheURL.path) else { return }
-                    DispatchQueue.main.async {
-                        cell?.loadArtwork(url: cacheURL)
-                    }
+                loadCachedArtwork(trackID: album.artworkTrackID ?? album.albumID) { [weak cell] url in
+                    cell?.loadArtwork(url: url)
                 }
                 return cell
 
@@ -203,40 +202,50 @@ private extension SyncContentPickerViewController {
                       ) as? AmSongCell
                 else { return UITableViewCell() }
 
-                let cacheURL = environment.paths.artworkCacheURL(for: track.trackID)
                 cell.configure(content: SongRowContent(audioTrack: track))
-                MuseAmpImageView.diskLoadQueue.async { [weak cell] in
-                    guard FileManager.default.fileExists(atPath: cacheURL.path) else { return }
-                    DispatchQueue.main.async {
-                        cell?.loadArtwork(url: cacheURL)
-                    }
+                loadCachedArtwork(trackID: track.trackID) { [weak cell] url in
+                    cell?.loadArtwork(url: url)
                 }
                 return cell
 
             case let .playlist(playlistID):
                 guard let playlist = playlistsByID[playlistID],
                       let cell = tableView.dequeueReusableCell(
-                          withIdentifier: PlaylistCell.cellReuseID,
+                          withIdentifier: PlaylistCell.reuseID,
                           for: indexPath,
                       ) as? PlaylistCell
                 else { return UITableViewCell() }
 
-                let songCount = playlist.songs.count
-                let subtitle = songCount == 1
-                    ? String(localized: "1 song")
-                    : String(localized: "\(songCount) songs")
-
                 cell.configure(
                     with: playlist,
-                    subtitle: subtitle,
+                    subtitle: songCountText(playlist.songs.count),
                     apiClient: environment.apiClient,
                     artworkCache: environment.playlistCoverArtworkCache,
                     paths: environment.paths,
                 )
-                cell.setAccessory(.none)
+                cell.setShowsDisclosureIndicator(false)
                 return cell
             }
         }
+    }
+
+    func loadCachedArtwork(
+        trackID: String,
+        apply: @escaping @Sendable @MainActor (URL) -> Void,
+    ) {
+        let cacheURL = environment.paths.artworkCacheURL(for: trackID)
+        MuseAmpImageView.diskLoadQueue.async {
+            guard FileManager.default.fileExists(atPath: cacheURL.path) else { return }
+            DispatchQueue.main.async {
+                apply(cacheURL)
+            }
+        }
+    }
+
+    func songCountText(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 song")
+            : String(localized: "\(count) songs")
     }
 }
 
@@ -328,11 +337,7 @@ private extension SyncContentPickerViewController {
     @objc func segmentChanged() {
         guard let tab = ContentTab(rawValue: segmentControl.selectedSegmentIndex) else { return }
         currentTab = tab
-        if let selectedRows = tableView.indexPathsForSelectedRows {
-            for indexPath in selectedRows {
-                tableView.deselectRow(at: indexPath, animated: false)
-            }
-        }
+        deselectAllCurrentList()
         hasAppliedInitialSnapshot = false
         applySnapshot()
     }
@@ -340,15 +345,7 @@ private extension SyncContentPickerViewController {
     @objc func sendTapped() {
         let selectedTracks = resolveSelectedTracks()
         guard !selectedTracks.isEmpty else {
-            let alert = AlertViewController(
-                title: "No Selection",
-                message: .init(emptySelectionMessage),
-            ) { context in
-                context.addAction(title: "OK", attribute: .accent) {
-                    context.dispose()
-                }
-            }
-            present(alert, animated: true)
+            presentOKAlert(title: "No Selection", message: emptySelectionMessage)
             return
         }
 
@@ -397,7 +394,13 @@ private extension SyncContentPickerViewController {
         for item in selectedItems {
             switch item {
             case let .album(albumID):
-                let albumTracks = (try? environment.libraryDatabase.databaseManager.tracks(inAlbumID: albumID)) ?? []
+                let albumTracks: [AudioTrackRecord]
+                do {
+                    albumTracks = try environment.libraryDatabase.databaseManager.tracks(inAlbumID: albumID)
+                } catch {
+                    AppLog.error(self, "resolveSelectedTracks failed albumID=\(albumID) error=\(error.localizedDescription)")
+                    albumTracks = []
+                }
                 for track in albumTracks where seenIDs.insert(track.trackID).inserted {
                     tracks.append(track)
                 }

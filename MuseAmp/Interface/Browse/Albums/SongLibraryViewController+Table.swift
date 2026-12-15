@@ -8,55 +8,22 @@
 import MuseAmpDatabaseKit
 import UIKit
 
-// MARK: - UITableViewDelegate
-
-extension SongLibraryViewController: UITableViewDelegate {
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
-
-        if isEditing {
-            updateNavigationItems()
-            return
-        }
-
-        tableView.deselectRow(at: indexPath, animated: true)
-
+extension SongLibraryViewController {
+    func handleDidSelectItem(_ item: LibraryListItem) {
         switch item {
-        case let .album(id):
+        case let .primary(id):
             guard let album = albumsByID[id] else { return }
             openAlbum(album)
 
-        case let .track(trackID):
+        case let .searchResult(trackID):
             guard let track = tracksByID[trackID] else { return }
             openAlbumForTrack(track)
         }
     }
 
-    func tableView(_: UITableView, didDeselectRowAt _: IndexPath) {
-        guard isEditing else { return }
-        updateNavigationItems()
-    }
-
-    func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
-        guard !isSearchActive else { return false }
-        return dataSource.itemIdentifier(for: indexPath) != nil
-    }
-
-    func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
-        setEditing(true, animated: true)
-    }
-
-    func tableViewDidEndMultipleSelectionInteraction(_: UITableView) {
-        updateNavigationItems()
-    }
-
-    func tableView(
-        _: UITableView,
-        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
-    ) -> UISwipeActionsConfiguration? {
+    func buildTrailingSwipeActions(for item: LibraryListItem) -> UISwipeActionsConfiguration? {
         guard !isEditing, !isSearchActive,
-              let item = dataSource.itemIdentifier(for: indexPath),
-              case let .album(id) = item,
+              case let .primary(id) = item,
               let album = albumsByID[id]
         else { return nil }
 
@@ -67,50 +34,19 @@ extension SongLibraryViewController: UITableViewDelegate {
         return UISwipeActionsConfiguration(actions: [delete])
     }
 
-    func tableView(
-        _: UITableView,
-        contextMenuConfigurationForRowAt indexPath: IndexPath,
-        point _: CGPoint,
-    ) -> UIContextMenuConfiguration? {
-        guard !isEditing,
-              let item = dataSource.itemIdentifier(for: indexPath)
-        else { return nil }
-
-        switch item {
-        case let .album(id):
-            guard let album = albumsByID[id] else { return nil }
-            return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-                self?.buildMenu(for: album) ?? UIMenu()
-            }
-
-        case let .track(trackID):
-            guard let track = tracksByID[trackID],
-                  let album = albumsByID[track.albumID]
-            else { return nil }
-            return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-                self?.buildMenu(for: album) ?? UIMenu()
-            }
+    func buildContextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+        let album: AlbumGroup? = switch item {
+        case let .primary(id):
+            albumsByID[id]
+        case let .searchResult(trackID):
+            tracksByID[trackID].flatMap { albumsByID[$0.albumID] }
+        }
+        guard let album else { return nil }
+        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
+            self?.buildMenu(for: album) ?? UIMenu()
         }
     }
 
-    func tableView(
-        _: UITableView,
-        previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
-    ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
-    }
-
-    func tableView(
-        _: UITableView,
-        previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
-    ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
-    }
-}
-
-// MARK: - Album Navigation & Helpers
-
-extension SongLibraryViewController {
     func buildMenu(for album: AlbumGroup) -> UIMenu {
         let openAlbumAction = UIAction(
             title: String(localized: "Open Album"),
@@ -126,16 +62,10 @@ extension SongLibraryViewController {
             guard let self else { return }
             let items = exportItems(for: album)
             guard !items.isEmpty else { return }
-            songExportPresenter.present(items: items)
+            menus.export.present(items: items)
         }
 
-        let songNames: [String]
-        do {
-            songNames = try environment.databaseManager.tracks(inAlbumID: album.albumID).map(\.title)
-        } catch {
-            AppLog.error(self, "buildMenu tracks query failed albumID=\(album.albumID) error=\(error)")
-            songNames = []
-        }
+        let songNames = localTracks(inAlbumID: album.albumID, context: "buildMenu").map(\.title)
         let copyMenu = CopyMenuProvider.albumMenu(
             albumName: album.albumTitle,
             artistName: album.artistName,
@@ -153,10 +83,8 @@ extension SongLibraryViewController {
 
         var sections: [UIMenuElement] = []
         if let playbackSection = MenuSectionProvider.inline(
-            playbackMenuProvider.listPrimaryActions(
-                tracksProvider: { [weak self] in
-                    self?.playbackTracks(for: album) ?? []
-                },
+            menus.playback.listPrimaryActions(
+                tracksProvider: { [weak self] in self?.playbackTracks(for: album) ?? [] },
                 sourceProvider: { .album(id: album.id) },
             ),
         ) {
@@ -171,7 +99,7 @@ extension SongLibraryViewController {
     }
 
     func openAlbum(_ album: AlbumGroup) {
-        albumNavigationHelper.pushAlbumDetail(
+        menus.albumNavigation.pushAlbumDetail(
             albumID: album.albumID,
             albumName: album.albumTitle,
             artistName: album.artistName,
@@ -183,7 +111,7 @@ extension SongLibraryViewController {
             AppLog.warning(self, "openAlbumForTrack: no album found for trackID=\(track.trackID)")
             return
         }
-        albumNavigationHelper.pushAlbumDetail(
+        menus.albumNavigation.pushAlbumDetail(
             albumID: album.albumID,
             albumName: album.albumTitle,
             artistName: album.artistName,
@@ -196,13 +124,8 @@ extension SongLibraryViewController {
     }
 
     func playbackTracks(for album: AlbumGroup) -> [PlaybackTrack] {
-        do {
-            let tracks = try environment.databaseManager.tracks(inAlbumID: album.albumID)
-            return tracks.map { $0.playbackTrack(paths: environment.paths) }
-        } catch {
-            AppLog.error(self, "playbackTracks query failed albumID=\(album.albumID) error=\(error)")
-            return []
-        }
+        localTracks(inAlbumID: album.albumID, context: "playbackTracks")
+            .map { $0.playbackTrack(paths: environment.paths) }
     }
 
     func albumSubtitle(for album: AlbumGroup) -> String {

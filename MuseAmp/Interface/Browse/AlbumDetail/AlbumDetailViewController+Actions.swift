@@ -23,10 +23,7 @@ extension AlbumDetailViewController {
     }
 
     var downloadedStorageSizeBytes: Int64 {
-        environment.downloadStore.storageSize(
-            forTrackIDs: Set(tracks.map(\.id)),
-            audioDirectory: environment.paths.audioDirectory,
-        )
+        environment.downloadStore.storageSize(forTrackIDs: Set(tracks.map(\.id)))
     }
 
     func saveAlbumAsPlaylist() {
@@ -83,7 +80,7 @@ extension AlbumDetailViewController {
     }
 
     private func deleteTrack(_ track: CatalogSong) {
-        environment.musicLibraryTrackRemovalService.removeTrack(trackID: track.id)
+        environment.libraryDatabase.removeTrack(trackID: track.id)
         environment.playbackController.removeTracksFromQueue(trackIDs: [track.id])
 
         let hasRemainingDownloads = tracks.contains { $0.id != track.id && environment.downloadStore.isDownloaded(trackID: $0.id) }
@@ -111,7 +108,7 @@ extension AlbumDetailViewController {
             displayArtist: track.attributes.artistName,
             displayTitle: track.attributes.name,
             displayAlbumName: track.attributes.albumName ?? album.attributes.name,
-            artworkURL: track.attributes.artwork?.imageURL(width: 600, height: 600),
+            artworkURL: environment.apiClient.mediaURL(from: track.attributes.artwork?.url, width: 600, height: 600),
         )
     }
 }

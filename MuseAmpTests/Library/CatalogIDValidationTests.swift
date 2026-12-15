@@ -54,7 +54,6 @@ struct PathConformanceTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let indexer = SongLibraryIndexer(databaseManager: database.databaseManager)
 
         let relativePath = "Artist/Album/Track.m4a"
         let fileURL = locations.absoluteAudioURL(for: relativePath)
@@ -64,7 +63,7 @@ struct PathConformanceTests {
         )
         try Data("not audio".utf8).write(to: fileURL)
 
-        let result = try await indexer.syncLibrary()
+        let result = try await database.syncLibrary()
 
         #expect(result.filesScanned == 1)
         #expect(result.upserts == 0)
@@ -80,7 +79,6 @@ struct PathConformanceTests {
             throw AudioFileValidationError.notPlayable(reason: "unreadable")
         }
         let paths = database.paths
-        let indexer = SongLibraryIndexer(databaseManager: database.databaseManager)
 
         let relativePath = "album-opaque/track-opaque.m4a"
         let fileURL = paths.absoluteAudioURL(for: relativePath)
@@ -90,7 +88,7 @@ struct PathConformanceTests {
         )
         try Data("not audio".utf8).write(to: fileURL)
 
-        let result = try await indexer.syncLibrary()
+        let result = try await database.syncLibrary()
 
         #expect(result.filesScanned == 1)
         #expect(result.upserts == 0)

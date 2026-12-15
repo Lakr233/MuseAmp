@@ -6,27 +6,29 @@
 //
 
 import Foundation
-import UIKit
 
 @MainActor
 final class TVSessionStateAdapter {
-    private enum TransferPhase {
+    enum SessionState: Equatable {
+        case awaitingUpload
+        case receivingTracks
+        case playing
+        case failed(message: String)
+    }
+
+    struct ReceivingProgress {
+        let sourceDeviceName: String
+        let receivedTrackCount: Int
+        let totalTrackCount: Int
+        let currentTrackTitle: String?
+    }
+
+    fileprivate enum TransferPhase {
         case waiting
         case connecting
-        case receiving(
-            sourceDeviceName: String,
-            receivedTrackCount: Int,
-            totalTrackCount: Int,
-            currentTrackTitle: String?,
-        )
+        case receiving(ReceivingProgress)
         case importing(sourceDeviceName: String, currentTrackCount: Int, totalTrackCount: Int)
-        case disconnected(
-            playlistSession: SyncPlaylistSession,
-            endpoint: SyncEndpoint,
-            token: String,
-            manifest: SyncManifest,
-            downloadedURLs: [URL],
-        )
+        case disconnected(endpoint: SyncEndpoint, token: String, manifest: SyncManifest, downloadedURLs: [URL])
         case failed(String)
     }
 
@@ -34,11 +36,10 @@ final class TVSessionStateAdapter {
     private let receiverAdvertiser = SyncBonjourAdvertiser()
     private var transferPhase: TransferPhase = .waiting
     private var transferTask: Task<Void, Never>?
+    private var transferReadyContinuation: CheckedContinuation<Void, Never>?
 
     var onStateChanged: () -> Void = {}
     var onConnectResult: (_ success: Bool, _ errorMessage: String?) -> Void = { _, _ in }
-
-    private var transferReadyContinuation: CheckedContinuation<Void, Never>?
 
     init(context: TVAppContext) {
         self.context = context
@@ -50,16 +51,6 @@ final class TVSessionStateAdapter {
         }
     }
 
-    func activate() {
-        context.syncTransferSession.onDiscoveredDevicesChanged = { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.notifyStateChanged()
-            }
-        }
-        syncReceiverAvailability()
-        notifyStateChanged()
-    }
-
     var isDisconnectedTransfer: Bool {
         if case .disconnected = transferPhase {
             return true
@@ -67,37 +58,63 @@ final class TVSessionStateAdapter {
         return false
     }
 
+    var sessionState: SessionState {
+        let trackCount = context.currentSessionTrackCount
+        if context.playbackController.snapshot.currentTrack != nil {
+            return .playing
+        }
+
+        switch transferPhase {
+        case .receiving, .importing:
+            return .receivingTracks
+        case let .failed(message) where trackCount == 0:
+            return .failed(message: message)
+        case let .disconnected(_, _, manifest, _) where trackCount == 0:
+            let playlistName = manifest.session?.playlistName ?? ""
+            return .failed(message: String(localized: "Connection lost while receiving \"\(playlistName)\"."))
+        case .waiting, .connecting, .failed, .disconnected:
+            return trackCount > 0 ? .playing : .awaitingUpload
+        }
+    }
+
+    var receivingTracksContent: ReceivingProgress? {
+        switch transferPhase {
+        case let .receiving(progress):
+            progress
+        case let .importing(sourceDeviceName, currentTrackCount, totalTrackCount):
+            ReceivingProgress(
+                sourceDeviceName: sourceDeviceName,
+                receivedTrackCount: currentTrackCount,
+                totalTrackCount: totalTrackCount,
+                currentTrackTitle: String(localized: "Saving playlist session"),
+            )
+        case .waiting, .connecting, .disconnected, .failed:
+            nil
+        }
+    }
+
+    func activate() {
+        context.syncTransferSession.onDiscoveredDevicesChanged = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.onStateChanged()
+            }
+        }
+        syncReceiverAvailability()
+        onStateChanged()
+    }
+
     func refreshDiscovery() {
         switch transferPhase {
         case .failed, .disconnected:
-            transferPhase = .waiting
+            setPhase(.waiting, syncAvailability: true)
         default:
-            break
-        }
-        syncReceiverAvailability()
-        notifyStateChanged()
-    }
-
-    func retryTransfer() {
-        guard case let .disconnected(
-            playlistSession, endpoint, token, manifest, previousURLs,
-        ) = transferPhase else { return }
-
-        transferTask?.cancel()
-        transferTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await resumeTransfer(
-                playlistSession: playlistSession,
-                endpoint: endpoint,
-                token: token,
-                manifest: manifest,
-                previousDownloadedURLs: previousURLs,
-            )
+            syncReceiverAvailability()
+            onStateChanged()
         }
     }
 
     func syncReceiverAvailability() {
-        let shouldAdvertiseReceiver: Bool = switch transferPhase {
+        let shouldAdvertiseReceiver = switch transferPhase {
         case .connecting, .receiving, .importing, .disconnected:
             false
         case .waiting, .failed:
@@ -119,75 +136,54 @@ final class TVSessionStateAdapter {
         context.syncTransferSession.startBrowsing()
     }
 
-    var sessionState: AMTVLibrarySessionState {
-        let trackCount = context.currentSessionTrackCount
-        let snapshot = context.playbackController.snapshot
-
-        if snapshot.currentTrack != nil {
-            return .playing
-        }
-
-        switch transferPhase {
-        case .receiving, .importing:
-            return .receivingTracks
-        case let .failed(message):
-            if trackCount == 0 {
-                return .failed(message: message)
-            }
-        case let .disconnected(playlistSession, _, _, _, _):
-            if trackCount == 0 {
-                return .failed(
-                    message: String(localized: "Connection lost while receiving \"\(playlistSession.playlistName)\"."),
-                )
-            }
-        case .waiting, .connecting:
-            break
-        }
-
-        if trackCount > 0 {
-            return .playing
-        }
-        return .awaitingUpload
-    }
-
-    var uploadWaitingContent: AMTVUploadWaitingContent {
-        let message = if case .connecting = transferPhase {
-            String(localized: "Authenticating with the selected iPhone sender and preparing the transfer manifest for this Apple TV session.")
-        } else {
-            String(localized: "On an iPhone with Muse Amp installed, use the system camera to scan the QR code displayed on this Apple TV, then select the songs to transfer.")
-        }
-        return AMTVUploadWaitingContent(message: message, qrPayload: receiverHandshakePayload())
-    }
-
-    var receivingTracksContent: AMTVReceivingTracksContent? {
-        switch transferPhase {
-        case let .receiving(sourceDeviceName, receivedTrackCount, totalTrackCount, currentTrackTitle):
-            AMTVReceivingTracksContent(
-                sourceDeviceName: sourceDeviceName,
-                receivedTrackCount: receivedTrackCount,
-                totalTrackCount: totalTrackCount,
-                currentTrackTitle: currentTrackTitle,
-            )
-        case let .importing(sourceDeviceName, currentTrackCount, totalTrackCount):
-            AMTVReceivingTracksContent(
-                sourceDeviceName: sourceDeviceName,
-                receivedTrackCount: currentTrackCount,
-                totalTrackCount: totalTrackCount,
-                currentTrackTitle: String(localized: "Saving playlist session"),
-            )
-        case .waiting, .connecting, .disconnected, .failed:
-            nil
+    func receiverHandshakePayload() -> String? {
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let data = try encoder.encode(context.receiverHandshakeInfo)
+            var components = URLComponents()
+            components.scheme = "museamp"
+            components.host = "tv"
+            components.queryItems = [URLQueryItem(name: "data", value: data.base64EncodedString())]
+            return components.url?.absoluteString
+        } catch {
+            AppLog.error(self, "receiverHandshakePayload failed error=\(error)")
+            return nil
         }
     }
 
     func connect(to device: DiscoveredDevice, password: String) {
         transferTask?.cancel()
+        proceedWithTransfer()
         transferTask = Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
+            guard let self else { return }
             let endpoints = [device.preferredEndpoint].compactMap(\.self) + device.fallbackEndpoints
             await runTransfer(sourceDeviceName: device.deviceName, endpoints: endpoints, password: password)
+        }
+    }
+
+    func retryTransfer() {
+        guard case let .disconnected(endpoint, token, manifest, previousURLs) = transferPhase else { return }
+        transferTask?.cancel()
+        proceedWithTransfer()
+        transferTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let session = context.syncTransferSession
+            let missingEntries = await session.missingEntries(in: manifest)
+            guard !Task.isCancelled else { return }
+            do {
+                try await downloadAndComplete(
+                    session: session,
+                    endpoint: endpoint,
+                    token: token,
+                    manifest: manifest,
+                    missingEntries: missingEntries,
+                    previousDownloadedURLs: previousURLs,
+                    isResuming: true,
+                )
+            } catch {
+                AppLog.error(self, "retryTransfer unexpected error: \(error)")
+            }
         }
     }
 
@@ -197,66 +193,71 @@ final class TVSessionStateAdapter {
     }
 
     func cancelTransfer() {
-        transferTask?.cancel()
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
-            await context.syncTransferSession.stopAll()
-            transferPhase = .waiting
-            syncReceiverAvailability()
-            notifyStateChanged()
-        }
+        stopTransfer(clearLibrary: false)
     }
 
     func resetSession() {
-        transferTask?.cancel()
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
-            await context.clearSessionLibrary()
-            transferPhase = .waiting
-            syncReceiverAvailability()
-            notifyStateChanged()
-        }
+        stopTransfer(clearLibrary: true)
     }
 }
 
 private extension TVSessionStateAdapter {
+    func setPhase(_ phase: TransferPhase, syncAvailability: Bool = false) {
+        transferPhase = phase
+        if syncAvailability {
+            syncReceiverAvailability()
+        }
+        onStateChanged()
+    }
+
+    func stopTransfer(clearLibrary: Bool) {
+        transferTask?.cancel()
+        transferTask = nil
+        proceedWithTransfer()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if clearLibrary {
+                await context.clearSessionLibrary()
+            } else {
+                await context.syncTransferSession.stopAll()
+            }
+            setPhase(.waiting, syncAvailability: true)
+        }
+    }
+
     func runTransfer(
         sourceDeviceName: String,
         endpoints: [SyncEndpoint],
         password: String,
     ) async {
-        transferPhase = .connecting
         receiverAdvertiser.stop()
-        notifyStateChanged()
+        setPhase(.connecting)
 
         let session = context.syncTransferSession
         guard !endpoints.isEmpty else {
-            transferPhase = .failed(SyncTransferError.noResolvableEndpoint.localizedDescription)
-            notifyStateChanged()
+            setPhase(.failed(SyncTransferError.noResolvableEndpoint.localizedDescription))
             return
         }
 
         var lastErrorMessage = SyncTransferError.noResolvableEndpoint.localizedDescription
-
         for endpoint in endpoints {
-            if Task.isCancelled {
-                return
-            }
-
+            guard !Task.isCancelled else { return }
             do {
                 let token = try await session.authenticate(endpoint: endpoint, password: password)
+                guard !Task.isCancelled else { return }
                 onConnectResult(true, nil)
-                await withCheckedContinuation { continuation in
-                    transferReadyContinuation = continuation
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    if Task.isCancelled {
+                        continuation.resume()
+                    } else {
+                        transferReadyContinuation = continuation
+                    }
                 }
                 guard !Task.isCancelled else { return }
                 try await receiveTransfer(session: session, endpoint: endpoint, token: token)
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 AppLog.warning(
                     self,
                     "runTransfer failed endpoint=\(endpoint.displayString) source=\(sourceDeviceName) error=\(error.localizedDescription)",
@@ -267,8 +268,7 @@ private extension TVSessionStateAdapter {
 
         onConnectResult(false, lastErrorMessage)
         session.stopReceiver()
-        transferPhase = .failed(lastErrorMessage)
-        notifyStateChanged()
+        setPhase(.failed(lastErrorMessage))
     }
 
     func receiveTransfer(
@@ -282,12 +282,8 @@ private extension TVSessionStateAdapter {
             self,
             "receiveTransfer manifest entries=\(manifest.entries.count) session=\(manifest.session != nil) device=\(sanitizedLogText(manifest.deviceName))",
         )
-        if Task.isCancelled {
-            AppLog.warning(self, "receiveTransfer cancelled after fetching manifest")
-            return
-        }
-
-        guard let playlistSession = manifest.session else {
+        guard !Task.isCancelled else { return }
+        guard manifest.session != nil else {
             AppLog.error(self, "receiveTransfer manifest missing playlist session")
             throw SyncTransferError.invalidPlaylistSession
         }
@@ -295,137 +291,60 @@ private extension TVSessionStateAdapter {
         let missingEntries = await session.missingEntries(in: manifest)
         AppLog.info(self, "receiveTransfer missingEntries=\(missingEntries.count)/\(manifest.entries.count)")
         if missingEntries.isEmpty {
-            AppLog.info(self, "receiveTransfer allTracksExist, saving session directly")
-            session.stopReceiver()
-            let didSaveSession = await context.completeTransferredPlaylistSession(
-                from: manifest,
-                autoPlay: true,
-            )
-            guard didSaveSession else {
-                let message = context.takePendingSessionAlertMessage()
-                    ?? SyncTransferError.invalidPlaylistSession.localizedDescription
-                AppLog.error(self, "receiveTransfer completeSession failed (no missing) message=\(message)")
-                transferPhase = .failed(message)
-                syncReceiverAvailability()
-                notifyStateChanged()
-                return
-            }
-            transferPhase = .waiting
-            notifyStateChanged()
-            await session.reportTransferCompletion(
+            await finalizeSession(
+                session: session,
                 endpoint: endpoint,
                 token: token,
+                manifest: manifest,
                 alreadyInLibraryTrackCount: manifest.entries.count,
             )
             return
         }
 
-        transferPhase = .receiving(
-            sourceDeviceName: manifest.deviceName,
-            receivedTrackCount: 0,
-            totalTrackCount: missingEntries.count,
-            currentTrackTitle: nil,
-        )
-        notifyStateChanged()
-
-        let downloadedURLs: [URL]
-        do {
-            downloadedURLs = try await session.downloadEntries(
-                endpoint: endpoint,
-                token: token,
-                entries: missingEntries,
-                progress: { [weak self] current, total, entry, _ in
-                    guard let self else {
-                        return
-                    }
-                    transferPhase = .receiving(
-                        sourceDeviceName: manifest.deviceName,
-                        receivedTrackCount: current,
-                        totalTrackCount: total,
-                        currentTrackTitle: String(localized: "\(entry.artistName) - \(entry.title)"),
-                    )
-                    notifyStateChanged()
-                },
-            )
-        } catch let error as SyncTransferSession.PartialDownloadError {
-            AppLog.warning(
-                self,
-                "receiveTransfer cancelled after partial download count=\(error.downloadedURLs.count)",
-            )
-            downloadedURLs = error.downloadedURLs
-        }
-
-        AppLog.info(self, "receiveTransfer downloadPhase done downloaded=\(downloadedURLs.count)/\(missingEntries.count)")
-
-        if Task.isCancelled {
-            AppLog.warning(self, "receiveTransfer cancelled after downloads")
-            return
-        }
-
-        let downloadFailureCount = missingEntries.count - downloadedURLs.count
-        if isLikelyDisconnect(failureCount: downloadFailureCount, requestedCount: missingEntries.count) {
-            AppLog.warning(
-                self,
-                "receiveTransfer disconnect detected failures=\(downloadFailureCount)/\(missingEntries.count), offering retry",
-            )
-            transferPhase = .disconnected(
-                playlistSession: playlistSession,
-                endpoint: endpoint,
-                token: token,
-                manifest: manifest,
-                downloadedURLs: downloadedURLs,
-            )
-            notifyStateChanged()
-            return
-        }
-
-        await importAndComplete(
+        try await downloadAndComplete(
             session: session,
             endpoint: endpoint,
             token: token,
             manifest: manifest,
-            playlistSession: playlistSession,
             missingEntries: missingEntries,
-            downloadedURLs: downloadedURLs,
+            previousDownloadedURLs: [],
+            isResuming: false,
         )
     }
 
-    func resumeTransfer(
-        playlistSession: SyncPlaylistSession,
+    func downloadAndComplete(
+        session: SyncTransferSession,
         endpoint: SyncEndpoint,
         token: String,
         manifest: SyncManifest,
+        missingEntries: [SyncManifestEntry],
         previousDownloadedURLs: [URL],
-    ) async {
-        let completedEntryTrackIDs = Set(previousDownloadedURLs.map { $0.deletingPathExtension().lastPathComponent })
-        let session = context.syncTransferSession
-        let missingEntries = await session.missingEntries(in: manifest)
-        let remainingEntries = missingEntries.filter {
-            !completedEntryTrackIDs.contains($0.trackID)
-        }
+        isResuming: Bool,
+    ) async throws {
+        let completedTrackIDs = Set(previousDownloadedURLs.map { $0.deletingPathExtension().lastPathComponent })
+        let remainingEntries = isResuming
+            ? missingEntries.filter { !completedTrackIDs.contains($0.trackID) }
+            : missingEntries
 
         if remainingEntries.isEmpty {
-            AppLog.info(self, "resumeTransfer all entries already downloaded, proceeding to import")
             await importAndComplete(
                 session: session,
                 endpoint: endpoint,
                 token: token,
                 manifest: manifest,
-                playlistSession: playlistSession,
                 missingEntries: missingEntries,
                 downloadedURLs: previousDownloadedURLs,
             )
             return
         }
 
-        let alreadyDownloaded = completedEntryTrackIDs.count
-        transferPhase = .receiving(
+        let alreadyDownloaded = completedTrackIDs.count
+        setPhase(.receiving(ReceivingProgress(
             sourceDeviceName: manifest.deviceName,
             receivedTrackCount: alreadyDownloaded,
             totalTrackCount: missingEntries.count,
-            currentTrackTitle: String(localized: "Resuming transfer..."),
-        )
-        notifyStateChanged()
+            currentTrackTitle: isResuming ? String(localized: "Resuming transfer...") : nil,
+        )))
 
         let newDownloadedURLs: [URL]
         do {
@@ -433,45 +352,36 @@ private extension TVSessionStateAdapter {
                 endpoint: endpoint,
                 token: token,
                 entries: remainingEntries,
-                progress: { [weak self] current, _, entry, _ in
-                    guard let self else { return }
-                    let adjustedCurrent = alreadyDownloaded + current
-                    let adjustedTotal = missingEntries.count
-                    transferPhase = .receiving(
+                progress: { [weak self] current, _, entry in
+                    self?.setPhase(.receiving(ReceivingProgress(
                         sourceDeviceName: manifest.deviceName,
-                        receivedTrackCount: adjustedCurrent,
-                        totalTrackCount: adjustedTotal,
+                        receivedTrackCount: alreadyDownloaded + current,
+                        totalTrackCount: missingEntries.count,
                         currentTrackTitle: String(localized: "\(entry.artistName) - \(entry.title)"),
-                    )
-                    notifyStateChanged()
+                    )))
                 },
             )
         } catch let error as SyncTransferSession.PartialDownloadError {
-            AppLog.warning(self, "resumeTransfer partial download count=\(error.downloadedURLs.count)")
+            AppLog.warning(self, "downloadAndComplete partial download count=\(error.downloadedURLs.count)")
             newDownloadedURLs = error.downloadedURLs
         } catch {
-            AppLog.error(self, "resumeTransfer failed: \(error)")
+            guard isResuming else { throw error }
+            AppLog.error(self, "downloadAndComplete resume failed: \(error)")
             newDownloadedURLs = []
         }
 
-        if Task.isCancelled {
-            AppLog.warning(self, "resumeTransfer cancelled after downloads")
-            return
-        }
+        guard !Task.isCancelled else { return }
 
         let allDownloadedURLs = previousDownloadedURLs + newDownloadedURLs
-
-        let resumeFailureCount = remainingEntries.count - newDownloadedURLs.count
-        if isLikelyDisconnect(failureCount: resumeFailureCount, requestedCount: remainingEntries.count) {
-            AppLog.warning(self, "resumeTransfer disconnect again failures=\(resumeFailureCount)/\(remainingEntries.count)")
-            transferPhase = .disconnected(
-                playlistSession: playlistSession,
+        let failureCount = remainingEntries.count - newDownloadedURLs.count
+        if isLikelyDisconnect(failureCount: failureCount, requestedCount: remainingEntries.count) {
+            AppLog.warning(self, "downloadAndComplete disconnect failures=\(failureCount)/\(remainingEntries.count)")
+            setPhase(.disconnected(
                 endpoint: endpoint,
                 token: token,
                 manifest: manifest,
                 downloadedURLs: allDownloadedURLs,
-            )
-            notifyStateChanged()
+            ))
             return
         }
 
@@ -480,7 +390,6 @@ private extension TVSessionStateAdapter {
             endpoint: endpoint,
             token: token,
             manifest: manifest,
-            playlistSession: playlistSession,
             missingEntries: missingEntries,
             downloadedURLs: allDownloadedURLs,
         )
@@ -491,27 +400,23 @@ private extension TVSessionStateAdapter {
         endpoint: SyncEndpoint,
         token: String,
         manifest: SyncManifest,
-        playlistSession: SyncPlaylistSession,
         missingEntries: [SyncManifestEntry],
         downloadedURLs: [URL],
     ) async {
-        transferPhase = .importing(
+        setPhase(.importing(
             sourceDeviceName: manifest.deviceName,
             currentTrackCount: 0,
             totalTrackCount: downloadedURLs.count,
-        )
-        notifyStateChanged()
+        ))
 
         let importResult = await session.importDownloadedFiles(
             downloadedURLs,
             progress: { [weak self] current, total in
-                guard let self else { return }
-                transferPhase = .importing(
+                self?.setPhase(.importing(
                     sourceDeviceName: manifest.deviceName,
                     currentTrackCount: current,
                     totalTrackCount: total,
-                )
-                notifyStateChanged()
+                ))
             },
         )
 
@@ -525,57 +430,44 @@ private extension TVSessionStateAdapter {
             self,
             "importAndComplete done succeeded=\(importResult.succeeded) duplicates=\(importResult.duplicates) errors=\(importResult.errors) noMetadata=\(importResult.noMetadata) skipped=\(summary.skipped) failed=\(summary.failed)",
         )
+        if let playlistSession = manifest.session {
+            AppLog.info(self, "importAndComplete saving playlist session id=\(playlistSession.sessionID) playlist='\(sanitizedLogText(playlistSession.playlistName))'")
+        }
 
-        session.stopReceiver()
-        AppLog.info(self, "importAndComplete saving playlist session id=\(playlistSession.sessionID) playlist='\(sanitizedLogText(playlistSession.playlistName))'")
-        let didSaveSession = await context.completeTransferredPlaylistSession(
-            from: manifest,
-            autoPlay: true,
+        await finalizeSession(
+            session: session,
+            endpoint: endpoint,
+            token: token,
+            manifest: manifest,
+            alreadyInLibraryTrackCount: manifest.entries.count - missingEntries.count,
         )
-        guard didSaveSession else {
-            let message = context.takePendingSessionAlertMessage()
+    }
+
+    func finalizeSession(
+        session: SyncTransferSession,
+        endpoint: SyncEndpoint,
+        token: String,
+        manifest: SyncManifest,
+        alreadyInLibraryTrackCount: Int,
+    ) async {
+        session.stopReceiver()
+        guard await context.completeTransferredPlaylistSession(from: manifest) else {
+            let message = context.takePendingSessionAlert()?.message
                 ?? SyncTransferError.invalidPlaylistSession.localizedDescription
-            AppLog.error(self, "importAndComplete completeSession failed message=\(message)")
-            transferPhase = .failed(message)
-            syncReceiverAvailability()
-            notifyStateChanged()
+            AppLog.error(self, "finalizeSession failed message=\(message)")
+            setPhase(.failed(message), syncAvailability: true)
             return
         }
-        AppLog.info(
-            self,
-            "importAndComplete complete imported=\(summary.imported) skipped=\(summary.skipped) failed=\(summary.failed)",
-        )
-        transferPhase = .waiting
-        notifyStateChanged()
+
+        setPhase(.waiting)
         await session.reportTransferCompletion(
             endpoint: endpoint,
             token: token,
-            alreadyInLibraryTrackCount: manifest.entries.count - missingEntries.count,
+            alreadyInLibraryTrackCount: alreadyInLibraryTrackCount,
         )
     }
 
     func isLikelyDisconnect(failureCount: Int, requestedCount: Int) -> Bool {
         failureCount > 3 && Double(failureCount) / Double(requestedCount) > 0.5
-    }
-
-    func receiverHandshakePayload() -> String? {
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .sortedKeys
-            let data = try encoder.encode(context.receiverHandshakeInfo)
-            let base64 = data.base64EncodedString()
-            var components = URLComponents()
-            components.scheme = "museamp"
-            components.host = "tv"
-            components.queryItems = [URLQueryItem(name: "data", value: base64)]
-            return components.url?.absoluteString
-        } catch {
-            AppLog.error(self, "receiverHandshakePayload failed error=\(error)")
-            return nil
-        }
-    }
-
-    func notifyStateChanged() {
-        onStateChanged()
     }
 }

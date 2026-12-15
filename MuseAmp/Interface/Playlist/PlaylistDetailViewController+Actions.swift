@@ -7,7 +7,6 @@
 
 import AlertController
 import MuseAmpDatabaseKit
-import MuseAmpPlayerKit
 import UIKit
 
 extension PlaylistDetailViewController {
@@ -20,9 +19,7 @@ extension PlaylistDetailViewController {
         ) { [weak self] name in
             guard let self else { return }
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                return
-            }
+            guard !trimmed.isEmpty else { return }
             store.renamePlaylist(id: playlistID, name: trimmed)
             title = trimmed
         }
@@ -38,39 +35,38 @@ extension PlaylistDetailViewController {
     }
 
     func refreshPlaylistSongs() {
-        guard let environment else { return }
         guard let playlist, !playlist.songs.isEmpty else { return }
-
-        let progress = AlertProgressIndicatorViewController(
-            title: "Refreshing",
-            message: "Fetching latest song data...",
-        )
-        present(progress, animated: true)
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let updated = await store.refreshSongs(in: playlistID, using: environment.apiClient)
-            progress.dismiss(animated: true) { [weak self] in
+        ProgressActionPresenter.run(
+            on: self,
+            title: String(localized: "Refreshing"),
+            message: String(localized: "Fetching latest song data..."),
+            action: { [store, playlistID, apiClient = environment.apiClient] in
+                await store.refreshSongs(in: playlistID, using: apiClient)
+            },
+            onSuccess: { [weak self] updated in
                 guard let self else { return }
                 refreshDownloadStateUI()
                 AppLog.info(self, "refreshPlaylistSongs completed playlistID=\(playlistID) updated=\(updated)")
-            }
-        }
+            },
+            onFailure: { _ in },
+        )
     }
 
     func downloadAllSongs() async {
-        guard let environment, let playlist else {
-            AppLog.warning(self, "downloadAllSongs missing environment or playlist playlistID=\(playlistID)")
+        guard let playlist else {
+            AppLog.warning(self, "downloadAllSongs missing playlist playlistID=\(playlistID)")
             return
         }
 
+        let apiClient = environment.apiClient
+        let apiBaseURL = apiClient.baseURL
         let requests = await withTaskGroup(of: SongDownloadRequest.self) { group in
             for entry in playlist.songs {
                 group.addTask {
-                    let albumID = await self.resolvedAlbumID(for: entry, apiClient: environment.apiClient)
+                    let albumID = await self.resolvedAlbumID(for: entry, apiClient: apiClient)
                     return entry.downloadRequest(
                         albumID: albumID ?? "unknown",
-                        apiBaseURL: environment.apiClient.baseURL,
+                        apiBaseURL: apiBaseURL,
                     )
                 }
             }
@@ -92,13 +88,10 @@ extension PlaylistDetailViewController {
     }
 
     func playSong(at index: Int) {
-        guard let environment,
-              let playlist,
-              playlist.songs.indices.contains(index),
-              let track = playbackTrack(for: playlist.songs[index])
-        else {
-            return
-        }
+        guard let playlist,
+              playlist.songs.indices.contains(index)
+        else { return }
+        let track = playbackTrack(for: playlist.songs[index])
         let allTracks = playlistPlaybackTracks()
         let startIndex = allTracks.firstIndex(of: track) ?? 0
         Task { @MainActor in
@@ -111,17 +104,7 @@ extension PlaylistDetailViewController {
     }
 
     func playlistPlaybackTracks() -> [PlaybackTrack] {
-        guard let playlist else {
-            return []
-        }
-        let tracks = playlist.songs.compactMap { playbackTrack(for: $0) }
-        if tracks.count != playlist.songs.count {
-            AppLog.warning(
-                self,
-                "playlistPlaybackTracks dropped tracks expected=\(playlist.songs.count) actual=\(tracks.count) playlistID=\(playlistID)",
-            )
-        }
-        return tracks
+        playlist?.songs.map(playbackTrack(for:)) ?? []
     }
 
     func availableTargetPlaylists(for entry: PlaylistEntry) -> [Playlist] {
@@ -131,7 +114,8 @@ extension PlaylistDetailViewController {
     }
 
     func confirmRemove(song: PlaylistEntry) {
-        presentConfirmationAlert(
+        ConfirmationAlertPresenter.present(
+            on: self,
             title: String(localized: "Move Out Song"),
             message: String(localized: "Move \"\(song.title)\" out of this playlist?"),
             confirmTitle: String(localized: "Move Out"),
@@ -141,19 +125,24 @@ extension PlaylistDetailViewController {
     }
 
     func confirmDeleteSong(_ song: PlaylistEntry) {
-        presentConfirmationAlert(
+        ConfirmationAlertPresenter.present(
+            on: self,
             title: String(localized: "Delete Song"),
             message: String(localized: "Delete \"\(song.title)\" from your saved songs? This cannot be undone."),
             confirmTitle: String(localized: "Delete Song"),
         ) { [weak self] in
-            self?.deleteSong(song)
+            guard let self else { return }
+            environment.libraryDatabase.removeTrack(trackID: song.trackID)
+            environment.playbackController.removeTracksFromQueue(trackIDs: [song.trackID])
+            removeSongFromPlaylist(song)
         }
     }
 
     func confirmRemoveDuplicateSongs() {
         let duplicateCount = store.duplicateSongCount(in: playlistID)
         guard duplicateCount > 0 else { return }
-        presentConfirmationAlert(
+        ConfirmationAlertPresenter.present(
+            on: self,
             title: String(localized: "Remove Duplicates"),
             message: String(localized: "Remove \(duplicateCount) duplicate songs from this playlist? The first added copy of each song is kept."),
             confirmTitle: String(localized: "Remove"),
@@ -164,36 +153,17 @@ extension PlaylistDetailViewController {
     }
 
     func removeSongFromPlaylist(_ song: PlaylistEntry) {
-        let currentSongs = playlist?.songs ?? []
-        guard let currentIndex = currentSongs.firstIndex(where: { $0.entryID == song.entryID }) else {
-            return
-        }
+        guard let currentIndex = playlist?.songs.firstIndex(where: { $0.entryID == song.entryID }) else { return }
         store.removeSong(at: currentIndex, from: playlistID)
 
-        let item = PlaylistDetailItem.song(entryID: song.entryID, trackID: song.trackID)
         var snapshot = dataSource.snapshot()
-        snapshot.deleteItems([item])
+        snapshot.deleteItems([.song(entryID: song.entryID, trackID: song.trackID)])
         dataSource.apply(snapshot, animatingDifferences: true)
         populateHeader()
     }
 
-    func deleteSong(_ song: PlaylistEntry) {
-        guard let environment else {
-            return
-        }
-
-        environment.musicLibraryTrackRemovalService.removeTrack(trackID: song.trackID)
-        environment.playbackController.removeTracksFromQueue(trackIDs: [song.trackID])
-        removeSongFromPlaylist(song)
-    }
-
     func exportItem(for entry: PlaylistEntry) -> SongExportItem? {
-        guard let environment,
-              let track = environment.libraryDatabase.trackOrNil(byID: entry.trackID)
-        else {
-            return nil
-        }
-
+        guard let track = environment.libraryDatabase.trackOrNil(byID: entry.trackID) else { return nil }
         return track.exportItem(
             paths: environment.paths,
             displayArtist: entry.artistName,
@@ -204,76 +174,13 @@ extension PlaylistDetailViewController {
     }
 
     func openAlbum(for entry: PlaylistEntry) {
-        guard let environment, let albumNavigationHelper else {
-            return
-        }
-
-        if let track = environment.libraryDatabase.trackOrNil(byID: entry.trackID),
-           track.albumID.isKnownAlbumID
-        {
-            let album = localCatalogAlbum(albumID: track.albumID, selectedTrack: track)
-            albumNavigationHelper.pushAlbumDetail(album: album, highlightSongs: [entry.trackID])
-            return
-        }
-
-        albumNavigationHelper.pushAlbumDetail(songID: entry.trackID, albumID: entry.albumID, albumName: entry.albumTitle ?? "", artistName: entry.artistName)
-    }
-
-    func isSongDownloaded(_ entry: PlaylistEntry) -> Bool {
-        environment?.downloadStore.isDownloaded(trackID: entry.trackID) ?? false
-    }
-
-    func localCatalogAlbum(albumID: String, selectedTrack: AudioTrackRecord) -> CatalogAlbum {
-        let albumTracks = localAlbumTracks(albumID: albumID).sortedInAlbumOrder()
-
-        let attributes = CatalogAlbumAttributes(
-            artistName: AlbumArtistResolver.albumArtistName(for: albumTracks) ?? selectedTrack.artistName,
-            name: selectedTrack.albumTitle.nilIfEmpty ?? selectedTrack.title,
-            trackCount: albumTracks.count,
-            releaseDate: selectedTrack.releaseDate,
-            genreNames: selectedTrack.genreName.map { [$0] },
-        )
-        let relationships = CatalogAlbumRelationships(
-            tracks: ResourceList(
-                href: nil,
-                next: nil,
-                data: albumTracks.map { $0.catalogSong() },
-            ),
-        )
-
-        return CatalogAlbum(
-            id: albumID,
-            type: "albums",
-            href: nil,
-            attributes: attributes,
-            relationships: relationships,
-        )
-    }
-
-    func localAlbumTracks(albumID: String) -> [AudioTrackRecord] {
-        guard let environment else {
-            return []
-        }
-        do {
-            return try environment.databaseManager.tracks(inAlbumID: albumID)
-        } catch {
-            AppLog.error(self, "localAlbumTracks failed albumID=\(albumID) error=\(error)")
-            return []
-        }
-    }
-
-    func presentConfirmationAlert(
-        title: String,
-        message: String,
-        confirmTitle: String,
-        action: @escaping () -> Void,
-    ) {
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: title,
-            message: message,
-            confirmTitle: confirmTitle,
-            onConfirm: action,
+        let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID)
+        let albumID = localTrack.flatMap { $0.albumID.isKnownAlbumID ? $0.albumID : nil } ?? entry.albumID
+        menus.albumNavigation.pushAlbumDetail(
+            songID: entry.trackID,
+            albumID: albumID,
+            albumName: localTrack?.albumTitle.nilIfEmpty ?? entry.albumTitle ?? "",
+            artistName: localTrack?.artistName.nilIfEmpty ?? entry.artistName,
         )
     }
 
@@ -284,25 +191,17 @@ extension PlaylistDetailViewController {
         guard let resolved = try? await apiClient.song(id: entry.trackID) else {
             return entry.albumID
         }
-        let albumID = resolved.relationships?.albums?.data.first?.id
-        return albumID.nilIfEmpty
+        return resolved.relationships?.albums?.data.first?.id.nilIfEmpty
     }
 
-    func generatedCoverImage(for playlist: Playlist, sideLength: CGFloat, shuffled: Bool = false) async -> UIImage? {
-        guard let environment else { return nil }
-        let apiBaseURL = environment.apiClient.baseURL
-        let paths = environment.paths
-        return await environment.playlistCoverArtworkCache.image(
+    func generatedCoverImage(for playlist: Playlist, sideLength: CGFloat, shuffled: Bool = false) async -> UIImage {
+        await environment.playlistCoverArtworkCache.cachedOrRenderedImage(
             for: playlist,
             sideLength: sideLength,
             scale: UIScreen.main.scale,
             shuffled: shuffled,
-        ) { entry, width, height in
-            let localURL = paths.artworkCacheURL(for: entry.trackID)
-            if FileManager.default.fileExists(atPath: localURL.path) {
-                return localURL
-            }
-            return APIClient.resolveMediaURL(entry.artworkURL, width: width, height: height, baseURL: apiBaseURL)
-        }
+            paths: environment.paths,
+            apiBaseURL: environment.apiClient.baseURL,
+        )
     }
 }

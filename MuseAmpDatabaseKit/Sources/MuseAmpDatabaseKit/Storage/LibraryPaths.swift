@@ -47,10 +47,6 @@ public struct LibraryPaths: Sendable {
         baseDirectory.appendingPathComponent("LibraryLyrics", isDirectory: true)
     }
 
-    public var legacyPlaylistURL: URL {
-        baseDirectory.appendingPathComponent("playlists.json", isDirectory: false)
-    }
-
     public var playbackStateURL: URL {
         baseDirectory.appendingPathComponent("playback-state.json", isDirectory: false)
     }

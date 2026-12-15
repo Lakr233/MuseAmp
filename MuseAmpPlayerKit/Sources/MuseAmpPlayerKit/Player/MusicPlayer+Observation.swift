@@ -36,19 +36,21 @@ extension MusicPlayer {
         }
     }
 
-    func setupItemEndObserver() {
-        guard itemEndObserver == nil else {
-            log(.verbose, "setupItemEndObserver ignored because observer already exists")
-            return
+    func observeItemEnd(for avItem: AVPlayerItem) {
+        if let obs = itemEndObserver {
+            NotificationCenter.default.removeObserver(obs)
         }
-        log(.verbose, "setting up item end observer")
+        itemEndGeneration &+= 1
+        let generation = itemEndGeneration
+        log(.verbose, "observing item end for current AVPlayerItem")
         itemEndObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
-            object: nil,
+            object: avItem,
             queue: .main,
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleItemEnd()
+                guard let self, itemEndGeneration == generation else { return }
+                handleItemEnd()
             }
         }
     }
@@ -64,20 +66,9 @@ extension MusicPlayer {
             log(.verbose, "restarting current track after end item=\(describe(item: currentItem))")
             loadAndPlay(currentItem, reason: .natural)
         case .queue, .off:
-            if let next = playbackQueue.advance() {
-                if engine.advanceToPreloadedItem() {
-                    log(.verbose, "gapless transition to preloaded item=\(describe(item: next))")
-                    continueWithCurrentEngineItem(next, reason: .natural)
-                } else {
-                    log(.verbose, "advancing to next item after end item=\(describe(item: next))")
-                    loadAndPlay(next, reason: .natural)
-                }
-            } else {
+            if !advanceToNext(reason: .natural) {
                 log(.info, "handleItemEnd reached end of queue")
-                delegate?.musicPlayerDidReachEndOfQueue(self)
-                if repeatMode == .off {
-                    stop()
-                }
+                finishEndOfQueue(shouldStop: repeatMode == .off)
             }
         }
     }
@@ -139,6 +130,11 @@ extension MusicPlayer {
 
     func teardownItemObservers() {
         log(.verbose, "tearing down item observers")
+        if let obs = itemEndObserver {
+            NotificationCenter.default.removeObserver(obs)
+            itemEndObserver = nil
+        }
+        itemEndGeneration &+= 1
         statusObservation?.invalidate()
         statusObservation = nil
         bufferEmptyObservation?.invalidate()
@@ -152,11 +148,6 @@ extension MusicPlayer {
             log(.verbose, "removing time observer")
             engine.removeTimeObserver(obs)
             timeObserver = nil
-        }
-        if let obs = itemEndObserver {
-            log(.verbose, "removing item end observer")
-            NotificationCenter.default.removeObserver(obs)
-            itemEndObserver = nil
         }
         teardownItemObservers()
     }

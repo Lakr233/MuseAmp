@@ -8,7 +8,6 @@
 import Foundation
 import Kingfisher
 import MuseAmpDatabaseKit
-import UIKit
 
 extension AppEnvironment {
     /// Opens the journal in the default library at launch, so work that runs
@@ -18,17 +17,14 @@ extension AppEnvironment {
     }
 
     static func initializeDatabaseManagerSynchronously(
-        apiBaseURL: URL = AppPreferences.defaultAPIBaseURL,
         baseDirectory: URL? = nil,
     ) throws -> DatabaseManager {
         let paths = LibraryPaths(baseDirectory: baseDirectory)
         AppLog.bootstrap(with: paths)
-        let apiClient = APIClient(baseURL: apiBaseURL)
         let metadataReader = EmbeddedMetadataReader()
         let manager = DatabaseManager(
             baseDirectory: paths.baseDirectory,
             dependencies: makeRuntimeDependencies(
-                apiClient: apiClient,
                 metadataReader: metadataReader,
                 paths: paths,
             ),
@@ -49,39 +45,11 @@ extension AppEnvironment {
         return manager
     }
 
-    static func initializeDatabaseManager(
-        apiBaseURL: URL = AppPreferences.defaultAPIBaseURL,
-        baseDirectory: URL? = nil,
-    ) async throws -> DatabaseManager {
-        try initializeDatabaseManagerSynchronously(
-            apiBaseURL: apiBaseURL,
-            baseDirectory: baseDirectory,
-        )
-    }
-
     static func makeRuntimeDependencies(
-        apiClient: APIClient,
         metadataReader: EmbeddedMetadataReader,
         paths: LibraryPaths,
     ) -> RuntimeDependencies {
         RuntimeDependencies(
-            resolveDownloadURL: { trackID in
-                let playback = try await apiClient.playback(id: trackID)
-                guard let resolvedURL = URL(string: playback.playbackURL) else {
-                    throw NSError(domain: "AppEnvironment", code: 1)
-                }
-                return resolvedURL
-            },
-            requestHeaders: { _ in
-                [:]
-            },
-            fetchLyrics: { trackID in
-                try await apiClient.lyrics(id: trackID)
-            },
-            fetchArtworkData: { artworkURL in
-                let (data, _) = try await URLSession.shared.data(for: URLRequest(url: artworkURL))
-                return data.isEmpty ? nil : data
-            },
             inspectAudioFile: { fileURL in
                 let relativePath = paths.relativeAudioPath(for: fileURL)
                 let pathParts = relativePath.split(separator: "/", maxSplits: 1).map(String.init)
@@ -122,11 +90,6 @@ extension AppEnvironment {
                     embeddedArtwork: artwork,
                 )
             },
-            setScreenAwake: { shouldKeepAwake in
-                DispatchQueue.main.async {
-                    UIApplication.shared.isIdleTimerDisabled = shouldKeepAwake
-                }
-            },
         )
     }
 
@@ -155,5 +118,46 @@ extension AppEnvironment {
         cache.diskStorage.config.sizeLimit = 500 * 1024 * 1024
 
         KingfisherManager.shared.defaultOptions += [.backgroundDecode]
+    }
+}
+
+/// Boots the shared `AppEnvironment` once per process. The app window and
+/// the CarPlay screen can each connect first, and either may connect alone,
+/// so both ask this loader and receive the same environment.
+@MainActor
+final class AppEnvironmentLoader {
+    private var loadTask: Task<AppEnvironment, any Error>?
+
+    private(set) var environment: AppEnvironment?
+
+    func load() async throws -> AppEnvironment {
+        if let environment {
+            return environment
+        }
+        let task = loadTask ?? makeLoadTask()
+        loadTask = task
+        do {
+            return try await task.value
+        } catch {
+            if loadTask == task {
+                loadTask = nil
+            }
+            throw error
+        }
+    }
+
+    private func makeLoadTask() -> Task<AppEnvironment, any Error> {
+        Task { @MainActor [weak self] in
+            let manager = try AppEnvironment.initializeDatabaseManagerSynchronously()
+            let environment = AppEnvironment(databaseManager: manager)
+            self?.environment = environment
+            AppLog.info("AppEnvironmentLoader", "environment ready")
+            Task { @MainActor [environment] in
+                _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
+                environment.downloadManager.reconcileOnLaunch()
+                environment.backfillTrackTagsIfNeeded()
+            }
+            return environment
+        }
     }
 }

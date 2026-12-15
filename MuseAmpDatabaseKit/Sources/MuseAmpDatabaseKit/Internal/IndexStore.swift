@@ -9,6 +9,8 @@ import Foundation
 @preconcurrency import WCDBSwift
 
 struct IndexStore {
+    private static let metaTableName = "index_meta"
+
     private let database: WCDBSwift.Database
     private let logger: DatabaseLogger
 
@@ -20,36 +22,20 @@ struct IndexStore {
 
     private func createTablesIfNeeded() throws {
         try database.create(table: TrackRow.tableName, of: TrackRow.self)
-        try database.create(table: IndexMetaRow.tableName, of: IndexMetaRow.self)
+        try database.create(table: Self.metaTableName, of: MetaRow.self)
     }
 
     func schemaVersion() throws -> Int? {
-        try metaInt(for: "schema_version")
+        try database.metaInt(in: Self.metaTableName, for: "schema_version")
     }
 
     func formatVersion() throws -> Int? {
-        try metaInt(for: "format_version")
+        try database.metaInt(in: Self.metaTableName, for: "format_version")
     }
 
     func setSchemaVersions(schema: Int, format: Int) throws {
-        try setMetaValue(String(schema), for: "schema_version")
-        try setMetaValue(String(format), for: "format_version")
-    }
-
-    func setLastRebuild(timestamp: Date) throws {
-        try setMetaValue(String(timestamp.timeIntervalSince1970), for: "last_rebuild_timestamp")
-        try setMetaValue("1", for: "last_rebuild_succeeded")
-    }
-
-    func lastRebuildTimestamp() throws -> Date? {
-        guard let value = try metaString(for: "last_rebuild_timestamp"), let interval = Double(value) else {
-            return nil
-        }
-        return Date(timeIntervalSince1970: interval)
-    }
-
-    func lastRebuildSucceeded() throws -> Bool {
-        try metaString(for: "last_rebuild_succeeded") == "1"
+        try database.setMetaValue(String(schema), in: Self.metaTableName, for: "schema_version")
+        try database.setMetaValue(String(format), in: Self.metaTableName, for: "format_version")
     }
 
     func allTracks() throws -> [AudioTrackRecord] {
@@ -76,33 +62,6 @@ struct IndexStore {
             where: TrackRow.Properties.albumID == albumID,
         )
         return rows.map { $0.toModel() }.sortedInAlbumOrder()
-    }
-
-    func recentTracks(limit: Int) throws -> [AudioTrackRecord] {
-        let rows: [TrackRow] = try database.getObjects(
-            fromTable: TrackRow.tableName,
-            orderBy: [TrackRow.Properties.updatedAt.order(.descending)],
-            limit: limit,
-        )
-        return rows.map { $0.toModel() }
-    }
-
-    func searchTracks(query: String, limit: Int) throws -> [AudioTrackRecord] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return []
-        }
-
-        let pattern = "%\(trimmed)%"
-        let rows: [TrackRow] = try database.getObjects(
-            fromTable: TrackRow.tableName,
-            where: TrackRow.Properties.title.like(pattern)
-                || TrackRow.Properties.artistName.like(pattern)
-                || TrackRow.Properties.albumTitle.like(pattern),
-            orderBy: [TrackRow.Properties.title.order(.ascending)],
-            limit: limit,
-        )
-        return rows.map { $0.toModel() }
     }
 
     func listAlbums(artworkFileExists: (String) -> Bool) throws -> [AlbumGroup] {
@@ -181,13 +140,13 @@ struct IndexStore {
         try database.run(transaction: { _ in
             for (trackID, tags) in tagsByTrackID {
                 if let albumArtistName = tags.albumArtistName {
-                    try fillColumn(TrackRow.Properties.albumArtistName, with: albumArtistName, trackID: trackID)
+                    try updateColumn(.albumArtistName, to: albumArtistName, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.albumArtistName.isNull())
                 }
                 if let trackNumber = tags.trackNumber {
-                    try fillColumn(TrackRow.Properties.trackNumber, with: trackNumber, trackID: trackID)
+                    try updateColumn(.trackNumber, to: trackNumber, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.trackNumber.isNull())
                 }
                 if let discNumber = tags.discNumber {
-                    try fillColumn(TrackRow.Properties.discNumber, with: discNumber, trackID: trackID)
+                    try updateColumn(.discNumber, to: discNumber, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.discNumber.isNull())
                 }
             }
         })
@@ -205,10 +164,10 @@ struct IndexStore {
         try database.run(transaction: { _ in
             for (trackID, repair) in repairs {
                 if let change = repair.track {
-                    try replaceColumn(TrackRow.Properties.trackNumber, change: change, trackID: trackID)
+                    try updateColumn(.trackNumber, to: change.position, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.trackNumber == change.stale)
                 }
                 if let change = repair.disc {
-                    try replaceColumn(TrackRow.Properties.discNumber, change: change, trackID: trackID)
+                    try updateColumn(.discNumber, to: change.position, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.discNumber == change.stale)
                 }
             }
         })
@@ -219,33 +178,27 @@ struct IndexStore {
     /// `DatabaseManager.tagBackfillVersion`). Version 1 was stored under its
     /// own key.
     func tagBackfillVersion() throws -> Int {
-        if let version = try metaInt(for: "tag_backfill_version") {
+        if let version = try database.metaInt(in: Self.metaTableName, for: "tag_backfill_version") {
             return version
         }
-        return try metaString(for: "album_artist_backfill_version") == "1" ? 1 : 0
+        return try database.metaString(in: Self.metaTableName, for: "album_artist_backfill_version") == "1" ? 1 : 0
     }
 
     func setTagBackfillVersion(_ version: Int) throws {
-        try setMetaValue(String(version), for: "tag_backfill_version")
+        try database.setMetaValue(String(version), in: Self.metaTableName, for: "tag_backfill_version")
     }
 
-    private func replaceColumn(_ column: TrackRow.Properties, change: TrackNumberRepair.Change, trackID: String) throws {
-        let row: [ColumnEncodable?] = [change.position]
+    private func updateColumn(
+        _ column: TrackRow.Properties,
+        to value: any ColumnEncodable,
+        where condition: any ExpressionConvertible,
+    ) throws {
+        let row: [(any ColumnEncodable)?] = [value]
         try database.update(
             table: TrackRow.tableName,
             on: column,
             with: row,
-            where: TrackRow.Properties.trackID == trackID && column == change.stale,
-        )
-    }
-
-    private func fillColumn(_ column: TrackRow.Properties, with value: ColumnEncodable, trackID: String) throws {
-        let row: [ColumnEncodable?] = [value]
-        try database.update(
-            table: TrackRow.tableName,
-            on: column,
-            with: row,
-            where: TrackRow.Properties.trackID == trackID && column.isNull(),
+            where: condition,
         )
     }
 
@@ -269,39 +222,6 @@ struct IndexStore {
         try database.delete(
             fromTable: TrackRow.tableName,
             where: TrackRow.Properties.trackID == trackID,
-        )
-    }
-
-    func deleteAlbum(albumID: String) throws {
-        try database.delete(
-            fromTable: TrackRow.tableName,
-            where: TrackRow.Properties.albumID == albumID,
-        )
-    }
-
-    func clearTracks() throws {
-        try database.delete(fromTable: TrackRow.tableName)
-    }
-
-    private func metaString(for key: String) throws -> String? {
-        let row: IndexMetaRow? = try database.getObject(
-            fromTable: IndexMetaRow.tableName,
-            where: IndexMetaRow.Properties.key == key,
-        )
-        return row?.value
-    }
-
-    private func metaInt(for key: String) throws -> Int? {
-        guard let value = try metaString(for: key) else {
-            return nil
-        }
-        return Int(value)
-    }
-
-    private func setMetaValue(_ value: String, for key: String) throws {
-        try database.insertOrReplace(
-            IndexMetaRow(key: key, value: value),
-            intoTable: IndexMetaRow.tableName,
         )
     }
 }

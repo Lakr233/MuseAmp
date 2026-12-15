@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import MuseAmpDatabaseKit
 import UIKit
 
@@ -20,18 +19,12 @@ extension PlaylistDetailViewController {
     func buildOptionsMenu() -> UIMenu {
         var sections: [UIMenuElement] = []
 
-        if let playbackMenuProvider,
-           let playbackSection = MenuSectionProvider.inline(
-               playbackMenuProvider.listPrimaryActions(
-                   tracksProvider: { [weak self] in
-                       self?.playlistPlaybackTracks() ?? []
-                   },
-                   sourceProvider: { [weak self] in
-                       .playlist(self?.playlistID ?? UUID())
-                   },
-               ),
-           )
-        {
+        if let playbackSection = MenuSectionProvider.inline(
+            menus.playback.listPrimaryActions(
+                tracksProvider: { [weak self] in self?.playlistPlaybackTracks() ?? [] },
+                sourceProvider: { [weak self] in .playlist(self?.playlistID ?? UUID()) },
+            ),
+        ) {
             sections.append(playbackSection)
         }
 
@@ -46,21 +39,15 @@ extension PlaylistDetailViewController {
                     barButtonItem: navigationItem.rightBarButtonItem,
                 )
             },
-            UIAction(
+        ]
+        if playlist?.isLikedSongsPlaylist != true {
+            playlistActions.append(UIAction(
                 title: String(localized: "Rename"),
                 image: UIImage(systemName: "pencil"),
             ) { [weak self] _ in
                 self?.showRenameAlert()
-            },
-        ]
-
-        if playlist?.isLikedSongsPlaylist == true {
-            playlistActions.removeAll { action in
-                guard let action = action as? UIAction else { return false }
-                return action.title == String(localized: "Rename")
-            }
+            })
         }
-
         if let renameSection = MenuSectionProvider.inline(playlistActions) {
             sections.append(renameSection)
         }
@@ -73,7 +60,7 @@ extension PlaylistDetailViewController {
             sections.append(downloadSection)
         }
 
-        if environment != nil, let refreshSection = MenuSectionProvider.inline([
+        if let refreshSection = MenuSectionProvider.inline([
             UIAction(
                 title: String(localized: "Refresh"),
                 image: UIImage(systemName: "arrow.clockwise"),
@@ -94,7 +81,6 @@ extension PlaylistDetailViewController {
                 updateOptionsMenu()
             },
         ]
-
         if store.duplicateSongCount(in: playlistID) > 0 {
             organizeActions.append(UIAction(
                 title: String(localized: "Remove Duplicates"),
@@ -103,7 +89,6 @@ extension PlaylistDetailViewController {
                 self?.confirmRemoveDuplicateSongs()
             })
         }
-
         if let organizeSection = MenuSectionProvider.inline(organizeActions) {
             sections.append(organizeSection)
         }
@@ -112,31 +97,33 @@ extension PlaylistDetailViewController {
     }
 
     func buildCoverMenu() -> UIMenu {
-        let showCoverAction = UIAction(
-            title: String(localized: "Show Cover"),
-            image: UIImage(systemName: "photo.on.rectangle"),
-            attributes: canPreviewCover ? [] : .disabled,
-        ) { [weak self] _ in
-            self?.showCoverPreview()
-        }
+        let canPreviewCover = playlist.map { $0.coverImageData != nil || !$0.songs.isEmpty } ?? false
+        let canRegenerateCover = playlist.map { $0.coverImageData == nil && !$0.songs.isEmpty } ?? false
 
-        let changeCoverAction = UIAction(
-            title: String(localized: "Change Cover"),
-            image: UIImage(systemName: "photo"),
-        ) { [weak self] _ in
-            self?.showImagePicker()
-        }
-
-        var children: [UIMenuElement] = [showCoverAction, changeCoverAction]
+        var children: [UIMenuElement] = [
+            UIAction(
+                title: String(localized: "Show Cover"),
+                image: UIImage(systemName: "photo.on.rectangle"),
+                attributes: canPreviewCover ? [] : .disabled,
+            ) { [weak self] _ in
+                self?.showCoverPreview()
+            },
+            UIAction(
+                title: String(localized: "Change Cover"),
+                image: UIImage(systemName: "photo"),
+            ) { [weak self] _ in
+                self?.showImagePicker()
+            },
+        ]
 
         if canRegenerateCover {
-            let regenerateAction = UIAction(
+            children.append(UIAction(
                 title: String(localized: "Regenerate Cover"),
                 image: UIImage(systemName: "arrow.triangle.2.circlepath"),
             ) { [weak self] _ in
-                self?.regenerateCover()
-            }
-            children.append(regenerateAction)
+                guard let self, let playlist, !playlist.songs.isEmpty else { return }
+                loadGeneratedHeaderCover(for: playlist, invalidateCache: true)
+            })
         }
 
         return UIMenu(
@@ -147,84 +134,27 @@ extension PlaylistDetailViewController {
     }
 
     func buildDownloadSection() -> UIMenu? {
-        guard let playlist, !playlist.songs.isEmpty, let environment else {
-            return nil
-        }
-
+        guard let playlist, !playlist.songs.isEmpty else { return nil }
         let allDownloaded = playlist.songs.allSatisfy { environment.downloadStore.isDownloaded(trackID: $0.trackID) }
-        let action = DownloadMenuProvider.downloadAllAction(
-            allDownloaded: allDownloaded,
-        ) { [weak self] in
+        let action = DownloadMenuProvider.downloadAllAction(allDownloaded: allDownloaded) { [weak self] in
             Task { await self?.downloadAllSongs() }
         }
-
         return MenuSectionProvider.inline([action])
     }
 
-    var canPreviewCover: Bool {
-        guard let playlist else {
-            return false
-        }
-        return playlist.coverImageData != nil || !playlist.songs.isEmpty
-    }
-
-    var canRegenerateCover: Bool {
-        guard let playlist, environment != nil else {
-            return false
-        }
-        return playlist.coverImageData == nil && !playlist.songs.isEmpty
-    }
-
-    func regenerateCover() {
-        guard let environment, let playlist, !playlist.songs.isEmpty else {
-            return
-        }
-
-        headerCoverTask?.cancel()
-        headerArtworkImage = nil
-        reloadHeaderCell()
-
-        headerCoverTask = Task { @MainActor [weak self, playlist] in
-            guard let self else { return }
-
-            await environment.playlistCoverArtworkCache.invalidateCache(for: playlist)
-
-            guard let image = await generatedCoverImage(for: playlist, sideLength: 200, shuffled: true) else {
-                return
-            }
-
-            guard !Task.isCancelled, playlistID == playlist.id else {
-                return
-            }
-
-            headerArtworkImage = image
-            reloadHeaderCell()
-            AppLog.info(self, "regenerateCover completed playlistID=\(playlist.id)")
-        }
-    }
-
     func showCoverPreview() {
-        guard let playlist else {
-            return
-        }
+        guard let playlist else { return }
 
         if let coverData = playlist.coverImageData, let image = UIImage(data: coverData) {
             coverPreviewPresenter.present(image: image, fileName: "\(playlist.name) Cover")
             return
         }
-
-        guard !playlist.songs.isEmpty else {
-            return
-        }
+        guard !playlist.songs.isEmpty else { return }
 
         Task { @MainActor [weak self, playlist] in
             guard let self else { return }
-            guard let image = await generatedCoverImage(for: playlist, sideLength: 1200) else { return }
-
-            guard !Task.isCancelled, playlistID == playlist.id else {
-                return
-            }
-
+            let image = await generatedCoverImage(for: playlist, sideLength: 1200)
+            guard !Task.isCancelled, playlistID == playlist.id else { return }
             coverPreviewPresenter.present(image: image, fileName: "\(playlist.name) Cover")
         }
     }

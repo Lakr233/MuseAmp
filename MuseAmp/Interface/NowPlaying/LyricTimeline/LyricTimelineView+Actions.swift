@@ -5,6 +5,7 @@
 //  Created by qaq on 14/4/2026.
 //
 
+import SwifterSwift
 import UIKit
 
 // MARK: - Actions
@@ -25,7 +26,7 @@ extension LyricTimelineView {
 
     func seekToLine(at row: Int) {
         guard items.indices.contains(row),
-              let time = Self.seekTime(for: items[row], in: currentTimeline())
+              let time = Self.seekTime(for: items[row], in: renderedTimeline)
         else { return }
         environment.playbackController.seek(to: time)
         environment.playbackController.play()
@@ -46,7 +47,7 @@ extension LyricTimelineView {
         case let .line(index, text, _):
             lineIndex = index
             lineText = text
-            if let time = Self.seekTime(for: item, in: currentTimeline()) {
+            if let time = Self.seekTime(for: item, in: renderedTimeline) {
                 lineTime = time
                 allowedInteractionTypes.insert(.playFromLine)
             }
@@ -70,11 +71,9 @@ extension LyricTimelineView {
 
     func presentLyricSelectionSheet(lyrics: [String], activeIndex: Int?) {
         guard !lyrics.isEmpty else { return }
-        guard let viewController = sequence(first: self as UIResponder, next: \.next)
-            .compactMap({ $0 as? UIViewController })
-            .first
+        guard let viewController = parentViewController,
+              viewController.presentedViewController == nil
         else { return }
-        guard viewController.presentedViewController == nil else { return }
 
         let controller = LyricSelectionSheetViewController(lyrics: lyrics, activeIndex: activeIndex)
         let nav = UINavigationController(rootViewController: controller)
@@ -83,10 +82,6 @@ extension LyricTimelineView {
             sheet.prefersGrabberVisible = true
         }
         viewController.present(nav, animated: true)
-    }
-
-    private func currentTimeline() -> LyricTimeline? {
-        renderedTimeline
     }
 
     private struct LyricSelectionContext {

@@ -101,7 +101,6 @@ extension LiveFixtureTests {
             limit: 3,
             offset: 0,
             cacheSearchResponses: false,
-            prefetchSongMetadata: false,
         )
 
         let songs = try #require(response.results.songs)
@@ -139,7 +138,6 @@ extension LiveFixtureTests {
             limit: 2,
             offset: 0,
             cacheSearchResponses: false,
-            prefetchSongMetadata: false,
         )
 
         let albums = try #require(response.results.albums)
@@ -169,7 +167,6 @@ extension LiveFixtureTests {
             limit: 2,
             offset: 0,
             cacheSearchResponses: false,
-            prefetchSongMetadata: false,
         )
 
         let artists = try #require(response.results.artists)
@@ -196,7 +193,6 @@ extension LiveFixtureTests {
             limit: 5,
             offset: 0,
             cacheSearchResponses: false,
-            prefetchSongMetadata: false,
         )
 
         #expect(response.results.songs?.data.isEmpty == true)

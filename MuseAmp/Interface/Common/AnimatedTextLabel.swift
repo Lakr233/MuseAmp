@@ -2,6 +2,8 @@ import UIKit
 
 @MainActor
 class AnimatedTextLabel: UILabel {
+    private static let textChangeAnimationDuration: TimeInterval = 0.18
+
     var disablesAnimations = false {
         didSet {
             if disablesAnimations {
@@ -10,51 +12,28 @@ class AnimatedTextLabel: UILabel {
         }
     }
 
-    var textChangeAnimationDuration: TimeInterval = 0.18
-
     override var text: String? {
         didSet {
-            animateTextTransition(
-                previousValue: oldValue,
-                currentValue: text,
-            )
+            animateTextTransition(previousValue: oldValue, currentValue: text)
         }
     }
 
     override var attributedText: NSAttributedString? {
         didSet {
-            animateTextTransition(
-                previousValue: oldValue?.string,
-                currentValue: attributedText?.string,
-            )
+            animateTextTransition(previousValue: oldValue?.string, currentValue: attributedText?.string)
         }
     }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
-    }
-
-    private func animateTextTransition(
-        previousValue: String?,
-        currentValue: String?,
-    ) {
-        guard previousValue != currentValue else {
-            return
-        }
-        guard !disablesAnimations, window != nil else {
+    private func animateTextTransition(previousValue: String?, currentValue: String?) {
+        guard previousValue != currentValue, !disablesAnimations, window != nil else {
             return
         }
 
-        UIView.transition(
+        Interface.transition(
             with: self,
-            duration: textChangeAnimationDuration,
-            options: [.transitionCrossDissolve, .allowAnimatedContent, .beginFromCurrentState],
-            animations: nil,
+            duration: Self.textChangeAnimationDuration,
+            options: [.transitionCrossDissolve, .allowAnimatedContent],
+            animations: {},
         )
     }
 }

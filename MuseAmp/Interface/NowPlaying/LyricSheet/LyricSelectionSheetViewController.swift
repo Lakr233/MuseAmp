@@ -10,14 +10,11 @@ import Then
 import UIKit
 
 final class LyricSelectionSheetViewController: UIViewController {
-    private enum Animation {
-        static let duration: TimeInterval = 1.0
-        static let damping: CGFloat = 1.05
-        static let initialVelocity: CGFloat = 0.75
-    }
-
     private let lyrics: [String]
     private let initialActiveIndex: Int?
+    #if os(iOS)
+        private let feedbackGenerator = UINotificationFeedbackGenerator()
+    #endif
     private let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain).then {
         $0.backgroundColor = .clear
         $0.separatorStyle = .none
@@ -116,24 +113,13 @@ final class LyricSelectionSheetViewController: UIViewController {
         let accentColor = UIColor(named: "AccentColor") ?? .tintColor
 
         let hasSelection = !(tableView.indexPathsForSelectedRows?.isEmpty ?? true)
-        if hasSelection {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(
-                image: UIImage(systemName: "doc.on.doc.fill"),
-                style: .plain,
-                target: self,
-                action: #selector(copySelectedLyrics),
-            ).then {
-                $0.tintColor = accentColor
-            }
-        } else {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(
-                image: UIImage(systemName: "checkmark"),
-                style: .done,
-                target: self,
-                action: #selector(dismissSheet),
-            ).then {
-                $0.tintColor = accentColor
-            }
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: hasSelection ? "doc.on.doc.fill" : "checkmark"),
+            style: hasSelection ? .plain : .done,
+            target: self,
+            action: hasSelection ? #selector(copySelectedLyrics) : #selector(dismissSheet),
+        ).then {
+            $0.tintColor = accentColor
         }
     }
 
@@ -161,7 +147,9 @@ final class LyricSelectionSheetViewController: UIViewController {
 
         UIPasteboard.general.string = selectedLyrics.joined(separator: "\n")
         AppLog.info(self, "copySelectedLyrics count=\(selectedLyrics.count)")
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #if os(iOS)
+            feedbackGenerator.notificationOccurred(.success)
+        #endif
         dismiss(animated: true)
     }
 }

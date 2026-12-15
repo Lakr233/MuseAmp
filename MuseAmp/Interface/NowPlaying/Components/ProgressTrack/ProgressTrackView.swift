@@ -5,9 +5,6 @@ import UIKit
 final class ProgressTrackView: UIView {
     private static let scrubCommitCooldown: TimeInterval = 0.5
 
-    private let trackColor = UIColor(white: 1.0, alpha: 0.1)
-    private let fillColor = UIColor(white: 1.0, alpha: 1.0)
-
     private(set) var isScrubbing = false
 
     var progress: CGFloat = 0 {
@@ -21,28 +18,25 @@ final class ProgressTrackView: UIView {
     private let playbackController: PlaybackController
     private var cancellables: Set<AnyCancellable> = []
     private let feedbackGenerator = UIImpactFeedbackGenerator(style: .soft)
-    private let fillView: UIView
+    private let fillView = UIView()
     private var currentTrackID = ""
     private var currentDuration: TimeInterval = 0
     private var appliedProgress: CGFloat = 0
     private var scrubbingProgress: CGFloat = 0
     private var scrubCommitCooldownDeadline: Date = .distantPast
-    private lazy var panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
 
     init(playbackController: PlaybackController) {
         self.playbackController = playbackController
-        fillView = UIView()
-        fillView.clipsToBounds = true
-        fillView.layer.cornerCurve = .continuous
-        fillView.layer.cornerRadius = 4
         super.init(frame: .zero)
-        clipsToBounds = true
-        layer.cornerCurve = .continuous
-        layer.cornerRadius = 4
-        backgroundColor = trackColor
-        fillView.backgroundColor = fillColor
+        for view in [self, fillView] {
+            view.clipsToBounds = true
+            view.layer.cornerCurve = .continuous
+            view.layer.cornerRadius = 4
+        }
+        backgroundColor = UIColor(white: 1.0, alpha: 0.1)
+        fillView.backgroundColor = .white
         addSubview(fillView)
-        addGestureRecognizer(panGesture)
+        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
         bindDataSource()
     }
 
@@ -52,8 +46,7 @@ final class ProgressTrackView: UIView {
     }
 
     override func point(inside point: CGPoint, with _: UIEvent?) -> Bool {
-        let expandedBounds = bounds.insetBy(dx: -16, dy: -16)
-        return expandedBounds.contains(point)
+        bounds.insetBy(dx: -16, dy: -16).contains(point)
     }
 
     override func layoutSubviews() {
@@ -70,11 +63,9 @@ final class ProgressTrackView: UIView {
 
     private func applyPlaybackState(trackID: String, currentTime: TimeInterval, duration: TimeInterval) {
         let trackDidChange = currentTrackID != trackID
-        let progressValue: CGFloat = if duration > 0 {
-            CGFloat(min(max(currentTime / duration, 0), 1))
-        } else {
-            0
-        }
+        let progressValue: CGFloat = duration > 0
+            ? CGFloat(min(max(currentTime / duration, 0), 1))
+            : 0
 
         if trackDidChange {
             isScrubbing = false
@@ -92,9 +83,8 @@ final class ProgressTrackView: UIView {
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-        guard let p = progress(for: gesture) else {
-            return
-        }
+        guard bounds.width > 0 else { return }
+        let clampedProgress = min(max(gesture.location(in: self).x / bounds.width, 0), 1)
 
         switch gesture.state {
         case .began:
@@ -104,35 +94,21 @@ final class ProgressTrackView: UIView {
             feedbackGenerator.prepare()
             feedbackGenerator.impactOccurred(intensity: 0.8)
         case .changed:
-            updateScrubbingProgress(p)
+            scrubbingProgress = clampedProgress
+            updateFillLayout()
         case .ended:
             isScrubbing = false
-            updateScrubbingProgress(p)
+            scrubbingProgress = clampedProgress
+            updateFillLayout()
             feedbackGenerator.impactOccurred(intensity: 0.55)
             scrubCommitCooldownDeadline = Date().addingTimeInterval(Self.scrubCommitCooldown)
-            guard currentDuration > 0 else {
-                return
-            }
+            guard currentDuration > 0 else { return }
             playbackController.seek(to: currentDuration * scrubbingProgress)
         case .cancelled, .failed:
-            isScrubbing = false
-            scrubbingProgress = appliedProgress
-            updateFillLayout()
+            cancelScrubbing()
         default:
             break
         }
-    }
-
-    private func updateScrubbingProgress(_ p: CGFloat) {
-        let clamped = min(max(p, 0), 1)
-        scrubbingProgress = clamped
-        updateFillLayout()
-    }
-
-    private func progress(for gesture: UIGestureRecognizer) -> CGFloat? {
-        guard bounds.width > 0 else { return nil }
-        let location = gesture.location(in: self)
-        return min(max(location.x / bounds.width, 0), 1)
     }
 
     private func bindDataSource() {

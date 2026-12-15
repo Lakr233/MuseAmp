@@ -31,18 +31,7 @@ final class LyricsService {
         try await apiClient.lyrics(id: trackID)
     }
 
-    /// Loads lyrics for a track: tries cache first, falls back to network fetch.
-    /// Designed to be passed as the `lyricsLoader` closure to `LyricTimelineView.bindDataSource`.
-    func loadLyrics(for trackID: String) async -> String? {
-        do {
-            return try await loadLyricsThrowing(for: trackID)
-        } catch {
-            AppLog.error(self, "loadLyrics failed trackID=\(trackID) error=\(error)")
-            return nil
-        }
-    }
-
-    /// Same as `loadLyrics(for:)` but surfaces fetch failures to the caller so a
+    /// Loads lyrics for a track, surfacing fetch failures to the caller so a
     /// transient network error can be retried instead of rendering as "no lyrics".
     ///
     /// Order: cached lyrics, then the lyrics embedded in the downloaded file
@@ -144,7 +133,7 @@ final class LyricsService {
     }
 
     func persistLyricsIfDownloaded(_ lyrics: String, for trackID: String) {
-        guard database.hasTrack(byID: trackID) else {
+        guard database.trackOrNil(byID: trackID) != nil else {
             return
         }
         do {

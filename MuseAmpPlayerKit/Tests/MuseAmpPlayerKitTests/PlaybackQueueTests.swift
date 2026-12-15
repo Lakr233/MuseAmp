@@ -67,7 +67,7 @@ struct PlaybackQueueTests {
         var queue = PlaybackQueue()
         let items = Self.makeItems(2)
         queue.load(items: items, startIndex: 0, shuffle: false)
-        queue.setRepeatMode(.queue)
+        queue.repeatMode = .queue
 
         _ = queue.advance() // items[1]
         let result = queue.advance() // recycle
@@ -177,19 +177,6 @@ struct PlaybackQueueTests {
 
         let removed = queue.remove(id: "track-0")
         #expect(removed == nil) // can't remove currently playing
-    }
-
-    @Test func `move reorders upcoming`() {
-        var queue = PlaybackQueue()
-        let items = Self.makeItems(5)
-        queue.load(items: items, startIndex: 0, shuffle: false)
-
-        // upcoming is [1,2,3,4], move index 0 to index 2
-        queue.move(from: 0, to: 2)
-        let upcoming = queue.upcoming
-        #expect(upcoming[0] == items[2])
-        #expect(upcoming[1] == items[3])
-        #expect(upcoming[2] == items[1])
     }
 
     @Test func `clear upcoming empties only upcoming`() {

@@ -7,9 +7,7 @@
 
 import Combine
 import Foundation
-import Kingfisher
 import MuseAmpDatabaseKit
-import UIKit
 
 final class AppEnvironment {
     let paths: LibraryPaths
@@ -18,8 +16,6 @@ final class AppEnvironment {
     let libraryDatabase: MusicLibraryDatabase
     let metadataReader: EmbeddedMetadataReader
     let lyricsCacheStore: LyricsCacheStore
-    let libraryIndexer: SongLibraryIndexer
-    let musicLibraryTrackRemovalService: MusicLibraryTrackRemovalService
     let networkMonitor: NetworkMonitor
     let playlistStore: PlaylistStore
     let downloadStore: DownloadStore
@@ -33,7 +29,7 @@ final class AppEnvironment {
     let trackArtworkRepairService: TrackArtworkRepairService
     let screenAwakeCoordinator: ScreenAwakeCoordinator
 
-    var cancellables: Set<AnyCancellable> = []
+    private var cancellables: Set<AnyCancellable> = []
 
     convenience init(
         apiBaseURL: URL = AppPreferences.defaultAPIBaseURL,
@@ -41,7 +37,6 @@ final class AppEnvironment {
     ) {
         do {
             let manager = try Self.initializeDatabaseManagerSynchronously(
-                apiBaseURL: apiBaseURL,
                 baseDirectory: baseDirectory,
             )
             self.init(databaseManager: manager, apiBaseURL: apiBaseURL)
@@ -64,12 +59,8 @@ final class AppEnvironment {
         metadataReader = EmbeddedMetadataReader()
         libraryDatabase = MusicLibraryDatabase(databaseManager: databaseManager, paths: paths)
         lyricsCacheStore = databaseManager.lyricsCacheStore
-        libraryIndexer = SongLibraryIndexer(databaseManager: databaseManager)
         playlistStore = PlaylistStore(database: libraryDatabase)
         downloadStore = DownloadStore(database: libraryDatabase, paths: paths)
-        musicLibraryTrackRemovalService = MusicLibraryTrackRemovalService(
-            databaseManager: databaseManager,
-        )
         networkMonitor = NetworkMonitor()
         let screenAwakeCoordinator = ScreenAwakeCoordinator()
         self.screenAwakeCoordinator = screenAwakeCoordinator
@@ -87,9 +78,7 @@ final class AppEnvironment {
         let playHistoryStore = PlayHistoryStore(fileURL: paths.playHistoryURL)
         self.playHistoryStore = playHistoryStore
         playbackController = PlaybackController(
-            apiClient: apiClient,
             database: libraryDatabase,
-            downloadStore: downloadStore,
             metadataReader: metadataReader,
             paths: paths,
             playlistStore: playlistStore,
@@ -104,14 +93,12 @@ final class AppEnvironment {
             apiClient: apiClient,
             lyricsCacheStore: databaseManager.lyricsCacheStore,
             database: libraryDatabase,
-            paths: paths,
         )
         playlistCoverArtworkCache = PlaylistCoverArtworkCache()
         audioFileImporter = AudioFileImporter(
             paths: paths,
             database: libraryDatabase,
             metadataReader: metadataReader,
-            apiClient: apiClient,
         )
         trackArtworkRepairService = TrackArtworkRepairService(
             paths: paths,
@@ -122,24 +109,14 @@ final class AppEnvironment {
         observeDatabaseEvents()
     }
 
-    func resyncSongLibrary() async throws {
-        _ = try await libraryIndexer.syncLibrary()
-    }
-
-    func rebuildLibraryDatabase(
-        forceArtwork: Bool = false,
-        progressCallback: (@Sendable (Int, Int) -> Void)? = nil,
-    ) async throws -> SongLibraryIndexer.SyncResult {
-        try await libraryIndexer.syncLibrary(
-            forceArtwork: forceArtwork,
-            progressCallback: progressCallback,
+    func makeSyncTransferSession() -> SyncTransferSession {
+        SyncTransferSession(
+            paths: paths,
+            libraryDatabase: libraryDatabase,
+            lyricsCacheStore: lyricsCacheStore,
+            audioFileImporter: audioFileImporter,
+            apiClient: apiClient,
         )
-    }
-
-    func rebuildAllLyricsIndex(
-        progressCallback: (@Sendable (_ current: Int, _ total: Int, _ trackTitle: String) -> Void)? = nil,
-    ) async throws -> LyricsReloadService.RebuildAllLyricsIndexResult {
-        try await lyricsReloadService.rebuildAllLyricsIndex(progressCallback: progressCallback)
     }
 
     func refreshTrackTitleSanitizer() {
@@ -147,6 +124,31 @@ final class AppEnvironment {
             try TrackTitleSanitizer.refresh(titles: libraryDatabase.allTracks().map(\.title))
         } catch {
             AppLog.error(self, "refreshTrackTitleSanitizer failed error=\(error)")
+        }
+    }
+
+    private func observeDatabaseEvents() {
+        databaseManager.events
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in
+                self?.handleDatabaseEvent(event)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func handleDatabaseEvent(_ event: LibraryEvent) {
+        switch event {
+        case .indexRebuildFinished, .tracksChanged:
+            refreshTrackTitleSanitizer()
+            NotificationCenter.default.post(name: .libraryDidSync, object: nil)
+        case let .artworkCacheChanged(trackIDs):
+            NotificationCenter.default.post(
+                name: .artworkDidUpdate,
+                object: nil,
+                userInfo: [AppNotificationUserInfoKey.trackIDs: Array(trackIDs)],
+            )
+        default:
+            break
         }
     }
 }

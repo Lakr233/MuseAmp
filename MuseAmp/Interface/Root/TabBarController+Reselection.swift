@@ -7,27 +7,17 @@
 
 import UIKit
 
-protocol TabBarReselectScrollable: AnyObject {
-    var primaryScrollViewForTabReselection: UIScrollView? { get }
-}
-
 extension TabBarController {
     func handleReselection(of viewController: UIViewController, animated: Bool) {
-        if let navigationController = viewController as? UINavigationController {
-            handleNavigationReselection(of: navigationController, animated: animated)
+        guard let navigationController = viewController as? UINavigationController else {
+            scrollPrimaryScrollViewToTop(in: viewController, animated: animated)
             return
         }
 
-        scrollPrimaryScrollViewToTop(in: viewController, animated: animated)
-    }
-
-    func handleNavigationReselection(of navigationController: UINavigationController, animated: Bool) {
-        let targetViewController = navigationController.viewControllers.first ?? navigationController
-        targetViewController.loadViewIfNeeded()
-
-        let scrollToTop = { [weak self, weak targetViewController] in
-            guard let self, let targetViewController else { return }
-            scrollPrimaryScrollViewToTop(in: targetViewController, animated: animated)
+        let root = navigationController.viewControllers.first ?? navigationController
+        let scrollToTop = { [weak self, weak root] in
+            guard let self, let root else { return }
+            scrollPrimaryScrollViewToTop(in: root, animated: animated)
         }
 
         guard navigationController.viewControllers.count > 1 else {
@@ -35,100 +25,53 @@ extension TabBarController {
             return
         }
 
-        if animated {
-            navigationController.popToRootViewController(animated: true)
-            if let coordinator = navigationController.transitionCoordinator {
-                coordinator.animate(alongsideTransition: nil) { _ in
-                    scrollToTop()
-                }
-            } else {
-                scrollToTop()
-            }
-            return
+        navigationController.popToRootViewController(animated: animated)
+        if animated, let coordinator = navigationController.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { _ in scrollToTop() }
+        } else {
+            scrollToTop()
         }
-
-        navigationController.popToRootViewController(animated: false)
-        scrollToTop()
     }
 
-    func scrollPrimaryScrollViewToTop(in viewController: UIViewController, animated: Bool) {
-        guard let scrollView = preferredScrollView(in: viewController) else {
-            return
-        }
+    private func scrollPrimaryScrollViewToTop(in viewController: UIViewController, animated: Bool) {
+        viewController.loadViewIfNeeded()
+        guard let scrollView = primaryScrollView(in: viewController.view) else { return }
 
-        let targetOffset = CGPoint(
-            x: scrollView.contentOffset.x,
-            y: -scrollView.adjustedContentInset.top,
-        )
-
-        guard abs(scrollView.contentOffset.y - targetOffset.y) > 0.5 else {
-            return
-        }
-
+        let targetOffset = CGPoint(x: scrollView.contentOffset.x, y: -scrollView.adjustedContentInset.top)
+        guard abs(scrollView.contentOffset.y - targetOffset.y) > 0.5 else { return }
         scrollView.setContentOffset(targetOffset, animated: animated)
     }
 
-    func preferredScrollView(in viewController: UIViewController) -> UIScrollView? {
-        viewController.loadViewIfNeeded()
+    private func primaryScrollView(in view: UIView) -> UIScrollView? {
+        var best: UIScrollView?
+        var bestScore: CGFloat = -.greatestFiniteMagnitude
 
-        if let provider = viewController as? TabBarReselectScrollable,
-           let scrollView = provider.primaryScrollViewForTabReselection,
-           isEligiblePrimaryScrollView(scrollView)
-        {
-            return scrollView
-        }
-
-        let childCandidates = viewController.children
-            .reversed()
-            .compactMap { preferredScrollView(in: $0) }
-        if let childScrollView = prioritizedScrollView(from: childCandidates) {
-            return childScrollView
-        }
-
-        return prioritizedScrollView(from: collectScrollViews(in: viewController.view))
-    }
-
-    private func prioritizedScrollView(from scrollViews: [UIScrollView]) -> UIScrollView? {
-        scrollViews
-            .filter(isEligiblePrimaryScrollView)
-            .max { lhs, rhs in
-                primaryScrollViewScore(for: lhs) < primaryScrollViewScore(for: rhs)
+        func consider(_ scrollView: UIScrollView) {
+            guard isEligiblePrimaryScrollView(scrollView) else { return }
+            let score = scrollView.bounds.width * scrollView.bounds.height + (scrollView.scrollsToTop ? 1_000_000 : 0)
+            if score > bestScore {
+                best = scrollView
+                bestScore = score
             }
-    }
-
-    private func collectScrollViews(in view: UIView) -> [UIScrollView] {
-        var scrollViews: [UIScrollView] = []
+        }
 
         if let scrollView = view as? UIScrollView {
-            scrollViews.append(scrollView)
+            consider(scrollView)
         }
-
         for subview in view.subviews {
-            scrollViews.append(contentsOf: collectScrollViews(in: subview))
+            if let found = primaryScrollView(in: subview) {
+                consider(found)
+            }
         }
-
-        return scrollViews
+        return best
     }
 
     private func isEligiblePrimaryScrollView(_ scrollView: UIScrollView) -> Bool {
-        guard scrollView.window != nil || scrollView.superview != nil else {
-            return false
-        }
-
-        guard !scrollView.isHidden,
-              scrollView.alpha > 0.01,
-              scrollView.bounds.width > 0,
-              scrollView.bounds.height > 0
-        else {
-            return false
-        }
-
-        return true
-    }
-
-    private func primaryScrollViewScore(for scrollView: UIScrollView) -> CGFloat {
-        let visibleArea = scrollView.bounds.width * scrollView.bounds.height
-        return visibleArea + (scrollView.scrollsToTop ? 1_000_000 : 0)
+        (scrollView.window != nil || scrollView.superview != nil)
+            && !scrollView.isHidden
+            && scrollView.alpha > 0.01
+            && scrollView.bounds.width > 0
+            && scrollView.bounds.height > 0
     }
 }
 
@@ -137,7 +80,6 @@ extension TabBarController: UITabBarControllerDelegate {
         guard tabBarController.selectedViewController === viewController else {
             return true
         }
-
         handleReselection(of: viewController, animated: true)
         return false
     }

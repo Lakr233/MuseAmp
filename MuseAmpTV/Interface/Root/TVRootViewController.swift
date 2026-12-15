@@ -9,19 +9,16 @@ final class TVRootViewController: UIViewController {
     private let sessionStateAdapter: TVSessionStateAdapter
     private var cancellables: Set<AnyCancellable> = []
 
-    private var state: AMTVRootFlowState {
-        sessionStateAdapter.sessionState.rootFlowState
-    }
-
-    // MARK: - Subviews
-
     private let backgroundView = TVRootBackgroundView()
     private let qrPairingView = TVQRPairingView()
     private let transferProgressView = TVTransferProgressView()
     private let nowPlayingController: TVNowPlayingController
 
-    private var hasPerformedSlideToProgress = false
-    private var previousState: AMTVRootFlowState?
+    private var previousState: TVSessionStateAdapter.SessionState?
+    private var didResumePlaybackAfterBoot = false
+    private var lastBackgroundTrackID: String?
+    private var playbackWasActive = false
+    private var connectingAlert: UIAlertController?
 
     init(context: TVAppContext) {
         self.context = context
@@ -42,7 +39,9 @@ final class TVRootViewController: UIViewController {
         setupLayout()
         view.layoutIfNeeded()
         bindPlayback()
-        bindActions()
+        qrPairingView.onSenderSelected = { [weak self] device in
+            self?.beginConnection(to: device)
+        }
         sessionStateAdapter.onStateChanged = { [weak self] in
             self?.reloadContent()
         }
@@ -55,8 +54,6 @@ final class TVRootViewController: UIViewController {
         presentPendingSessionAlertIfNeeded()
         resumePlaybackAfterBoot()
     }
-
-    private var didResumePlaybackAfterBoot = false
 
     private func resumePlaybackAfterBoot() {
         guard !didResumePlaybackAfterBoot else { return }
@@ -76,40 +73,23 @@ final class TVRootViewController: UIViewController {
     func reloadContent() {
         sessionStateAdapter.syncReceiverAvailability()
 
-        let currentState = state
+        let currentState = sessionStateAdapter.sessionState
         let needsCrossfade = previousState == .playing && currentState != .playing
         previousState = currentState
 
         let applyState = {
             switch currentState {
             case .awaitingUpload, .failed:
-                self.qrPairingView.configure(content: self.sessionStateAdapter.uploadWaitingContent)
+                self.qrPairingView.configure(qrPayload: self.sessionStateAdapter.receiverHandshakePayload())
                 self.qrPairingView.updateDiscoveredSenders(self.sessionStateAdapter.discoveredDevices)
-
-                if self.hasPerformedSlideToProgress {
-                    self.showPairing()
-                } else {
-                    self.qrPairingView.isHidden = false
-                    self.qrPairingView.isUserInteractionEnabled = true
-                    self.transferProgressView.isHidden = true
-                }
-                self.nowPlayingController.view.isHidden = true
-
             case .receivingTracks:
                 if let content = self.sessionStateAdapter.receivingTracksContent {
                     self.transferProgressView.configure(content: content)
                 }
-                if !self.hasPerformedSlideToProgress {
-                    self.showProgress()
-                }
-                self.nowPlayingController.view.isHidden = true
-
             case .playing:
-                self.resetSlideState()
-                self.qrPairingView.isHidden = true
-                self.transferProgressView.isHidden = true
-                self.nowPlayingController.view.isHidden = false
+                break
             }
+            self.applyPanelVisibility(for: currentState)
         }
 
         if let snapshot = needsCrossfade ? view.snapshotView(afterScreenUpdates: false) : nil {
@@ -130,7 +110,7 @@ final class TVRootViewController: UIViewController {
             updateFocusIfNeeded()
         }
 
-        if case let .failed(message) = sessionStateAdapter.sessionState {
+        if case let .failed(message) = currentState {
             if sessionStateAdapter.isDisconnectedTransfer {
                 presentTransferDisconnectedAlert(message: message)
             } else {
@@ -145,21 +125,31 @@ final class TVRootViewController: UIViewController {
 
     // MARK: - State Transitions
 
-    private func showProgress() {
-        hasPerformedSlideToProgress = true
-        qrPairingView.isHidden = true
-        qrPairingView.isUserInteractionEnabled = false
-        transferProgressView.isHidden = false
-        transferProgressView.transform = .identity
-        transferProgressView.alpha = 1
-        setNeedsFocusUpdate()
-        updateFocusIfNeeded()
+    private func applyPanelVisibility(for state: TVSessionStateAdapter.SessionState) {
+        let showPairing = switch state {
+        case .awaitingUpload, .failed: true
+        case .receivingTracks, .playing: false
+        }
+        let showProgress = state == .receivingTracks
+
+        qrPairingView.isHidden = !showPairing
+        qrPairingView.isUserInteractionEnabled = showPairing
+        if showPairing || state == .playing {
+            qrPairingView.transform = .identity
+            qrPairingView.alpha = 1
+        }
+
+        transferProgressView.isHidden = !showProgress
+        if showProgress || state == .playing {
+            transferProgressView.transform = .identity
+            transferProgressView.alpha = 1
+        }
+
+        nowPlayingController.view.isHidden = state != .playing
     }
 
     private func slideToProgress(completion: @escaping () -> Void) {
-        hasPerformedSlideToProgress = true
         qrPairingView.isUserInteractionEnabled = false
-
         transferProgressView.isHidden = false
         transferProgressView.transform = CGAffineTransform(translationX: view.bounds.width, y: 0)
         transferProgressView.alpha = 0
@@ -177,36 +167,13 @@ final class TVRootViewController: UIViewController {
         }
     }
 
-    private func showPairing() {
-        hasPerformedSlideToProgress = false
-        qrPairingView.isHidden = false
-        qrPairingView.isUserInteractionEnabled = true
-        qrPairingView.transform = .identity
-        qrPairingView.alpha = 1
-        transferProgressView.isHidden = true
-        setNeedsFocusUpdate()
-        updateFocusIfNeeded()
-    }
-
-    private func resetSlideState() {
-        hasPerformedSlideToProgress = false
-        qrPairingView.transform = .identity
-        qrPairingView.alpha = 1
-        qrPairingView.isUserInteractionEnabled = true
-        transferProgressView.transform = .identity
-        transferProgressView.alpha = 1
-    }
-
     // MARK: - Focus
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        switch state {
-        case .awaitingUpload, .failed:
-            [qrPairingView]
-        case .receivingTracks:
-            [transferProgressView]
-        case .playing:
-            [nowPlayingController]
+        switch sessionStateAdapter.sessionState {
+        case .awaitingUpload, .failed: [qrPairingView]
+        case .receivingTracks: [transferProgressView]
+        case .playing: [nowPlayingController]
         }
     }
 
@@ -225,26 +192,16 @@ final class TVRootViewController: UIViewController {
     }
 
     private func setupLayout() {
-        backgroundView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
-        qrPairingView.snp.makeConstraints { make in
-            make.center.equalToSuperview()
-            make.width.equalToSuperview().inset(32)
-            make.height.lessThanOrEqualToSuperview()
-        }
-        transferProgressView.snp.makeConstraints { make in
-            make.center.equalToSuperview()
-            make.width.equalToSuperview().inset(32)
-            make.height.lessThanOrEqualToSuperview()
-        }
-        nowPlayingController.view.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+        backgroundView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        nowPlayingController.view.snp.makeConstraints { $0.edges.equalToSuperview() }
+        for panel: UIStackView in [qrPairingView, transferProgressView] {
+            panel.snp.makeConstraints { make in
+                make.center.equalToSuperview()
+                make.width.equalToSuperview().inset(32)
+                make.height.lessThanOrEqualToSuperview()
+            }
         }
     }
-
-    private var lastBackgroundTrackID: String?
-    private var playbackWasActive = false
 
     private func bindPlayback() {
         context.playbackController.$snapshot
@@ -265,8 +222,7 @@ final class TVRootViewController: UIViewController {
                     playbackWasActive = false
                     Task { @MainActor [weak self] in
                         guard let self else { return }
-                        let restarted = await context.playCurrentSession()
-                        if !restarted {
+                        if await !context.playCurrentSession() {
                             await context.clearSessionLibrary()
                         }
                     }
@@ -281,15 +237,7 @@ final class TVRootViewController: UIViewController {
             .store(in: &cancellables)
     }
 
-    private func bindActions() {
-        qrPairingView.onSenderSelected = { [weak self] device in
-            self?.beginConnection(to: device)
-        }
-    }
-
     // MARK: - Connection
-
-    private var connectingAlert: UIAlertController?
 
     private func beginConnection(to device: DiscoveredDevice) {
         let alert = UIAlertController(
@@ -325,119 +273,74 @@ final class TVRootViewController: UIViewController {
 
     // MARK: - Alerts
 
-    private func presentFailureAlert(title: String, message: String) {
+    private func presentAlert(title: String, message: String, actions: [UIAlertAction]) {
         guard presentedViewController == nil else { return }
-        let alert = UIAlertController(
-            title: title,
-            message: message,
-            preferredStyle: .alert,
-        )
-        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { [weak self] _ in
-            self?.sessionStateAdapter.refreshDiscovery()
-        })
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        actions.forEach(alert.addAction)
         present(alert, animated: true)
+    }
+
+    private func presentFailureAlert(title: String, message: String) {
+        presentAlert(title: title, message: message, actions: [
+            UIAlertAction(title: String(localized: "OK"), style: .default) { [weak self] _ in
+                self?.sessionStateAdapter.refreshDiscovery()
+            },
+        ])
     }
 
     private func presentTransferDisconnectedAlert(message: String) {
-        guard presentedViewController == nil else { return }
-        let alert = UIAlertController(
-            title: String(localized: "Transfer Interrupted"),
-            message: message,
-            preferredStyle: .alert,
-        )
-        alert.addAction(UIAlertAction(title: String(localized: "Retry"), style: .default) { [weak self] _ in
-            self?.sessionStateAdapter.retryTransfer()
-        })
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
-            self?.sessionStateAdapter.refreshDiscovery()
-        })
-        present(alert, animated: true)
-    }
-
-    private func presentCancelTransferConfirmation() {
-        guard presentedViewController == nil else { return }
-        let alert = UIAlertController(
-            title: String(localized: "Cancel Transfer?"),
-            message: String(localized: "This will stop the current transfer and return to the pairing screen."),
-            preferredStyle: .alert,
-        )
-        alert.addAction(UIAlertAction(title: String(localized: "Continue Transfer"), style: .cancel))
-        alert.addAction(
-            UIAlertAction(
-                title: String(localized: "Cancel Transfer"),
-                style: .destructive,
-                handler: { [weak self] _ in
-                    self?.sessionStateAdapter.cancelTransfer()
-                },
-            ),
-        )
-        present(alert, animated: true)
-    }
-
-    private func presentStatusAlert(title: String, message: String) {
-        let alert = UIAlertController(
-            title: title,
-            message: message,
-            preferredStyle: .alert,
-        )
-        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
-        present(alert, animated: true)
+        presentAlert(title: String(localized: "Transfer Interrupted"), message: message, actions: [
+            UIAlertAction(title: String(localized: "Retry"), style: .default) { [weak self] _ in
+                self?.sessionStateAdapter.retryTransfer()
+            },
+            UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+                self?.sessionStateAdapter.refreshDiscovery()
+            },
+        ])
     }
 
     private func presentPendingSessionAlertIfNeeded() {
-        guard let alert = context.takePendingSessionAlert()
-        else {
-            return
-        }
-
-        presentStatusAlert(
+        guard presentedViewController == nil, let alert = context.takePendingSessionAlert() else { return }
+        presentAlert(
             title: alert.title,
             message: alert.message,
+            actions: [UIAlertAction(title: String(localized: "OK"), style: .default)],
         )
-    }
-
-    private func presentLeaveSessionConfirmation() {
-        guard presentedViewController == nil else {
-            return
-        }
-
-        let alert = UIAlertController(
-            title: String(localized: "Leave Playlist Session"),
-            message: String(localized: "Leaving deletes the transferred playlist from this Apple TV and returns to the receive screen."),
-            preferredStyle: .alert,
-        )
-        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
-        alert.addAction(
-            UIAlertAction(
-                title: String(localized: "Delete Playlist"),
-                style: .destructive,
-                handler: { [weak self] _ in
-                    self?.sessionStateAdapter.resetSession()
-                },
-            ),
-        )
-        present(alert, animated: true)
     }
 
     // MARK: - Menu Button
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let isMenuPress = presses.contains { $0.type == .menu }
-        guard isMenuPress, presentedViewController == nil else {
+        guard presses.contains(where: { $0.type == .menu }), presentedViewController == nil else {
             super.pressesBegan(presses, with: event)
             return
         }
 
-        let currentState = state
-        if currentState == .playing {
-            presentLeaveSessionConfirmation()
-            return
+        switch sessionStateAdapter.sessionState {
+        case .playing:
+            presentAlert(
+                title: String(localized: "Leave Playlist Session"),
+                message: String(localized: "Leaving deletes the transferred playlist from this Apple TV and returns to the receive screen."),
+                actions: [
+                    UIAlertAction(title: String(localized: "Cancel"), style: .cancel),
+                    UIAlertAction(title: String(localized: "Delete Playlist"), style: .destructive) { [weak self] _ in
+                        self?.sessionStateAdapter.resetSession()
+                    },
+                ],
+            )
+        case .receivingTracks:
+            presentAlert(
+                title: String(localized: "Cancel Transfer?"),
+                message: String(localized: "This will stop the current transfer and return to the pairing screen."),
+                actions: [
+                    UIAlertAction(title: String(localized: "Continue Transfer"), style: .cancel),
+                    UIAlertAction(title: String(localized: "Cancel Transfer"), style: .destructive) { [weak self] _ in
+                        self?.sessionStateAdapter.cancelTransfer()
+                    },
+                ],
+            )
+        case .awaitingUpload, .failed:
+            super.pressesBegan(presses, with: event)
         }
-        if currentState == .receivingTracks {
-            presentCancelTransferConfirmation()
-            return
-        }
-
-        super.pressesBegan(presses, with: event)
     }
 }

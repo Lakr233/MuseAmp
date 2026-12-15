@@ -45,10 +45,7 @@ public extension MusicPlayer {
 
         attachItem(item)
         preloadNextItem()
-
-        nowPlayingManager.setTrack(item)
-        let snap = queue
-        nowPlayingManager.updateQueueInfo(index: snap.history.count, count: snap.totalCount)
+        let snap = prepareNowPlaying(for: item)
 
         let clampedCurrentTime = max(0, currentTime)
         if clampedCurrentTime > 0 {
@@ -57,21 +54,7 @@ public extension MusicPlayer {
         }
         nowPlayingManager.updateElapsedTime(clampedCurrentTime)
 
-        if autoPlay {
-            engine.play()
-            mediaCenterCoordinator.activateSessionIfPossible()
-            setState(.playing)
-            nowPlayingManager.updateRate(1.0)
-        } else {
-            engine.pause()
-            setState(.paused)
-            nowPlayingManager.updateRate(0.0)
-        }
-
-        remoteCommandManager.updateEnabledCommands(queue: snap)
-        refreshLikeCommand()
-        delegate?.musicPlayer(self, didTransitionTo: item, reason: .natural)
-        delegate?.musicPlayer(self, didChangeQueue: snap)
+        finalizeTransition(to: item, snapshot: snap, reason: .natural, shouldPlay: autoPlay)
         log(.verbose, "restorePlayback completed \(describe(queue: snap))")
         return true
     }

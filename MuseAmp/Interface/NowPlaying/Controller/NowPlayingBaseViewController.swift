@@ -1,0 +1,397 @@
+//
+//  NowPlayingBaseViewController.swift
+//  MuseAmp
+//
+//  Created by @Lakr233 on 2026/04/11.
+//
+
+import Combine
+import ConfigurableKit
+import Foundation
+import LNPopupController
+import MuseAmpPlayerKit
+import SnapKit
+import UIKit
+
+private nonisolated struct NowPlayingPresentationState: Equatable {
+    let currentTrack: PlaybackTrack?
+    let state: PlaybackState
+    let isCurrentTrackLiked: Bool
+    let outputDevice: PlaybackOutputDevice?
+
+    init(snapshot: PlaybackSnapshot) {
+        currentTrack = snapshot.currentTrack
+        state = snapshot.state
+        isCurrentTrackLiked = snapshot.isCurrentTrackLiked
+        outputDevice = snapshot.outputDevice
+    }
+}
+
+@MainActor
+class NowPlayingBaseViewController: UIViewController {
+    let environment: AppEnvironment
+    let backgroundView = NowPlayingArtworkBackgroundView()
+    lazy var artworkBackgroundCoordinator = NowPlayingArtworkBackgroundCoordinator(
+        backgroundView: backgroundView,
+        logOwner: String(describing: type(of: self)),
+        currentArtworkURL: { [weak self] in
+            self?.currentPlaybackSnapshot.currentTrack?.artworkURL
+        },
+    )
+    let controlIslandViewModel = NowPlayingControlIslandViewModel()
+    lazy var playlistMenuProvider = AddToPlaylistMenuProvider(
+        playlistStore: environment.playlistStore,
+        viewController: self,
+    )
+    lazy var songContextMenuProvider = SongContextMenuProvider(
+        playlistMenuProvider: playlistMenuProvider,
+        lyricsReloadService: environment.lyricsReloadService,
+        viewController: self,
+    )
+
+    var cancellables: Set<AnyCancellable> = []
+    var currentPlaybackSnapshot = PlaybackSnapshot.empty
+    private(set) var isInterfaceSuspended = false
+    private(set) var isNowPlayingSurfaceVisible = false
+
+    private var lastPresentedTrackID: String?
+    private var lastPresentedArtworkURL: URL?
+    private var isHoldingLyricsScreenAwake = false
+    private var shuffleFeedbackTask: Task<Void, Never>?
+    private nonisolated(unsafe) var lifecycleObservers: [NSObjectProtocol] = []
+
+    var queueSectionView: NowPlayingListSectionView {
+        fatalError("Subclass must provide queueSectionView")
+    }
+
+    var artworkSectionView: NowPlayingCenterSectionView {
+        fatalError("Subclass must provide artworkSectionView")
+    }
+
+    var transportView: NowPlayingTransportView {
+        fatalError("Subclass must provide transportView")
+    }
+
+    var isShowingLyrics: Bool {
+        false
+    }
+
+    init(environment: AppEnvironment) {
+        self.environment = environment
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError()
+    }
+
+    deinit {
+        shuffleFeedbackTask?.cancel()
+        for observer in lifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
+        .fade
+    }
+
+    override func viewForPopupTransition(
+        from _: UIViewController.PopupPresentationState,
+        to _: UIViewController.PopupPresentationState,
+    ) -> UIView? {
+        nil
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        view.addSubview(backgroundView)
+        backgroundView.snp.makeConstraints { make in
+            make.edges.equalToSuperview()
+        }
+        artworkBackgroundCoordinator.applyIdleBackground()
+
+        installContent()
+        bindArtworkLoaded()
+        bindQueueActions()
+        bindContentSelector()
+        bindQueueSnapshot()
+        bindApplicationLifecycle()
+        bindCleanSongTitlePreference()
+
+        currentPlaybackSnapshot = environment.playbackController.snapshot
+        applyCurrentPlaybackPresentation()
+        bindPlaybackSnapshot()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        isNowPlayingSurfaceVisible = true
+        refreshLyricsScreenAwakeHold()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        isNowPlayingSurfaceVisible = false
+        refreshLyricsScreenAwakeHold()
+    }
+
+    func installContent() {}
+
+    func handleContentSelectorChange(_: NowPlayingControlIslandViewModel.ContentSelector) {}
+
+    func refreshPlayingContent(animated _: Bool) {}
+
+    func animateTrackTransitionIfNeeded(shouldAnimate _: Bool) {}
+
+    func hidePopupCloseButton() {
+        let popupContentView = popupPresentationContainer?.popupContentView
+        popupContentView?.popupCloseButtonStyle = .none
+        popupContentView?.popupCloseButton.isHidden = true
+    }
+
+    func prepareForPopupOpen() {
+        AppLog.info(self, "prepareForPopupOpen isPlaying=\(currentPlaybackSnapshot.state == .playing)")
+        loadViewIfNeeded()
+        refreshPlayingContent(animated: false)
+        artworkBackgroundCoordinator.update(
+            using: NowPlayingContentMapper.makeBackgroundSource(from: currentPlaybackSnapshot),
+        )
+        hidePopupCloseButton()
+    }
+
+    func setInterfaceSuspended(_ suspended: Bool) {
+        guard isInterfaceSuspended != suspended else { return }
+        isInterfaceSuspended = suspended
+        transportView.setAnimationsSuspended(suspended)
+        backgroundView.setAnimationSuspended(suspended)
+
+        if suspended {
+            artworkBackgroundCoordinator.cancel()
+            cancelShuffleFeedback()
+            return
+        }
+
+        applyCurrentPlaybackPresentation()
+    }
+
+    func refreshLyricsScreenAwakeHold() {
+        let shouldHold = isNowPlayingSurfaceVisible && isShowingLyrics
+        guard shouldHold != isHoldingLyricsScreenAwake else { return }
+        isHoldingLyricsScreenAwake = shouldHold
+        environment.screenAwakeCoordinator.setActive(shouldHold, for: .lyricsVisible)
+    }
+
+    func applyPresentationSnapshot(_ snapshot: PlaybackSnapshot) {
+        currentPlaybackSnapshot = snapshot
+        guard !isInterfaceSuspended else { return }
+
+        let nextTrackID = snapshot.currentTrack?.id
+        let nextArtworkURL = snapshot.currentTrack?.artworkURL
+        let trackDidChange = lastPresentedTrackID != nextTrackID
+        let artworkDidChange = lastPresentedArtworkURL != nextArtworkURL
+
+        lastPresentedTrackID = nextTrackID
+        lastPresentedArtworkURL = nextArtworkURL
+
+        guard trackDidChange || artworkDidChange else { return }
+
+        refreshPlayingContent(animated: trackDidChange)
+        artworkBackgroundCoordinator.update(
+            using: NowPlayingContentMapper.makeBackgroundSource(from: snapshot),
+        )
+        animateTrackTransitionIfNeeded(shouldAnimate: trackDidChange)
+    }
+
+    func makeBaseTransportSongMenu(for track: PlaybackTrack) -> UIMenu {
+        songContextMenuProvider.menu(
+            title: track.title,
+            for: track.playlistEntry,
+            configuration: .init(
+                libraryActions: [
+                    UIAction(
+                        title: String(localized: "Show Playback Queue"),
+                        image: UIImage(systemName: "list.bullet"),
+                    ) { [weak self] _ in
+                        self?.controlIslandViewModel.setContentSelector(.queue)
+                    },
+                ],
+                lyricsActionsBeforeReload: [
+                    UIAction(
+                        title: String(localized: "Show Lyrics"),
+                        image: UIImage(systemName: "text.quote"),
+                    ) { [weak self] _ in
+                        self?.controlIslandViewModel.setContentSelector(.lyrics)
+                    },
+                ],
+            ),
+        )
+    }
+}
+
+private extension NowPlayingBaseViewController {
+    /// Redraws the track and artwork background from `currentPlaybackSnapshot`
+    /// without animation. Snapshots arriving while suspended are only recorded,
+    /// so this also runs when the interface resumes.
+    func applyCurrentPlaybackPresentation() {
+        let snapshot = currentPlaybackSnapshot
+        lastPresentedTrackID = snapshot.currentTrack?.id
+        lastPresentedArtworkURL = snapshot.currentTrack?.artworkURL
+        refreshPlayingContent(animated: false)
+        artworkBackgroundCoordinator.update(
+            using: NowPlayingContentMapper.makeBackgroundSource(from: snapshot),
+        )
+    }
+
+    func bindArtworkLoaded() {
+        artworkSectionView.onArtworkLoaded = { [weak self] url, image in
+            guard let self else { return }
+            artworkBackgroundCoordinator.updateFromDisplayedArtwork(url: url, image: image)
+            guard currentPlaybackSnapshot.currentTrack?.artworkURL == url else { return }
+            popupItem.image = image
+        }
+    }
+
+    func bindQueueActions() {
+        queueSectionView.onToggleShuffle = { [weak self] in
+            self?.shuffleQueueOnce()
+        }
+        queueSectionView.onSelectQueueTrack = { [weak self] queueIndex in
+            self?.environment.playbackController.skipToQueueTrack(at: queueIndex)
+        }
+        queueSectionView.onRemoveQueueTrack = { [weak self] queueIndex in
+            self?.environment.playbackController.removeFromQueue(at: queueIndex)
+        }
+        queueSectionView.onRestartCurrentTrack = { [weak self] in
+            self?.environment.playbackController.restartCurrentTrack()
+        }
+        queueSectionView.onPlayFromHere = { [weak self] queueIndex in
+            self?.environment.playbackController.skipToQueueTrack(at: queueIndex)
+        }
+        queueSectionView.onPlayNext = { [weak self] queueIndex in
+            guard let self, currentPlaybackSnapshot.queue.indices.contains(queueIndex) else { return }
+            let track = currentPlaybackSnapshot.queue[queueIndex]
+            Task {
+                _ = await self.environment.playbackController.playNext([track])
+            }
+        }
+        queueSectionView.onCycleRepeatMode = { [weak self] in
+            self?.environment.playbackController.cycleRepeatMode()
+        }
+    }
+
+    func bindContentSelector() {
+        controlIslandViewModel.contentSelectorPublisher
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] selector in
+                guard let self else { return }
+                AppLog.info(
+                    self,
+                    "content selector changed selector=\(String(describing: selector)) trackID=\(currentPlaybackSnapshot.currentTrack?.id ?? "nil")",
+                )
+                handleContentSelectorChange(selector)
+                refreshPlayingContent(animated: false)
+            }
+            .store(in: &cancellables)
+    }
+
+    func bindQueueSnapshot() {
+        environment.playbackController.$snapshot
+            .removeDuplicates { lhs, rhs in
+                lhs.queue == rhs.queue
+                    && lhs.playerIndex == rhs.playerIndex
+                    && lhs.repeatMode == rhs.repeatMode
+            }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] snapshot in
+                guard let self else { return }
+                AppLog.info(
+                    self,
+                    "queue refresh received queueCount=\(snapshot.queue.count) historyCount=\(snapshot.history.count) upcomingCount=\(snapshot.upcoming.count) playerIndex=\(snapshot.playerIndex.map(String.init) ?? "nil") repeatMode=\(String(describing: snapshot.repeatMode))",
+                )
+                queueSectionView.updateQueue(
+                    queue: snapshot.queue,
+                    playerIndex: snapshot.playerIndex,
+                    repeatMode: snapshot.repeatMode,
+                )
+            }
+            .store(in: &cancellables)
+    }
+
+    func bindPlaybackSnapshot() {
+        environment.playbackController.$snapshot
+            .removeDuplicates { lhs, rhs in
+                NowPlayingPresentationState(snapshot: lhs) == NowPlayingPresentationState(snapshot: rhs)
+            }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] snapshot in
+                self?.applyPresentationSnapshot(snapshot)
+            }
+            .store(in: &cancellables)
+    }
+
+    func bindCleanSongTitlePreference() {
+        ConfigurableKit.publisher(
+            forKey: AppPreferences.cleanSongTitleKey,
+            type: Bool.self,
+        )
+        .dropFirst()
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            let snapshot = environment.playbackController.snapshot
+            currentPlaybackSnapshot = snapshot
+            AppLog.info(
+                self,
+                "clean-song-title preference changed queueCount=\(snapshot.queue.count) playerIndex=\(snapshot.playerIndex.map(String.init) ?? "nil")",
+            )
+            queueSectionView.updateQueue(
+                queue: snapshot.queue,
+                playerIndex: snapshot.playerIndex,
+                repeatMode: snapshot.repeatMode,
+            )
+        }
+        .store(in: &cancellables)
+    }
+
+    func bindApplicationLifecycle() {
+        let notifications: [(Notification.Name, Bool)] = [
+            (UIApplication.didEnterBackgroundNotification, true),
+            (UIApplication.didBecomeActiveNotification, false),
+        ]
+        lifecycleObservers = notifications.map { name, suspended in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.setInterfaceSuspended(suspended)
+                }
+            }
+        }
+        setInterfaceSuspended(UIApplication.shared.applicationState != .active)
+    }
+
+    func cancelShuffleFeedback() {
+        shuffleFeedbackTask?.cancel()
+        shuffleFeedbackTask = nil
+        queueSectionView.setShuffleFeedbackActive(false)
+    }
+
+    func shuffleQueueOnce() {
+        guard !currentPlaybackSnapshot.upcoming.isEmpty else { return }
+        cancelShuffleFeedback()
+        queueSectionView.setShuffleFeedbackActive(true)
+
+        Task { [weak self] in
+            await self?.environment.playbackController.shuffleUpcomingQueue()
+        }
+
+        shuffleFeedbackTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            shuffleFeedbackTask = nil
+            queueSectionView.setShuffleFeedbackActive(false)
+        }
+    }
+}
