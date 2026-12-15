@@ -50,6 +50,8 @@ extension LyricTimelineView {
             .map(\.currentTime)
             .merge(with: trackIDs.map { _ in TimeInterval.zero })
 
+        reloadLyrics(for: environment.playbackController.snapshot.currentTrack?.id)
+
         let snapshotUpdates = lyricsPhaseSubject
             .combineLatest(playbackTime)
             .receive(on: DispatchQueue.main)
@@ -77,6 +79,7 @@ extension LyricTimelineView {
             .store(in: &cancellables)
 
         trackIDs
+            .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] trackID in
                 guard let self else { return }

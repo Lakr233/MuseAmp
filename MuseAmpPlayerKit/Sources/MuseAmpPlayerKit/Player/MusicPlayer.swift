@@ -87,6 +87,7 @@ public final class MusicPlayer {
 
     var timeObserver: Any?
     var itemEndObserver: (any NSObjectProtocol)?
+    var itemEndGeneration: UInt64 = 0
     var statusObservation: NSKeyValueObservation?
     var bufferEmptyObservation: NSKeyValueObservation?
     var likelyToKeepUpObservation: NSKeyValueObservation?

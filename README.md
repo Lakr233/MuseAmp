@@ -67,6 +67,7 @@ make test
 make test-unit
 make format
 make format-lint
+make lint-rules
 make strip-xcstrings
 make validate-xcstrings
 ```

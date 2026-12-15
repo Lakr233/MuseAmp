@@ -132,6 +132,8 @@ normalize_log() {
         next if m{Metal\.xctoolchain/usr/lib/swift/maccatalyst};
         next if m{CoreData: error: Failed to create NSXPCConnection};
         next if m{connection to service named com\.apple\.linkd\.autoShortcut};
+        # Concurrent stderr on Mac Catalyst can truncate com.apple.linkd.autoShortcut right before the next log timestamp.
+        next if m{Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named com\.appl[0-9]{4}-[0-9]{2}-[0-9]{2}};
         print;
     ' "$1" >"$2"
 }

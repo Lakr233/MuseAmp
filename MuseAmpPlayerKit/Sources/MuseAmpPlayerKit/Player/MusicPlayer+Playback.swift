@@ -132,6 +132,7 @@ public extension MusicPlayer {
         currentItem = item
 
         if let avItem = engine.currentAVItem {
+            observeItemEnd(for: avItem)
             observeItemStatus(avItem, for: item)
             observeBuffering(avItem)
 
@@ -153,7 +154,6 @@ public extension MusicPlayer {
         remoteCommandManager.unregister()
         remoteCommandManager.register(player: self)
         setupTimeObserver()
-        setupItemEndObserver()
     }
 
     internal func attachItem(_ item: PlayerItem) {
@@ -161,6 +161,7 @@ public extension MusicPlayer {
         currentItem = item
         let avItem = AVPlayerItem(url: item.url)
         engine.replaceCurrentItem(with: avItem)
+        observeItemEnd(for: avItem)
         observeItemStatus(avItem, for: item)
         observeBuffering(avItem)
     }

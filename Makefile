@@ -69,7 +69,7 @@ XCODEBUILD := $(XCODEBUILD_WRAPPER) \
         launch-catalyst \
         test test-unit \
         package-resolve scan-license \
-        format format-lint \
+        format format-lint lint-rules \
         strip-xcstrings validate-xcstrings \
         tidy-schemes \
         chore clean
@@ -111,9 +111,10 @@ help:
 	@echo "  package-resolve    Resolve SwiftPM packages and refresh OpenSourceLicenses.md"
 	@echo "  scan-license       Alias for package-resolve"
 	@echo ""
-	@echo "Formatting:"
+	@echo "Formatting & linting:"
 	@echo "  format             Run the pinned swiftformat + prettier (write)"
-	@echo "  format-lint        Run the pinned swiftformat + prettier in check mode"
+	@echo "  format-lint        Run swiftformat, prettier, lint-rules, and validate-xcstrings"
+	@echo "  lint-rules         Run static repository rule checks"
 	@echo ""
 	@echo "Localization:"
 	@echo "  strip-xcstrings    Drop stale keys and mirror keys into en values"
@@ -275,6 +276,11 @@ format: $(SWIFTFORMAT)
 format-lint: $(SWIFTFORMAT)
 	"$(SWIFTFORMAT)" . $(SWIFTFORMAT_FLAGS) --lint
 	$(PRETTIER) --check .
+	$(MAKE) lint-rules
+	$(MAKE) validate-xcstrings
+
+lint-rules:
+	python3 ./Resources/DevKit/scripts/lint_repo_rules.py
 
 # =============================================================================
 # Localization (xcstrings)

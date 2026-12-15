@@ -5,6 +5,7 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
+import AVFoundation
 import CoreMedia
 import Foundation
 import MediaPlayer
@@ -425,6 +426,25 @@ struct MusicPlayerTests {
         player.startPlayback(items: items)
 
         player.handleItemEnd()
+
+        #expect(player.currentItem == items[1])
+    }
+
+    @Test func `item end notification for unrelated AVPlayerItem does not advance player`() async throws {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        let items = Self.makeItems(3)
+        player.startPlayback(items: items)
+
+        let unrelatedItem = AVPlayerItem(url: URL(fileURLWithPath: "/tmp/unrelated.m4a"))
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: unrelatedItem)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(player.currentItem == items[0])
+
+        let currentAVItem = try #require(engine.lastReplacedItem)
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: currentAVItem)
+        try await Task.sleep(for: .milliseconds(50))
 
         #expect(player.currentItem == items[1])
     }

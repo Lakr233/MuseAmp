@@ -12,7 +12,16 @@ struct LyricTimelineViewFocusTests {
         view.frame = CGRect(x: 0, y: 0, width: 320, height: 600)
         view.layoutIfNeeded()
         // Let the binding's initial snapshot (no track playing) land first.
-        try await Task.sleep(for: .milliseconds(200))
+        var initialAttempts = 0
+        while !view.items.contains(where: {
+            if case .message = $0 {
+                return true
+            }
+            return false
+        }), initialAttempts < 80 {
+            initialAttempts += 1
+            try await Task.sleep(for: .milliseconds(50))
+        }
 
         let wrappingText = String(repeating: "a lyric line long enough to wrap ", count: 6)
         let activeLine = 12
