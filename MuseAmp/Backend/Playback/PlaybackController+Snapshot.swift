@@ -20,7 +20,7 @@ extension PlaybackController {
         let queue = player.queue
         if queue.totalCount == 0 {
             queueState.reset()
-            seekState.pendingSeekSnapshotTime = nil
+            pendingSeekSnapshotTime = nil
         }
 
         if canPerformLightweightSnapshotRefresh(
@@ -46,7 +46,7 @@ extension PlaybackController {
         }
         let currentTrack = playerIndex.flatMap { orderedQueue[$0] }
         if currentTrack?.id != latestSnapshot.currentTrack?.id {
-            seekState.pendingSeekSnapshotTime = nil
+            pendingSeekSnapshotTime = nil
         }
         let resolvedCurrentTime = resolvedSnapshotCurrentTime(
             explicitCurrentTime: currentTime,
@@ -65,15 +65,7 @@ extension PlaybackController {
             isCurrentTrackLiked: currentTrack.map { playlistStore.isLiked(trackID: $0.id) } ?? false,
             outputDevice: currentOutputDevice(),
         )
-        latestSnapshot = nextSnapshot
-        if !isUIPublishingSuspended {
-            snapshot = nextSnapshot
-        }
-        updatePlaybackStatusLogTimer()
-        player.setCurrentItemLiked(nextSnapshot.isCurrentTrackLiked)
-        if persistState {
-            persistPlaybackState()
-        }
+        commitSnapshot(nextSnapshot, persistState: persistState)
     }
 
     func canPerformLightweightSnapshotRefresh(
@@ -102,22 +94,18 @@ extension PlaybackController {
         duration: TimeInterval?,
         persistState: Bool,
     ) {
-        let nextSnapshot = PlaybackSnapshot(
-            state: latestSnapshot.state,
-            queue: latestSnapshot.queue,
-            playerIndex: latestSnapshot.playerIndex,
-            currentTime: resolvedSnapshotCurrentTime(
+        let nextSnapshot = latestSnapshot.withTime(
+            resolvedSnapshotCurrentTime(
                 explicitCurrentTime: currentTime,
                 state: latestSnapshot.state,
                 currentTrack: latestSnapshot.currentTrack,
             ),
             duration: duration ?? player.duration,
-            repeatMode: latestSnapshot.repeatMode,
-            shuffled: latestSnapshot.shuffled,
-            source: latestSnapshot.source,
-            isCurrentTrackLiked: latestSnapshot.isCurrentTrackLiked,
-            outputDevice: latestSnapshot.outputDevice,
         )
+        commitSnapshot(nextSnapshot, persistState: persistState)
+    }
+
+    private func commitSnapshot(_ nextSnapshot: PlaybackSnapshot, persistState: Bool) {
         latestSnapshot = nextSnapshot
         if !isUIPublishingSuspended {
             snapshot = nextSnapshot
@@ -175,11 +163,11 @@ extension PlaybackController {
         let trackID = latestSnapshot.currentTrack?.id ?? "nil"
         let title = latestSnapshot.currentTrack?.title ?? "nil"
         let artist = latestSnapshot.currentTrack?.artistName ?? "nil"
-        let output = latestSnapshot.outputDevice.map { "\($0.name) [\(string(for: $0.kind))]" } ?? "nil"
+        let output = latestSnapshot.outputDevice.map { "\($0.name) [\($0.kind.rawValue)]" } ?? "nil"
 
         AppLog.info(
             self,
-            "Periodic playback status state=\(string(for: latestSnapshot.state)) trackID=\(trackID) title=\"\(sanitizedLogText(title))\" artist=\"\(sanitizedLogText(artist))\" progress=\(formattedPlaybackTime(latestSnapshot.currentTime))/\(formattedPlaybackTime(latestSnapshot.duration)) history=\(latestSnapshot.history.count) upcoming=\(latestSnapshot.upcoming.count) shuffled=\(latestSnapshot.shuffled) repeat=\(string(for: latestSnapshot.repeatMode)) output=\(output)",
+            "Periodic playback status state=\(string(for: latestSnapshot.state)) trackID=\(trackID) title=\"\(sanitizedLogText(title))\" artist=\"\(sanitizedLogText(artist))\" progress=\(formattedPlaybackTime(latestSnapshot.currentTime))/\(formattedPlaybackTime(latestSnapshot.duration)) history=\(latestSnapshot.history.count) upcoming=\(latestSnapshot.upcoming.count) shuffled=\(latestSnapshot.shuffled) repeat=\(latestSnapshot.repeatMode.rawValue) output=\(output)",
         )
     }
 
@@ -210,7 +198,7 @@ extension PlaybackController {
 
         guard currentTrack != nil,
               shouldKeepPendingSeekSnapshotTime(for: state),
-              let pendingSeekSnapshotTime = seekState.pendingSeekSnapshotTime
+              let pendingSeekSnapshotTime
         else {
             return player.currentTime
         }
@@ -232,66 +220,9 @@ extension PlaybackController {
     }
 
     func string(for state: PlaybackState) -> String {
-        switch state {
-        case .idle:
-            "idle"
-        case .playing:
-            "playing"
-        case .paused:
-            "paused"
-        case .buffering:
-            "buffering"
-        case let .error(message):
-            "error(\(sanitizedLogText(message)))"
+        if case let .error(message) = state {
+            return "error(\(sanitizedLogText(message)))"
         }
-    }
-
-    func string(for repeatMode: RepeatMode) -> String {
-        switch repeatMode {
-        case .off:
-            "off"
-        case .track:
-            "track"
-        case .queue:
-            "queue"
-        }
-    }
-
-    func string(for outputKind: PlaybackOutputDevice.Kind) -> String {
-        switch outputKind {
-        case .builtInSpeaker:
-            "builtInSpeaker"
-        case .builtInReceiver:
-            "builtInReceiver"
-        case .wiredHeadphones:
-            "wiredHeadphones"
-        case .bluetooth:
-            "bluetooth"
-        case .airPlay:
-            "airPlay"
-        case .carAudio:
-            "carAudio"
-        case .television:
-            "television"
-        case .external:
-            "external"
-        case .unknown:
-            "unknown"
-        }
-    }
-
-    func string(for reason: TransitionReason) -> String {
-        switch reason {
-        case .natural:
-            "natural"
-        case .userNext:
-            "userNext"
-        case .userPrevious:
-            "userPrevious"
-        case let .userSkip(toIndex):
-            "userSkip(\(toIndex))"
-        case .itemFailed:
-            "itemFailed"
-        }
+        return String(describing: state)
     }
 }

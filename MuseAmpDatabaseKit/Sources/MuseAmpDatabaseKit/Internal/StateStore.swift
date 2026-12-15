@@ -9,6 +9,8 @@ import Foundation
 @preconcurrency import WCDBSwift
 
 struct StateStore {
+    private static let metaTableName = "state_meta"
+
     private let database: WCDBSwift.Database
 
     init(databaseURL: URL) throws {
@@ -17,18 +19,18 @@ struct StateStore {
     }
 
     private func createTablesIfNeeded() throws {
-        try database.create(table: StateMetaRow.tableName, of: StateMetaRow.self)
+        try database.create(table: Self.metaTableName, of: MetaRow.self)
         try database.create(table: DownloadJobRow.tableName, of: DownloadJobRow.self)
         try database.create(table: PlaylistRow.tableName, of: PlaylistRow.self)
         try database.create(table: PlaylistEntryRow.tableName, of: PlaylistEntryRow.self)
     }
 
     func schemaVersion() throws -> Int? {
-        try metaInt(for: "schema_version")
+        try database.metaInt(in: Self.metaTableName, for: "schema_version")
     }
 
     func setSchemaVersion(_ version: Int) throws {
-        try setMetaValue(String(version), for: "schema_version")
+        try database.setMetaValue(String(version), in: Self.metaTableName, for: "schema_version")
     }
 
     func migrateIfNeeded(from oldVersion: Int?, to newVersion: Int) throws {
@@ -39,38 +41,28 @@ struct StateStore {
     }
 
     func allDownloads() throws -> [DownloadJob] {
-        let rows: [DownloadJobRow] = try database.getObjects(
-            fromTable: DownloadJobRow.tableName,
-            orderBy: [DownloadJobRow.Properties.updatedAt.order(.descending)],
-        )
-        return rows.map { $0.toModel() }
+        try fetchDownloads()
     }
 
     func activeDownloads() throws -> [DownloadJob] {
-        let rows: [DownloadJobRow] = try database.getObjects(
-            fromTable: DownloadJobRow.tableName,
+        try fetchDownloads(
             where: DownloadJobRow.Properties.status.in(DownloadJobStatus.allCases.filter(\.isActive).map(\.rawValue)),
-            orderBy: [DownloadJobRow.Properties.updatedAt.order(.descending)],
         )
-        return rows.map { $0.toModel() }
     }
 
     func failedDownloads() throws -> [DownloadJob] {
+        try fetchDownloads(
+            where: DownloadJobRow.Properties.status == DownloadJobStatus.failed.rawValue,
+        )
+    }
+
+    private func fetchDownloads(where condition: (any ExpressionConvertible)? = nil) throws -> [DownloadJob] {
         let rows: [DownloadJobRow] = try database.getObjects(
             fromTable: DownloadJobRow.tableName,
-            where: DownloadJobRow.Properties.status == DownloadJobStatus.failed.rawValue,
+            where: condition,
             orderBy: [DownloadJobRow.Properties.updatedAt.order(.descending)],
         )
         return rows.map { $0.toModel() }
-    }
-
-    func download(trackID: String) throws -> DownloadJob? {
-        let row: DownloadJobRow? = try database.getObject(
-            fromTable: DownloadJobRow.tableName,
-            where: DownloadJobRow.Properties.trackID == trackID,
-            orderBy: [DownloadJobRow.Properties.updatedAt.order(.descending)],
-        )
-        return row?.toModel()
     }
 
     func upsertDownload(_ job: DownloadJob) throws {
@@ -90,10 +82,7 @@ struct StateStore {
         }
         try database.run(transaction: { _ in
             for trackID in trackIDs {
-                try database.delete(
-                    fromTable: DownloadJobRow.tableName,
-                    where: DownloadJobRow.Properties.trackID == trackID,
-                )
+                try deleteDownload(trackID: trackID)
             }
         })
     }
@@ -123,15 +112,7 @@ struct StateStore {
     }
 
     func renamePlaylist(id: UUID, name: String) throws {
-        guard var row: PlaylistRow = try database.getObject(
-            fromTable: PlaylistRow.tableName,
-            where: PlaylistRow.Properties.playlistID == id.uuidString,
-        ) else {
-            return
-        }
-        row.name = name
-        row.updatedAt = .init()
-        try database.insertOrReplace(row, intoTable: PlaylistRow.tableName)
+        try updatePlaylist(id: id) { $0.name = name }
     }
 
     func deletePlaylist(id: UUID) throws {
@@ -148,49 +129,45 @@ struct StateStore {
     }
 
     func updatePlaylistCover(id: UUID, imageData: Data?) throws {
-        guard var row: PlaylistRow = try database.getObject(
-            fromTable: PlaylistRow.tableName,
-            where: PlaylistRow.Properties.playlistID == id.uuidString,
-        ) else {
-            return
-        }
-        row.coverImageData = imageData
-        row.updatedAt = .init()
-        try database.insertOrReplace(row, intoTable: PlaylistRow.tableName)
+        try updatePlaylist(id: id) { $0.coverImageData = imageData }
     }
 
     func addPlaylistEntry(_ entry: PlaylistEntry, playlistID: UUID) throws {
-        var entries = try playlistEntryRows(playlistID: playlistID)
-        entries.append(PlaylistEntryRow(entry: entry, playlistID: playlistID, position: entries.count))
-        try savePlaylistEntries(entries, playlistID: playlistID)
+        try mutatePlaylistEntries(playlistID: playlistID) { entries in
+            entries.append(PlaylistEntryRow(entry: entry, playlistID: playlistID, position: entries.count))
+            return true
+        }
     }
 
     func removePlaylistEntry(index: Int, playlistID: UUID) throws {
-        var entries = try playlistEntryRows(playlistID: playlistID)
-        guard entries.indices.contains(index) else {
-            return
+        try mutatePlaylistEntries(playlistID: playlistID) { entries in
+            guard entries.indices.contains(index) else {
+                return false
+            }
+            entries.remove(at: index)
+            return true
         }
-        entries.remove(at: index)
-        try savePlaylistEntries(entries, playlistID: playlistID)
     }
 
     func movePlaylistEntry(playlistID: UUID, from: Int, to: Int) throws {
-        var entries = try playlistEntryRows(playlistID: playlistID)
-        guard entries.indices.contains(from), entries.indices.contains(to) || to == entries.count else {
-            return
+        try mutatePlaylistEntries(playlistID: playlistID) { entries in
+            guard entries.indices.contains(from), entries.indices.contains(to) || to == entries.count else {
+                return false
+            }
+            let row = entries.remove(at: from)
+            entries.insert(row, at: max(0, min(to, entries.count)))
+            return true
         }
-        let row = entries.remove(at: from)
-        entries.insert(row, at: max(0, min(to, entries.count)))
-        try savePlaylistEntries(entries, playlistID: playlistID)
     }
 
     func updateEntryLyrics(_ lyrics: String, trackID: String, playlistID: UUID) throws {
-        var entries = try playlistEntryRows(playlistID: playlistID)
-        guard let index = entries.firstIndex(where: { $0.trackID == trackID }) else {
-            return
+        try mutatePlaylistEntries(playlistID: playlistID) { entries in
+            guard let index = entries.firstIndex(where: { $0.trackID == trackID }) else {
+                return false
+            }
+            entries[index].lyrics = lyrics
+            return true
         }
-        entries[index].lyrics = lyrics
-        try savePlaylistEntries(entries, playlistID: playlistID)
     }
 
     func clearPlaylistEntries(playlistID: UUID) throws {
@@ -251,33 +228,30 @@ struct StateStore {
         return playlist
     }
 
-    func playlistCount() throws -> Int {
-        try database.getValue(
-            on: PlaylistRow.Properties.playlistID.count(),
+    private func updatePlaylist(id: UUID, _ mutate: (inout PlaylistRow) -> Void) throws {
+        guard var row: PlaylistRow = try database.getObject(
             fromTable: PlaylistRow.tableName,
-        ).intValue
-    }
-
-    func playlistEntryCount() throws -> Int {
-        try database.getValue(
-            on: PlaylistEntryRow.Properties.entryID.count(),
-            fromTable: PlaylistEntryRow.tableName,
-        ).intValue
-    }
-
-    func unresolvedPlaylistEntryCount(validTrackIDs: Set<String>) throws -> Int {
-        let rows: [PlaylistEntryRow] = try database.getObjects(fromTable: PlaylistEntryRow.tableName)
-        return rows.reduce(into: 0) { count, row in
-            if !validTrackIDs.contains(row.trackID) {
-                count += 1
-            }
+            where: PlaylistRow.Properties.playlistID == id.uuidString,
+        ) else {
+            return
         }
+        mutate(&row)
+        row.updatedAt = .init()
+        try database.insertOrReplace(row, intoTable: PlaylistRow.tableName)
     }
 
-    private func playlistEntryRows(playlistID: UUID) throws -> [PlaylistEntryRow] {
+    private func mutatePlaylistEntries(playlistID: UUID, _ mutate: (inout [PlaylistEntryRow]) -> Bool) throws {
+        var entries = try playlistEntryRows(playlistID: playlistID.uuidString)
+        guard mutate(&entries) else {
+            return
+        }
+        try savePlaylistEntries(entries, playlistID: playlistID)
+    }
+
+    private func playlistEntryRows(playlistID: String) throws -> [PlaylistEntryRow] {
         try database.getObjects(
             fromTable: PlaylistEntryRow.tableName,
-            where: PlaylistEntryRow.Properties.playlistID == playlistID.uuidString,
+            where: PlaylistEntryRow.Properties.playlistID == playlistID,
             orderBy: [PlaylistEntryRow.Properties.position.order(.ascending)],
         )
     }
@@ -292,45 +266,12 @@ struct StateStore {
                 row.position = index
                 try database.insert(row, intoTable: PlaylistEntryRow.tableName)
             }
-            guard var playlist: PlaylistRow = try database.getObject(
-                fromTable: PlaylistRow.tableName,
-                where: PlaylistRow.Properties.playlistID == playlistID.uuidString,
-            ) else {
-                return
-            }
-            playlist.updatedAt = .init()
-            try database.insertOrReplace(playlist, intoTable: PlaylistRow.tableName)
+            try updatePlaylist(id: playlistID) { _ in }
         })
     }
 
     private func makePlaylist(from row: PlaylistRow) throws -> Playlist {
-        let entryRows: [PlaylistEntryRow] = try database.getObjects(
-            fromTable: PlaylistEntryRow.tableName,
-            where: PlaylistEntryRow.Properties.playlistID == row.playlistID,
-            orderBy: [PlaylistEntryRow.Properties.position.order(.ascending)],
-        )
+        let entryRows = try playlistEntryRows(playlistID: row.playlistID)
         return row.toModel(entries: entryRows.map { $0.toModel() })
-    }
-
-    private func metaString(for key: String) throws -> String? {
-        let row: StateMetaRow? = try database.getObject(
-            fromTable: StateMetaRow.tableName,
-            where: StateMetaRow.Properties.key == key,
-        )
-        return row?.value
-    }
-
-    private func metaInt(for key: String) throws -> Int? {
-        guard let value = try metaString(for: key) else {
-            return nil
-        }
-        return Int(value)
-    }
-
-    private func setMetaValue(_ value: String, for key: String) throws {
-        try database.insertOrReplace(
-            StateMetaRow(key: key, value: value),
-            intoTable: StateMetaRow.tableName,
-        )
     }
 }

@@ -33,16 +33,13 @@ final nonisolated class TrackArtworkRepairService: @unchecked Sendable {
 
     private let paths: LibraryPaths
     private let apiClient: APIClient
-    private let session: URLSession
 
     init(
         paths: LibraryPaths,
         apiClient: APIClient,
-        session: URLSession = .shared,
     ) {
         self.paths = paths
         self.apiClient = apiClient
-        self.session = session
     }
 
     func repairArtwork(for track: AudioTrackRecord) async throws {
@@ -81,15 +78,7 @@ final nonisolated class TrackArtworkRepairService: @unchecked Sendable {
 
 extension TrackArtworkRepairService {
     nonisolated static func embeddedArtworkURL(fromComment comment: String) -> URL? {
-        guard let data = comment.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rawArtworkURL = (json["artworkURL"] as? String)?
-              .trimmingCharacters(in: .whitespacesAndNewlines),
-              !rawArtworkURL.isEmpty
-        else {
-            return nil
-        }
-        return URL(string: rawArtworkURL)
+        AVMetadataHelper.parseCatalogComment(comment)?.trimmedArtworkURLString.flatMap(URL.init(string:))
     }
 }
 
@@ -128,24 +117,10 @@ private extension TrackArtworkRepairService {
     }
 
     func embeddedArtworkURL(in fileURL: URL) async throws -> URL? {
-        let asset = AVURLAsset(url: fileURL)
-        let metadataItems = try await AVMetadataHelper.collectMetadataItems(from: asset)
-
-        for item in metadataItems {
-            guard AVMetadataHelper.isComment(item) else {
-                continue
-            }
-
-            guard let value = try? await item.load(.stringValue),
-                  let artworkURL = Self.embeddedArtworkURL(fromComment: value)
-            else {
-                continue
-            }
-
-            return artworkURL
-        }
-
-        return nil
+        let metadataItems = try await AVMetadataHelper.collectMetadataItems(from: AVURLAsset(url: fileURL))
+        return await AVMetadataHelper.catalogComment(in: metadataItems) {
+            $0.trimmedArtworkURLString.flatMap(URL.init(string:)) != nil
+        }?.trimmedArtworkURLString.flatMap(URL.init(string:))
     }
 
     func redownloadArtworkData(
@@ -156,7 +131,7 @@ private extension TrackArtworkRepairService {
         if artworkURL.isFileURL {
             artworkData = try Data(contentsOf: artworkURL)
         } else {
-            let (data, response) = try await session.data(for: URLRequest(url: artworkURL))
+            let (data, response) = try await URLSession.shared.data(for: URLRequest(url: artworkURL))
             if let response = response as? HTTPURLResponse,
                !(200 ..< 300).contains(response.statusCode)
             {

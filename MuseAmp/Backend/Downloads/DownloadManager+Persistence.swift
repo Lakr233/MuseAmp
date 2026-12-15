@@ -57,13 +57,7 @@ extension DownloadManager {
             return
         }
 
-        if ingestionError == nil {
-            downloadStore.deleteRecords(trackIDs: [trackID])
-            AppLog.info(
-                self, "Download completed trackID=\(trackID) relativePath=\(task.destinationRelativePath)",
-            )
-            tasks.removeValue(forKey: trackID)
-        } else if let ingestionError {
+        if let ingestionError {
             AppLog.warning(
                 self,
                 "Library ingest failed after finalizing trackID=\(trackID): \(ingestionError.localizedDescription)",
@@ -78,6 +72,12 @@ extension DownloadManager {
                 retryCount: task.retryCount,
                 lastError: ingestionError.localizedDescription,
             )
+        } else {
+            downloadStore.deleteRecords(trackIDs: [trackID])
+            AppLog.info(
+                self, "Download completed trackID=\(trackID) relativePath=\(task.destinationRelativePath)",
+            )
+            tasks.removeValue(forKey: trackID)
         }
 
         publishSnapshot()
@@ -104,22 +104,7 @@ extension DownloadManager {
             return lhs.queueOrder < rhs.queueOrder
         }
         updateScreenAwakeState()
-        tasksPublisher.send(Array(sorted))
-    }
-
-    func cleanupTmpFile(for task: ActiveDownloadTask) {
-        let finalURL = paths.absoluteAudioURL(for: task.destinationRelativePath)
-        let tmpURL = Self.finalizingURL(for: finalURL)
-        if FileManager.default.fileExists(atPath: tmpURL.path) {
-            do {
-                try FileManager.default.removeItem(at: tmpURL)
-                AppLog.verbose(self, "cleanupTmpFile removed trackID=\(task.trackID)")
-            } catch {
-                AppLog.warning(
-                    self, "cleanupTmpFile failed trackID=\(task.trackID) error=\(error.localizedDescription)",
-                )
-            }
-        }
+        tasksPublisher.send(sorted)
     }
 
     func cleanupLocalAudioArtifacts(for task: ActiveDownloadTask) {

@@ -59,19 +59,15 @@ public final class MusicPlayer {
         get { playbackQueue.shuffled }
         set {
             playbackQueue.setShuffle(newValue)
-            preloadNextItem()
-            remoteCommandManager.updateEnabledCommands(queue: queue)
-            delegate?.musicPlayer(self, didChangeQueue: queue)
+            notifyPlaybackModeChanged()
         }
     }
 
     public var repeatMode: RepeatMode {
         get { playbackQueue.repeatMode }
         set {
-            playbackQueue.setRepeatMode(newValue)
-            preloadNextItem()
-            remoteCommandManager.updateEnabledCommands(queue: queue)
-            delegate?.musicPlayer(self, didChangeQueue: queue)
+            playbackQueue.repeatMode = newValue
+            notifyPlaybackModeChanged()
         }
     }
 
@@ -91,6 +87,7 @@ public final class MusicPlayer {
 
     var timeObserver: Any?
     var itemEndObserver: (any NSObjectProtocol)?
+    var itemEndGeneration: UInt64 = 0
     var statusObservation: NSKeyValueObservation?
     var bufferEmptyObservation: NSKeyValueObservation?
     var likelyToKeepUpObservation: NSKeyValueObservation?
@@ -143,6 +140,29 @@ public final class MusicPlayer {
     // Cleanup is handled by stop() — callers should call stop() before releasing.
 
     // MARK: - Internal Helpers
+
+    func notifyPlaybackModeChanged() {
+        preloadNextItem()
+        let snap = queue
+        remoteCommandManager.updateEnabledCommands(queue: snap)
+        delegate?.musicPlayer(self, didChangeQueue: snap)
+    }
+
+    func log(
+        _ level: MusicPlayerLogLevel,
+        _ message: @autoclosure () -> String,
+    ) {
+        logger.log(level: level, component: "MusicPlayer", message: message())
+    }
+
+    func describe(item: PlayerItem?) -> String {
+        guard let item else { return "nil" }
+        return "\(item.id) | \(item.title) | \(item.artist)"
+    }
+
+    func describe(queue snapshot: QueueSnapshot) -> String {
+        "history=\(snapshot.history.count) current=\(describe(item: snapshot.nowPlaying)) upcoming=\(snapshot.upcoming.count) total=\(snapshot.totalCount) shuffled=\(snapshot.shuffled) repeat=\(snapshot.repeatMode)"
+    }
 
     func setState(_ newState: PlaybackState) {
         guard state != newState else { return }
@@ -212,13 +232,6 @@ public extension MusicPlayer {
         likeCommandLocalizedShortTitle = shortTitle
         likeCommandHandler = handler
         refreshLikeCommand()
-    }
-
-    /// Deliver a lyric line to display in the system media center artist field.
-    /// Each line auto-expires after 10 seconds unless replaced by the next line.
-    /// Pass `nil` to revert to the original artist name immediately.
-    func updateNowPlayingSubtitle(_ text: String?) {
-        nowPlayingManager.updateSubtitle(text)
     }
 
     func setCurrentItemLiked(_ isLiked: Bool) {

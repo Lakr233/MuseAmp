@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 struct AppleMusicSongMatchScorerTests {
-    private func target(
+    private func song(
         title: String = "Golden Hour",
         artist: String = "JVKE",
         album: String? = "This Is What ____ Feels Like (Vol. 1-4)",
@@ -17,21 +17,7 @@ struct AppleMusicSongMatchScorerTests {
         )
     }
 
-    private func candidate(
-        title: String = "Golden Hour",
-        artist: String = "JVKE",
-        album: String? = "This Is What ____ Feels Like (Vol. 1-4)",
-        durationMillis: Int? = 209_000,
-    ) -> AppleMusicMatchCandidate {
-        AppleMusicMatchCandidate(
-            title: title,
-            artistName: artist,
-            albumTitle: album,
-            durationMillis: durationMillis,
-        )
-    }
-
-    private func accepts(_ candidate: AppleMusicMatchCandidate, _ target: AppleMusicSongSummary) -> Bool {
+    private func accepts(_ candidate: AppleMusicSongSummary, _ target: AppleMusicSongSummary) -> Bool {
         guard let score = AppleMusicSongMatchScorer.score(candidate, against: target) else {
             return false
         }
@@ -39,66 +25,66 @@ struct AppleMusicSongMatchScorerTests {
     }
 
     @Test func `exact title and artist is accepted`() {
-        #expect(accepts(candidate(album: nil, durationMillis: nil), target()))
+        #expect(accepts(song(album: nil, durationMillis: nil), song()))
     }
 
     @Test func `unrelated title is rejected outright`() {
         let score = AppleMusicSongMatchScorer.score(
-            candidate(title: "Completely Different Song"),
-            against: target(),
+            song(title: "Completely Different Song"),
+            against: song(),
         )
         #expect(score == nil)
     }
 
     @Test func `same title alone is not enough`() {
         #expect(!accepts(
-            candidate(artist: "Someone Else", album: nil, durationMillis: nil),
-            target(),
+            song(artist: "Someone Else", album: nil, durationMillis: nil),
+            song(),
         ))
     }
 
     @Test func `same title with close duration is accepted`() {
         #expect(accepts(
-            candidate(artist: "Someone Else", album: nil, durationMillis: 210_500),
-            target(),
+            song(artist: "Someone Else", album: nil, durationMillis: 210_500),
+            song(),
         ))
     }
 
     @Test func `duration outside tolerance does not corroborate`() {
         #expect(!accepts(
-            candidate(artist: "Someone Else", album: nil, durationMillis: 245_000),
-            target(),
+            song(artist: "Someone Else", album: nil, durationMillis: 245_000),
+            song(),
         ))
     }
 
     @Test func `featured artist variant is accepted`() {
         #expect(accepts(
-            candidate(artist: "JVKE feat. Ruel", album: nil, durationMillis: nil),
-            target(),
+            song(artist: "JVKE feat. Ruel", album: nil, durationMillis: nil),
+            song(),
         ))
     }
 
     @Test func `title variant needs corroboration beyond artist`() {
-        let variantWithoutDuration = candidate(
+        let variantWithoutDuration = song(
             title: "Golden Hour (Acoustic)",
             album: nil,
             durationMillis: nil,
         )
-        #expect(!accepts(variantWithoutDuration, target()))
+        #expect(!accepts(variantWithoutDuration, song()))
 
-        let variantWithDuration = candidate(
+        let variantWithDuration = song(
             title: "Golden Hour (Acoustic)",
             album: nil,
             durationMillis: 209_800,
         )
-        #expect(accepts(variantWithDuration, target()))
+        #expect(accepts(variantWithDuration, song()))
     }
 
     @Test func `higher scoring candidate wins over variant`() throws {
-        let exact = try #require(AppleMusicSongMatchScorer.score(candidate(), against: target()))
+        let exact = try #require(AppleMusicSongMatchScorer.score(song(), against: song()))
         let variant = try #require(AppleMusicSongMatchScorer.score(
-            candidate(title: "Golden Hour (Sped Up)"),
-            against: target(),
+            song(title: "Golden Hour (Sped Up)"),
+            against: song(),
         ))
         #expect(exact > variant)
     }
@@ -111,8 +97,8 @@ struct AppleMusicSongMatchScorerTests {
 
     @Test func `normalized comparison matches across formatting differences`() {
         #expect(accepts(
-            candidate(title: "don't stop believin'", artist: "JOURNEY", album: nil, durationMillis: nil),
-            target(title: "Don’t Stop Believin’", artist: "Journey", album: nil, durationMillis: nil),
+            song(title: "don't stop believin'", artist: "JOURNEY", album: nil, durationMillis: nil),
+            song(title: "Don’t Stop Believin’", artist: "Journey", album: nil, durationMillis: nil),
         ))
     }
 }

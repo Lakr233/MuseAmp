@@ -227,12 +227,8 @@ struct TabBarControllerTests {
 }
 
 @MainActor
-private final class ScrollHostViewController: UIViewController, TabBarReselectScrollable {
+private final class ScrollHostViewController: UIViewController {
     let scrollView = UIScrollView()
-
-    var primaryScrollViewForTabReselection: UIScrollView? {
-        scrollView
-    }
 
     override func loadView() {
         view = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))

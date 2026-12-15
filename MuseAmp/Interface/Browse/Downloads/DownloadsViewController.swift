@@ -5,12 +5,10 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import Combine
 import ConfigurableKit
 import MuseAmpDatabaseKit
 import SnapKit
-import Then
 import UIKit
 
 private nonisolated enum DownloadsSection: Int, Hashable {
@@ -24,17 +22,7 @@ private final class DownloadsDiffableDataSource: UITableViewDiffableDataSource<D
 }
 
 final class DownloadsViewController: UIViewController {
-    private struct BarMenuState: Equatable {
-        let maxConcurrentDownloads: Int
-        let hasActiveTasks: Bool
-        let isPausedAll: Bool
-        let hasWaitingForNetwork: Bool
-        let isPausedForNetwork: Bool
-        let hasTasks: Bool
-    }
-
-    private let downloadManager: DownloadManager
-    private let environment: AppEnvironment?
+    private let environment: AppEnvironment
     private let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
     private let emptyStateView = EmptyStateView(
         icon: "arrow.down.circle",
@@ -48,42 +36,15 @@ final class DownloadsViewController: UIViewController {
     private var hasAppliedInitialSnapshot = false
     private var isShowingRowContextMenu = false
     private var hasPendingUIRefresh = false
-    private var lastAppliedBarMenuState: BarMenuState?
-    private let playlistMenuProvider: AddToPlaylistMenuProvider?
-    private let availablePlaylists: (() -> [Playlist])?
     private lazy var diffableDataSource = makeDataSource()
+    private lazy var menus = MediaMenuDependencies(environment: environment, viewController: self, includesExport: false)
 
-    private lazy var albumNavigationHelper: AlbumNavigationHelper? = environment.map {
-        AlbumNavigationHelper(environment: $0, viewController: self)
+    private var downloadManager: DownloadManager {
+        environment.downloadManager
     }
 
-    private lazy var lyricsReloadPresenter: LyricsReloadPresenter? = environment.map {
-        LyricsReloadPresenter(reloadService: $0.lyricsReloadService, viewController: self)
-    }
-
-    private lazy var songContextMenuProvider = SongContextMenuProvider(
-        playlistMenuProvider: playlistMenuProvider,
-        lyricsReloadPresenter: lyricsReloadPresenter,
-    )
-
-    init(
-        downloadManager: DownloadManager,
-        playlistStore: PlaylistStore? = nil,
-        environment: AppEnvironment? = nil,
-    ) {
-        self.downloadManager = downloadManager
+    init(environment: AppEnvironment) {
         self.environment = environment
-        let resolvedPlaylistStore = playlistStore ?? environment?.playlistStore
-        if let resolvedPlaylistStore {
-            playlistMenuProvider = AddToPlaylistMenuProvider(
-                playlistStore: resolvedPlaylistStore,
-                viewController: nil,
-            )
-            availablePlaylists = { resolvedPlaylistStore.playlists }
-        } else {
-            playlistMenuProvider = nil
-            availablePlaylists = nil
-        }
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -99,24 +60,15 @@ final class DownloadsViewController: UIViewController {
 
         configureTableView()
         configureEmptyState()
-        updateBarButton()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis"),
+            menu: makeBarButtonMenu(),
+        )
         bindToManager()
 
-        ConfigurableKit.publisher(
-            forKey: AppPreferences.cleanSongTitleKey, type: Bool.self,
-        )
-        .dropFirst()
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in self?.tableView.reloadData() }
-        .store(in: &cancellables)
-
-        ConfigurableKit.publisher(
-            forKey: AppPreferences.maxConcurrentDownloadsKey, type: Int.self,
-        )
-        .dropFirst()
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in self?.updateBarButton() }
-        .store(in: &cancellables)
+        LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
+            LibraryUI.reconfigureAllItems(in: self?.diffableDataSource)
+        }
     }
 }
 
@@ -137,19 +89,6 @@ private extension DownloadsViewController {
         emptyStateView.snp.makeConstraints { make in
             make.center.equalTo(view.safeAreaLayoutGuide)
         }
-    }
-
-    func updateBarButton() {
-        let state = currentBarMenuState()
-        guard state != lastAppliedBarMenuState else {
-            return
-        }
-
-        lastAppliedBarMenuState = state
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis"),
-            menu: makeBarButtonMenu(),
-        )
     }
 
     func makeBarButtonMenu() -> UIMenu {
@@ -219,9 +158,8 @@ private extension DownloadsViewController {
             UIAction(
                 title: "\(count)",
                 state: currentValue == count ? .on : .off,
-            ) { [weak self] _ in
+            ) { _ in
                 ConfigurableKit.set(value: count, forKey: AppPreferences.maxConcurrentDownloadsKey)
-                self?.updateBarButton()
             }
         }
         return UIMenu(
@@ -253,7 +191,7 @@ private extension DownloadsViewController {
             else {
                 return UITableViewCell()
             }
-            cell.update(with: AMDownloadProgressContent(task: task))
+            cell.update(with: task)
             return cell
         }
     }
@@ -280,7 +218,6 @@ private extension DownloadsViewController {
         newTrackIDs: [String],
     ) {
         emptyStateView.isHidden = !newTrackIDs.isEmpty
-        updateBarButton()
 
         let identityChanged = previousTrackIDs != newTrackIDs
         guard identityChanged else {
@@ -311,27 +248,13 @@ private extension DownloadsViewController {
         )
     }
 
-    private func currentBarMenuState() -> BarMenuState {
-        BarMenuState(
-            maxConcurrentDownloads: AppPreferences.maxConcurrentDownloads,
-            hasActiveTasks: currentTasks.contains { $0.state != .failed },
-            isPausedAll: downloadManager.isPausedAll,
-            hasWaitingForNetwork: currentTasks.contains { $0.state == .waitingForNetwork },
-            isPausedForNetwork: downloadManager.isPausedForNetwork,
-            hasTasks: !currentTasks.isEmpty,
-        )
-    }
-
     func refreshVisibleCells() {
         for cell in tableView.visibleCells {
             guard let progressCell = cell as? DownloadProgressCell,
                   let indexPath = tableView.indexPath(for: cell),
                   currentTasks.indices.contains(indexPath.row)
             else { continue }
-            progressCell.update(
-                with: AMDownloadProgressContent(task: currentTasks[indexPath.row]),
-                animated: true,
-            )
+            progressCell.update(with: currentTasks[indexPath.row], animated: true)
         }
     }
 }
@@ -365,7 +288,7 @@ extension DownloadsViewController: UITableViewDelegate {
 
     private func downloadConfirmationMessage() -> String {
         var messageComponents = [String(localized: "Are you sure you want to download now?")]
-        if environment?.networkMonitor.connectionType == .cellular {
+        if environment.networkMonitor.connectionType == .cellular {
             messageComponents.append(String(localized: "This will use cellular data."))
         }
         return messageComponents.joined(separator: "\n\n")
@@ -411,13 +334,12 @@ extension DownloadsViewController: UITableViewDelegate {
                 self?.downloadManager.cancelTask(trackID: task.trackID)
             }
 
-            return songContextMenuProvider.menu(
+            return menus.songContext.menu(
                 title: task.title,
                 for: entry,
-                context: .downloads,
                 configuration: .init(
-                    availablePlaylists: availablePlaylists,
-                    showInAlbum: environment == nil ? nil : { [weak self] in
+                    availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
+                    showInAlbum: { [weak self] in
                         self?.openAlbum(for: task)
                     },
                     primaryActions: primaryActions,
@@ -483,50 +405,6 @@ extension DownloadsViewController: UITableViewDelegate {
     }
 
     private func openAlbum(for task: ActiveDownloadTask) {
-        albumNavigationHelper?.pushAlbumDetail(songID: task.trackID, albumID: task.albumID, albumName: task.albumName ?? "", artistName: task.artistName)
-    }
-}
-
-private extension AMDownloadProgressContent {
-    init(task: ActiveDownloadTask) {
-        let status: String? = switch task.state {
-        case .waiting:
-            String(localized: "Waiting…")
-        case .waitingForNetwork:
-            String(localized: "Waiting for Network…")
-        case .resolving:
-            String(localized: "Preparing…")
-        case .finalizing:
-            String(localized: "Finalizing…")
-        case .paused:
-            String(localized: "Paused")
-        case .failed:
-            task.lastError?.nilIfEmpty ?? String(localized: "Failed")
-        case .downloading:
-            task.speed > 0
-                ? "\(ByteCountFormatter.string(fromByteCount: task.speed, countStyle: .file))/s"
-                : nil
-        }
-        let subtitle = [task.artistName, status].compactMap(\.self).joinedForDisplay
-
-        let progressText: String = switch task.state {
-        case .waiting, .waitingForNetwork:
-            ""
-        case .resolving, .finalizing:
-            "…"
-        case .failed:
-            "!"
-        case .downloading, .paused:
-            task.progress >= 0 ? "\(Int(task.progress * 100))%" : ""
-        }
-
-        self.init(
-            title: task.title.sanitizedTrackTitle,
-            subtitle: subtitle,
-            progressText: progressText,
-            artworkURL: task.artworkURL,
-            progress: task.progress,
-            isFailed: task.state == .failed,
-        )
+        menus.albumNavigation.pushAlbumDetail(songID: task.trackID, albumID: task.albumID, albumName: task.albumName ?? "", artistName: task.artistName)
     }
 }

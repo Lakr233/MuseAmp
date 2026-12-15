@@ -75,3 +75,23 @@ nonisolated struct PlaybackSnapshot {
         outputDevice: nil,
     )
 }
+
+nonisolated func formattedPlaybackTime(_ seconds: TimeInterval) -> String {
+    let totalSeconds = max(Int(seconds.rounded(.down)), 0)
+    let hours = totalSeconds / 3600
+    let minutes = (totalSeconds % 3600) / 60
+    let secs = totalSeconds % 60
+
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, minutes, secs)
+    }
+    return String(format: "%d:%02d", minutes, secs)
+}
+
+nonisolated func formattedDuration(millis: Int) -> String {
+    formattedPlaybackTime(TimeInterval(millis) / 1000)
+}
+
+nonisolated func formattedDuration(seconds: Int) -> String {
+    formattedPlaybackTime(TimeInterval(seconds))
+}

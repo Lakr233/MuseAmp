@@ -14,18 +14,18 @@ class EmptyStateView: UIView {
 
         super.init(frame: .zero)
 
-        iconView.tintColor = PlatformInterfacePalette.quaternaryText
+        iconView.tintColor = .quaternaryLabel
         iconView.contentMode = .scaleAspectFit
 
         titleLabel.text = title
         titleLabel.font = .systemFont(ofSize: 20, weight: .semibold)
-        titleLabel.textColor = PlatformInterfacePalette.secondaryText
+        titleLabel.textColor = .secondaryLabel
         titleLabel.textAlignment = .center
         titleLabel.numberOfLines = 0
 
         subtitleLabel.text = subtitle
         subtitleLabel.font = .preferredFont(forTextStyle: .subheadline)
-        subtitleLabel.textColor = PlatformInterfacePalette.tertiaryText
+        subtitleLabel.textColor = .tertiaryLabel
         subtitleLabel.textAlignment = .center
         subtitleLabel.numberOfLines = 0
 

@@ -11,39 +11,9 @@ import MuseAmpDatabaseKit
 
 enum DownloadArtworkProcessor {
     private static let logger = "DownloadArtworkProcessor"
+    nonisolated static let defaultExportTimeout: TimeInterval = 30
 
-    static func prepareDownloadedTrack(
-        trackID: String,
-        fileURL: URL,
-        artworkURL: URL?,
-        locations: LibraryPaths,
-        session: URLSession = .shared,
-    ) async {
-        guard let artworkURL else {
-            return
-        }
-
-        do {
-            let artworkData = try await cachedArtworkData(
-                trackID: trackID,
-                artworkURL: artworkURL,
-                locations: locations,
-                session: session,
-            )
-
-            if try await hasEmbeddedArtwork(fileURL: fileURL) {
-                return
-            }
-
-            try await embedArtwork(artworkData, into: fileURL)
-        } catch {
-            AppLog.warning(logger, "prepareDownloadedTrack failed trackID=\(trackID) error=\(error.localizedDescription)")
-        }
-    }
-}
-
-extension DownloadArtworkProcessor {
-    enum ProcessingError: LocalizedError {
+    nonisolated enum ProcessingError: LocalizedError {
         case exportSessionUnavailable
         case unsupportedFileType(String)
         case exportFailed
@@ -82,30 +52,26 @@ extension DownloadArtworkProcessor {
         return data
     }
 
-    static func hasEmbeddedArtwork(fileURL: URL) async throws -> Bool {
-        try await withOverallTimeout(seconds: 30) {
-            try await performHasEmbeddedArtwork(fileURL: fileURL)
-        }
-    }
-
-    private static func performHasEmbeddedArtwork(fileURL: URL) async throws -> Bool {
-        try await containsArtwork(AVMetadataHelper.collectMetadataItems(from: AVURLAsset(url: fileURL)))
-    }
-
     static func embedArtwork(
         _ artworkData: Data,
         into fileURL: URL,
-        timeout: TimeInterval = 30,
+        timeout: TimeInterval = defaultExportTimeout,
+    ) async throws {
+        try await rewriteMetadata(in: fileURL, timeout: timeout) { existing in
+            existing.filter { !AVMetadataHelper.isArtwork($0) } + artworkMetadataItems(data: artworkData)
+        }
+    }
+
+    static func rewriteMetadata(
+        in fileURL: URL,
+        timeout: TimeInterval = defaultExportTimeout,
+        transform: @escaping @MainActor ([AVMetadataItem]) async throws -> [AVMetadataItem],
     ) async throws {
         guard FileManager.default.isReadableFile(atPath: fileURL.path) else {
             throw ProcessingError.fileUnreadable
         }
         try await withOverallTimeout(seconds: timeout) {
-            try await performEmbedArtwork(
-                artworkData,
-                into: fileURL,
-                exportTimeout: timeout,
-            )
+            try await performRewriteMetadata(in: fileURL, exportTimeout: timeout, transform: transform)
         }
     }
 
@@ -120,7 +86,83 @@ extension DownloadArtworkProcessor {
         }
     }
 
-    private nonisolated static func _withOverallTimeout<T: Sendable>(
+    static func export(_ exportSession: AVAssetExportSession, timeout: TimeInterval) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            _export(exportSession, timeout: timeout) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    static func artworkMetadataItems(data: Data) -> [AVMetadataItem] {
+        [
+            AVMetadataHelper.metadataItem(
+                .commonIdentifierArtwork,
+                value: data as NSData,
+                dataType: kCMMetadataBaseDataType_JPEG,
+            ),
+            AVMetadataHelper.metadataItem(
+                .iTunesMetadataCoverArt,
+                value: data as NSData,
+                dataType: kCMMetadataBaseDataType_JPEG,
+            ),
+        ]
+    }
+}
+
+private extension DownloadArtworkProcessor {
+    static func performRewriteMetadata(
+        in fileURL: URL,
+        exportTimeout: TimeInterval,
+        transform: @MainActor ([AVMetadataItem]) async throws -> [AVMetadataItem],
+    ) async throws {
+        let asset = AVURLAsset(url: fileURL)
+        guard await (try? asset.load(.isReadable)) == true else {
+            throw ProcessingError.fileUnreadable
+        }
+        guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+            throw ProcessingError.exportSessionUnavailable
+        }
+
+        let outputFileType = try resolveOutputFileType(for: fileURL, supportedTypes: exportSession.supportedFileTypes)
+        let existingMetadata = try await AVMetadataHelper.collectMetadataItems(from: asset)
+        let metadata = try await transform(existingMetadata)
+
+        let tempURL = fileURL.deletingLastPathComponent()
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(fileURL.pathExtension)
+        removeTempFileIfNeeded(at: tempURL, label: "stale ")
+
+        exportSession.outputURL = tempURL
+        exportSession.outputFileType = outputFileType
+        exportSession.metadata = metadata
+        exportSession.shouldOptimizeForNetworkUse = false
+
+        do {
+            try await export(exportSession, timeout: exportTimeout)
+            _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tempURL)
+        } catch {
+            removeTempFileIfNeeded(at: tempURL, label: "")
+            throw error
+        }
+    }
+
+    static func removeTempFileIfNeeded(at url: URL, label: String) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return
+        }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            AppLog.error(logger, "Failed to remove \(label)temp file: \(url.path) error=\(error.localizedDescription)")
+        }
+    }
+
+    nonisolated static func _withOverallTimeout<T: Sendable>(
         seconds: TimeInterval,
         operation: @escaping @Sendable () async throws -> T,
         completion: @escaping @Sendable (Result<T, any Error>) -> Void,
@@ -150,67 +192,9 @@ extension DownloadArtworkProcessor {
         }
     }
 
-    private static func performEmbedArtwork(
-        _ artworkData: Data,
-        into fileURL: URL,
-        exportTimeout: TimeInterval,
-    ) async throws {
-        let asset = AVURLAsset(url: fileURL)
-        guard await (try? asset.load(.isReadable)) == true else {
-            throw ProcessingError.fileUnreadable
-        }
-        guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
-            throw ProcessingError.exportSessionUnavailable
-        }
-
-        let outputFileType = try resolveOutputFileType(for: fileURL, supportedTypes: exportSession.supportedFileTypes)
-        let tempURL = temporaryOutputURL(for: fileURL)
-        let metadata = try await AVMetadataHelper.collectMetadataItems(from: asset).filter { !matchesArtwork($0) }
-            + artworkMetadataItems(data: artworkData)
-
-        if FileManager.default.fileExists(atPath: tempURL.path) {
-            do {
-                try FileManager.default.removeItem(at: tempURL)
-            } catch {
-                AppLog.error(logger, "Failed to remove stale temp file: \(tempURL.path) error=\(error.localizedDescription)")
-            }
-        }
-
-        exportSession.outputURL = tempURL
-        exportSession.outputFileType = outputFileType
-        exportSession.metadata = metadata
-        exportSession.shouldOptimizeForNetworkUse = false
-
-        do {
-            try await export(exportSession, timeout: exportTimeout)
-            _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tempURL)
-        } catch {
-            if FileManager.default.fileExists(atPath: tempURL.path) {
-                do {
-                    try FileManager.default.removeItem(at: tempURL)
-                } catch {
-                    AppLog.error(logger, "Failed to remove temp file: \(tempURL.path) error=\(error.localizedDescription)")
-                }
-            }
-            throw error
-        }
-    }
-
-    static func export(_ exportSession: AVAssetExportSession, timeout: TimeInterval) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            _export(exportSession, timeout: timeout) { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            }
-        }
-    }
-
     // nonisolated: the timeout work item runs on a global queue. Inheriting
     // the default MainActor isolation makes Swift trap when it fires.
-    private nonisolated static func _export(
+    nonisolated static func _export(
         _ exportSession: AVAssetExportSession,
         timeout: TimeInterval,
         completion: @escaping @Sendable ((any Error)?) -> Void,
@@ -265,41 +249,5 @@ extension DownloadArtworkProcessor {
         }
 
         throw ProcessingError.unsupportedFileType(pathExtension)
-    }
-
-    static func temporaryOutputURL(for fileURL: URL) -> URL {
-        fileURL.deletingLastPathComponent()
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension(fileURL.pathExtension)
-    }
-
-    static func matchesArtwork(_ item: AVMetadataItem) -> Bool {
-        AVMetadataHelper.matches(item, tokens: ["artwork", "coverart", "covr"])
-    }
-
-    static func containsArtwork(_ items: [AVMetadataItem]) async -> Bool {
-        for item in items {
-            guard DownloadArtworkProcessor.matchesArtwork(item) else { continue }
-            let hasData = await (try? item.load(.dataValue)) != nil
-            let hasValue = await (try? item.load(.value)) != nil
-            if hasData || hasValue {
-                return true
-            }
-        }
-        return false
-    }
-
-    static func artworkMetadataItems(data: Data) -> [AVMetadataItem] {
-        let commonItem = AVMutableMetadataItem()
-        commonItem.identifier = .commonIdentifierArtwork
-        commonItem.value = data as NSData
-        commonItem.dataType = kCMMetadataBaseDataType_JPEG as String
-
-        let iTunesItem = AVMutableMetadataItem()
-        iTunesItem.identifier = .iTunesMetadataCoverArt
-        iTunesItem.value = data as NSData
-        iTunesItem.dataType = kCMMetadataBaseDataType_JPEG as String
-
-        return [commonItem.copy() as! AVMetadataItem, iTunesItem.copy() as! AVMetadataItem]
     }
 }

@@ -7,14 +7,16 @@ final class EdgeFadeBlurView: UIVisualEffectView {
         case blurredBottomClearTop
     }
 
+    private nonisolated enum Appearance {
+        static let maxBlurRadius: CGFloat = 2
+        static let maskSideLength: CGFloat = 100
+    }
+
     private let direction: Direction
 
-    init(
-        effectStyle: UIBlurEffect.Style = .dark,
-        direction: Direction,
-    ) {
+    init(direction: Direction) {
         self.direction = direction
-        super.init(effect: UIBlurEffect(style: effectStyle))
+        super.init(effect: UIBlurEffect(style: .dark))
         isUserInteractionEnabled = false
         alpha = 1
         applyVariableBlurIfAvailable()
@@ -27,9 +29,7 @@ final class EdgeFadeBlurView: UIVisualEffectView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard let window, let backdropLayer = subviews.first?.layer else {
-            return
-        }
+        guard let window, let backdropLayer = subviews.first?.layer else { return }
         backdropLayer.setValue(window.traitCollection.displayScale, forKey: "scale")
     }
 
@@ -39,32 +39,22 @@ final class EdgeFadeBlurView: UIVisualEffectView {
         // the private backdrop filter on appearance changes.
     }
 
-    private func applyVariableBlurIfAvailable(maxBlurRadius: CGFloat = 2, startOffset: CGFloat = 0) {
+    private func applyVariableBlurIfAvailable() {
+        defer { hideTintSubviews() }
         let className = String("retliFAC".reversed())
-        guard let filterClass = NSClassFromString(className) as? NSObject.Type else {
-            hideTintSubviews()
-            return
-        }
         let selectorName = String(":epyThtiWretlif".reversed())
-        guard let variableBlur = filterClass
-            .perform(NSSelectorFromString(selectorName), with: "variableBlur")?
-            .takeUnretainedValue() as? NSObject
+        guard let filterClass = NSClassFromString(className) as? NSObject.Type,
+              let variableBlur = filterClass
+              .perform(NSSelectorFromString(selectorName), with: "variableBlur")?
+              .takeUnretainedValue() as? NSObject
         else {
-            hideTintSubviews()
             return
         }
 
-        let gradientImage = makeGradientImage(
-            startOffset: startOffset,
-            direction: direction,
-        )
-        variableBlur.setValue(maxBlurRadius, forKey: "inputRadius")
-        variableBlur.setValue(gradientImage, forKey: "inputMaskImage")
+        variableBlur.setValue(Appearance.maxBlurRadius, forKey: "inputRadius")
+        variableBlur.setValue(makeGradientImage(), forKey: "inputMaskImage")
         variableBlur.setValue(true, forKey: "inputNormalizeEdges")
-
-        let backdropLayer = subviews.first?.layer
-        backdropLayer?.filters = [variableBlur]
-        hideTintSubviews()
+        subviews.first?.layer.filters = [variableBlur]
     }
 
     private func hideTintSubviews() {
@@ -73,31 +63,27 @@ final class EdgeFadeBlurView: UIVisualEffectView {
         }
     }
 
-    private func makeGradientImage(
-        width: CGFloat = 100,
-        height: CGFloat = 100,
-        startOffset: CGFloat,
-        direction: Direction,
-    ) -> CGImage? {
+    private func makeGradientImage() -> CGImage? {
         let gradientLayer = CAGradientLayer()
-        gradientLayer.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        switch direction {
+        gradientLayer.frame = CGRect(
+            x: 0,
+            y: 0,
+            width: Appearance.maskSideLength,
+            height: Appearance.maskSideLength,
+        )
+        gradientLayer.colors = switch direction {
         case .blurredTopClearBottom:
-            gradientLayer.colors = [UIColor.black.cgColor, UIColor.clear.cgColor]
+            [UIColor.black.cgColor, UIColor.clear.cgColor]
         case .blurredBottomClearTop:
-            gradientLayer.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
+            [UIColor.clear.cgColor, UIColor.black.cgColor]
         }
         gradientLayer.startPoint = CGPoint(x: 0.5, y: 0)
         gradientLayer.endPoint = CGPoint(x: 0.5, y: 1)
-        gradientLayer.locations = [
-            NSNumber(value: max(startOffset, 0)),
-            1,
-        ]
+        gradientLayer.locations = [0, 1]
 
         let renderer = UIGraphicsImageRenderer(size: gradientLayer.bounds.size)
-        let image = renderer.image { context in
+        return renderer.image { context in
             gradientLayer.render(in: context.cgContext)
-        }
-        return image.cgImage
+        }.cgImage
     }
 }

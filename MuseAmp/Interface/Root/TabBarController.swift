@@ -7,63 +7,47 @@
 
 import Combine
 import LNPopupController
-import SwifterSwift
 import Then
 import UIKit
 
 class TabBarController: UITabBarController {
+    private enum Accessibility {
+        static let tabBar = "main.tabbar"
+    }
+
+    private static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList]
+
     let environment: AppEnvironment
-    var cancellables: Set<AnyCancellable> = []
-    var popupArtworkTask: Task<Void, Never>?
-    var popupArtworkURL: URL?
-    lazy var popupPlayPauseItem = UIBarButtonItem(
-        image: UIImage(systemName: "play.fill"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.environment.playbackController.togglePlayPause()
-        },
-    ).then { $0.accessibilityIdentifier = "popup.playPause" }
-    lazy var popupNextItem = UIBarButtonItem(
-        image: UIImage(systemName: "forward.fill"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.environment.playbackController.next()
-        },
-    ).then { $0.accessibilityIdentifier = "popup.next" }
-    var nowPlayingPopupContentViewController: NowPlayingCompactController?
-    var isNowPlayingPopupOpen = false
+    private var cancellables: Set<AnyCancellable> = []
+
     /// Set by the root before it attaches this shell in place of a layout
     /// whose Now Playing was open, so the next attach opens it again.
     var restoresOpenNowPlaying = false
     /// Bumped on every detach, so a deferred reopen of Now
     /// Playing only runs while the attachment that scheduled it lasts.
-    var attachmentGeneration = 0
-    private(set) lazy var popupPagingHandler = PopupBarPagingHandler(
-        playbackController: environment.playbackController,
-        onRequestUpdate: { [weak self] in
-            guard let self else { return }
-            updateNowPlayingPopupItem(using: environment.playbackController.snapshot)
+    private var attachmentGeneration = 0
+
+    private lazy var popupCoordinator = PlaybackPopupCoordinator<NowPlayingCompactController>(
+        environment: environment,
+        container: self,
+        presenter: self,
+        isActive: { [weak self] in
+            self?.parent != nil
+        },
+        makeContent: { [environment] in
+            NowPlayingCompactController(environment: environment)
+        },
+        prepareContentForOpen: { $0.prepareForPopupOpen() },
+        activeNavigationController: { [weak self] in
+            self?.selectedViewController as? UINavigationController
+        },
+        onOpenStateChanged: { [weak self] _, _ in
+            self?.setNeedsStatusBarAppearanceUpdate()
         },
     )
 
-    // MARK: - Popup Context Menu
-
-    lazy var popupPlaybackMenuProvider = PlaybackMenuProvider(
-        playbackController: environment.playbackController,
-    )
-    lazy var popupPlaylistMenuProvider = AddToPlaylistMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: self,
-    )
-    lazy var popupLyricsReloadPresenter = LyricsReloadPresenter(
-        reloadService: environment.lyricsReloadService,
-        viewController: self,
-    )
-    lazy var popupSongContextMenuProvider = SongContextMenuProvider(
-        playlistMenuProvider: popupPlaylistMenuProvider,
-        lyricsReloadPresenter: popupLyricsReloadPresenter,
-    )
-
-    private enum Accessibility {
-        static let tabBar = "main.tabbar"
+    var nowPlayingPopupContentViewController: NowPlayingCompactController? {
+        popupCoordinator.contentViewController
     }
 
     init(environment: AppEnvironment) {
@@ -80,8 +64,6 @@ class TabBarController: UITabBarController {
         super.viewDidLoad()
         tabBar.accessibilityIdentifier = Accessibility.tabBar
         delegate = self
-        popupPresentationDelegate = self
-        popupInteractionStyle = .drag
 
         if #available(iOS 18.0, *) {
             setupWithUITab()
@@ -89,19 +71,54 @@ class TabBarController: UITabBarController {
             setupWithViewControllers()
         }
 
-        configurePopupBar()
+        popupCoordinator.bind()
         bindDownloadsBadge()
-        bindPlaybackPopup()
         observeServerConfigurationChanges()
     }
 
+    override func willMove(toParent parent: UIViewController?) {
+        // Dismiss while the bar is still in the window: LNPopupController
+        // defers a dismissal requested off-window until the view returns,
+        // and keeps the content controller alive until then.
+        if parent == nil, popupPresentationState != .barHidden {
+            dismissPopupBar(animated: false)
+        }
+        super.willMove(toParent: parent)
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        guard parent != nil else {
+            // Only a detach cancels a pending reopen: UIKit can report the
+            // same attach more than once.
+            attachmentGeneration &+= 1
+            popupCoordinator.releaseContent()
+            restoresOpenNowPlaying = false
+            return
+        }
+        prepareNowPlayingPopupContentViewController()
+        guard restoresOpenNowPlaying else {
+            popupCoordinator.syncPresentation(with: environment.playbackController.snapshot)
+            return
+        }
+        restoresOpenNowPlaying = false
+        let generation = attachmentGeneration
+        popupCoordinator.reopenAfterLayout(
+            logSource: self,
+            label: "reopenNowPlayingAfterAttach",
+            in: view,
+            shouldReopen: { [weak self] in
+                guard let self else { return false }
+                return generation == attachmentGeneration && self.parent != nil
+            },
+            syncIfEmpty: true,
+        )
+    }
+
     override var childForStatusBarHidden: UIViewController? {
-        if isNowPlayingPopupOpen,
-           let nowPlayingPopupContentViewController
-        {
+        if popupCoordinator.isOpen, let nowPlayingPopupContentViewController {
             return nowPlayingPopupContentViewController
         }
-
         return selectedViewController
     }
 
@@ -109,118 +126,85 @@ class TabBarController: UITabBarController {
         .fade
     }
 
-    // MARK: - iOS 18+ (UITab, Liquid Glass on iOS 26)
+    func prepareNowPlayingPopupContentViewController() {
+        popupCoordinator.prepareContent()
+    }
+
+    func updateNowPlayingPopupItem(using snapshot: PlaybackSnapshot) {
+        popupCoordinator.updateItem(using: snapshot)
+    }
+
+    // MARK: - Tab Setup
+
+    private static func makeTabNavigationController(
+        for destination: RootDestination,
+        environment: AppEnvironment,
+        prefersLargeTitles: Bool,
+    ) -> UINavigationController {
+        let viewController = destination.makeRootViewController(environment: environment)
+        viewController.title = destination.tabTitle
+        return UINavigationController(rootViewController: viewController).then {
+            $0.navigationBar.prefersLargeTitles = prefersLargeTitles
+            $0.navigationBar.accessibilityIdentifier = "nav.\(destination.tabIdentifier)"
+        }
+    }
+
+    @available(iOS 18.0, *)
+    private func makeUITab(for destination: RootDestination) -> UITab {
+        UITab(
+            title: destination.tabTitle,
+            image: UIImage(systemName: destination.imageName),
+            identifier: destination.tabIdentifier,
+        ) { [environment] _ in
+            Self.makeTabNavigationController(for: destination, environment: environment, prefersLargeTitles: true)
+        }
+    }
+
+    @available(iOS 18.0, *)
+    private func makeSearchTab() -> UISearchTab {
+        UISearchTab { [environment] _ in
+            Self.makeTabNavigationController(for: .search, environment: environment, prefersLargeTitles: false)
+        }
+    }
+
+    private func makeLegacyTabNavigationController(for destination: RootDestination) -> UINavigationController {
+        Self.makeTabNavigationController(for: destination, environment: environment, prefersLargeTitles: true).then {
+            $0.tabBarItem = UITabBarItem(
+                title: destination.tabTitle,
+                image: UIImage(systemName: destination.imageName),
+                selectedImage: nil,
+            )
+            $0.tabBarItem.accessibilityIdentifier = "tab.\(destination.tabIdentifier)"
+        }
+    }
 
     @available(iOS 18.0, *)
     private func setupWithUITab() {
-        let albumsTab = UITab(
-            title: String(localized: "Albums"),
-            image: UIImage(systemName: "square.stack"),
-            identifier: "albums",
-        ) { [environment] _ in
-            let vc = SongLibraryViewController(environment: environment)
-            vc.title = String(localized: "Albums")
-            return UINavigationController(rootViewController: vc).then {
-                $0.navigationBar.prefersLargeTitles = true
-                $0.navigationBar.accessibilityIdentifier = "nav.albums"
-            }
-        }
-
-        let songsTab = UITab(
-            title: String(localized: "Songs"),
-            image: UIImage(systemName: "music.note"),
-            identifier: "songs",
-        ) { [environment] _ in
-            let vc = SongsViewController(environment: environment)
-            vc.title = String(localized: "Songs")
-            return UINavigationController(rootViewController: vc).then {
-                $0.navigationBar.prefersLargeTitles = true
-                $0.navigationBar.accessibilityIdentifier = "nav.songs"
-            }
-        }
-
-        let playlistTab = UITab(
-            title: String(localized: "Playlist"),
-            image: UIImage(systemName: "music.note.list"),
-            identifier: "playlist",
-        ) { [environment] _ in
-            let vc = PlaylistViewController(environment: environment)
-            vc.title = String(localized: "Playlist")
-            return UINavigationController(rootViewController: vc).then {
-                $0.navigationBar.prefersLargeTitles = true
-                $0.navigationBar.accessibilityIdentifier = "nav.playlist"
-            }
-        }
-
-        let settingsTab = UITab(
-            title: String(localized: "Settings"),
-            image: UIImage(systemName: "gearshape"),
-            identifier: "settings",
-        ) { [environment] _ in
-            let vc = SettingsViewController(environment: environment)
-            vc.title = String(localized: "Settings")
-            return UINavigationController(rootViewController: vc).then {
-                $0.navigationBar.prefersLargeTitles = true
-                $0.navigationBar.accessibilityIdentifier = "nav.settings"
-            }
-        }
-
-        let searchTab: UISearchTab? = AppPreferences.currentSubsonicConfiguration != nil
-            ? UISearchTab { [environment] _ in
-                let vc = SearchViewController(environment: environment)
-                vc.title = String(localized: "Search")
-                return UINavigationController(rootViewController: vc).then {
-                    $0.navigationBar.prefersLargeTitles = false
-                    $0.navigationBar.accessibilityIdentifier = "nav.search"
-                }
-            }
-            : nil
+        var built = Self.leadingDestinations.map(makeUITab(for:))
+        let settingsTab = makeUITab(for: .settings)
+        let searchTab = AppPreferences.currentSubsonicConfiguration != nil ? makeSearchTab() : nil
 
         if #available(iOS 26.0, *) {
-            var built = [albumsTab, songsTab, playlistTab, settingsTab]
+            built.append(settingsTab)
             if let searchTab {
                 built.append(searchTab)
             }
-            tabs = built
-            return
+        } else {
+            if let searchTab {
+                built.append(searchTab)
+            }
+            built.append(settingsTab)
         }
-
-        var built = [albumsTab, songsTab, playlistTab]
-        if let searchTab {
-            built.append(searchTab)
-        }
-        built.append(settingsTab)
         tabs = built
     }
 
-    // MARK: - iOS 16–17 (legacy viewControllers)
-
     private func setupWithViewControllers() {
-        var navTabs: [(UIViewController, String, String, String)] = [
-            (SongLibraryViewController(environment: environment), String(localized: "Albums"), "square.stack", "albums"),
-            (SongsViewController(environment: environment), String(localized: "Songs"), "music.note", "songs"),
-            (PlaylistViewController(environment: environment), String(localized: "Playlist"), "music.note.list", "playlist"),
-        ]
+        var destinations = Self.leadingDestinations
         if AppPreferences.currentSubsonicConfiguration != nil {
-            navTabs.append((SearchViewController(environment: environment), String(localized: "Search"), "magnifyingglass", "search"))
+            destinations.append(.search)
         }
-        navTabs.append((SettingsViewController(environment: environment), String(localized: "Settings"), "gearshape", "settings"))
-
-        let navControllers = navTabs.map { vc, title, icon, identifier in
-            vc.title = title
-            vc.tabBarItem = UITabBarItem(
-                title: title,
-                image: UIImage(systemName: icon),
-                selectedImage: nil,
-            )
-            return UINavigationController(rootViewController: vc).then {
-                $0.navigationBar.prefersLargeTitles = true
-                $0.navigationBar.accessibilityIdentifier = "nav.\(identifier)"
-                $0.tabBarItem.accessibilityIdentifier = "tab.\(identifier)"
-            }
-        }
-
-        viewControllers = navControllers
+        destinations.append(.settings)
+        viewControllers = destinations.map(makeLegacyTabNavigationController(for:))
     }
 
     // MARK: - Root Destination
@@ -228,29 +212,20 @@ class TabBarController: UITabBarController {
     /// The root destination of the selected tab, so a layout swap can show
     /// the same section in the sidebar.
     var selectedRootDestination: RootDestination? {
-        guard let selectedViewController else { return nil }
-        return Self.rootDestination(of: selectedViewController)
+        selectedViewController.flatMap(Self.rootDestination(of:))
     }
 
     /// Selects the tab for a sidebar destination. Destinations without a
     /// tab keep the current selection.
     func selectRootDestination(_ destination: RootDestination) {
-        let target: RootDestination = destination == .library ? .albums : destination
-
         if #available(iOS 18.0, *) {
             let tab = tabs.first { candidate in
-                switch target {
-                case .albums:
-                    candidate.identifier == "albums"
-                case .songs:
-                    candidate.identifier == "songs"
-                case .playlistList:
-                    candidate.identifier == "playlist"
-                case .settings:
-                    candidate.identifier == "settings"
+                switch destination {
+                case .albums, .songs, .playlistList, .settings:
+                    candidate.identifier == destination.tabIdentifier
                 case .search:
                     candidate is UISearchTab
-                case .library, .downloads:
+                case .downloads:
                     false
                 }
             }
@@ -259,7 +234,7 @@ class TabBarController: UITabBarController {
             return
         }
 
-        guard let index = viewControllers?.firstIndex(where: { Self.rootDestination(of: $0) == target }),
+        guard let index = viewControllers?.firstIndex(where: { Self.rootDestination(of: $0) == destination }),
               selectedIndex != index
         else { return }
         selectedIndex = index
@@ -295,11 +270,12 @@ class TabBarController: UITabBarController {
     }
 
     private func updateDownloadsBadge(count: Int) {
-        let settingsTitle = String(localized: "Settings")
-        guard let item = tabBar.items?.first(where: { $0.title == settingsTitle }) else {
+        let badgeValue = count > 0 ? String(count) : nil
+        if #available(iOS 18.0, *) {
+            tabs.first { $0.identifier == RootDestination.settings.tabIdentifier }?.badgeValue = badgeValue
             return
         }
-        item.badgeValue = count > 0 ? String(count) : nil
+        viewControllers?.first { Self.rootDestination(of: $0) == .settings }?.tabBarItem.badgeValue = badgeValue
     }
 
     // MARK: - Server Configuration
@@ -318,63 +294,33 @@ class TabBarController: UITabBarController {
 
         if #available(iOS 18.0, *) {
             let currentTabs = tabs
-            let hasSearch = currentTabs.contains(where: { $0 is UISearchTab })
-            guard shouldShow != hasSearch else { return }
-
-            if shouldShow {
-                let searchTab = UISearchTab { [environment] _ in
-                    let vc = SearchViewController(environment: environment)
-                    vc.title = String(localized: "Search")
-                    return UINavigationController(rootViewController: vc).then {
-                        $0.navigationBar.prefersLargeTitles = false
-                        $0.navigationBar.accessibilityIdentifier = "nav.search"
-                    }
-                }
-                if #available(iOS 26.0, *) {
-                    tabs = currentTabs + [searchTab]
-                } else {
-                    guard let settingsIndex = currentTabs.firstIndex(where: { $0.identifier == "settings" }) else { return }
-                    var updated = currentTabs
-                    updated.insert(searchTab, at: settingsIndex)
-                    tabs = updated
-                }
-            } else {
+            guard shouldShow != currentTabs.contains(where: { $0 is UISearchTab }) else { return }
+            guard shouldShow else {
                 tabs = currentTabs.filter { !($0 is UISearchTab) }
+                return
             }
-        } else {
-            let currentVCs = viewControllers ?? []
-            let hasSearch = currentVCs.contains { vc in
-                guard let nav = vc as? UINavigationController, let first = nav.viewControllers.first else { return false }
-                return first is SearchViewController
+            let searchTab = makeSearchTab()
+            if #available(iOS 26.0, *) {
+                tabs = currentTabs + [searchTab]
+            } else if let settingsIndex = currentTabs.firstIndex(where: { $0.identifier == RootDestination.settings.tabIdentifier }) {
+                var updated = currentTabs
+                updated.insert(searchTab, at: settingsIndex)
+                tabs = updated
             }
-            guard shouldShow != hasSearch else { return }
-
-            if shouldShow {
-                let searchVC = SearchViewController(environment: environment)
-                searchVC.title = String(localized: "Search")
-                searchVC.tabBarItem = UITabBarItem(
-                    title: String(localized: "Search"),
-                    image: UIImage(systemName: "magnifyingglass"),
-                    selectedImage: nil,
-                )
-                let searchNav = UINavigationController(rootViewController: searchVC).then {
-                    $0.navigationBar.prefersLargeTitles = true
-                    $0.navigationBar.accessibilityIdentifier = "nav.search"
-                    $0.tabBarItem.accessibilityIdentifier = "tab.search"
-                }
-                guard let settingsIndex = currentVCs.firstIndex(where: { vc in
-                    guard let nav = vc as? UINavigationController, let first = nav.viewControllers.first else { return false }
-                    return first is SettingsViewController
-                }) else { return }
-                var updated = currentVCs
-                updated.insert(searchNav, at: settingsIndex)
-                viewControllers = updated
-            } else {
-                viewControllers = currentVCs.filter { vc in
-                    guard let nav = vc as? UINavigationController, let first = nav.viewControllers.first else { return true }
-                    return !(first is SearchViewController)
-                }
-            }
+            return
         }
+
+        let currentVCs = viewControllers ?? []
+        guard shouldShow != currentVCs.contains(where: { Self.rootDestination(of: $0) == .search }) else { return }
+        guard shouldShow else {
+            viewControllers = currentVCs.filter { Self.rootDestination(of: $0) != .search }
+            return
+        }
+        guard let settingsIndex = currentVCs.firstIndex(where: { Self.rootDestination(of: $0) == .settings }) else {
+            return
+        }
+        var updated = currentVCs
+        updated.insert(makeLegacyTabNavigationController(for: .search), at: settingsIndex)
+        viewControllers = updated
     }
 }

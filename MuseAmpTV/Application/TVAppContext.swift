@@ -6,7 +6,9 @@
 //
 
 import Foundation
+import Kingfisher
 import MuseAmpDatabaseKit
+import UIKit
 
 @MainActor
 final class TVAppContext {
@@ -21,6 +23,8 @@ final class TVAppContext {
     let lyricsService: LyricsService
     let syncTransferSession: SyncTransferSession
     let playlistSessionStore: TVPlaylistSessionStore
+    let pairingCode: String
+    let receiverHandshakeInfo: SyncReceiverHandshakeInfo
 
     var currentSessionManifest: TVPlaylistSessionManifest?
     private var pendingSessionAlert: PendingSessionAlert?
@@ -33,25 +37,6 @@ final class TVAppContext {
         lastUserInteractionDate = Date()
     }
 
-    convenience init(
-        apiBaseURL: URL = AppPreferences.defaultAPIBaseURL,
-        baseDirectory: URL? = nil,
-    ) {
-        do {
-            let manager = try Self.initializeDatabaseManager(
-                apiBaseURL: apiBaseURL,
-                baseDirectory: baseDirectory,
-            )
-            self.init(
-                databaseManager: manager,
-                apiBaseURL: apiBaseURL,
-            )
-        } catch {
-            AppLog.error("TVAppContext", "DatabaseManager bootstrap failed: \(error)")
-            fatalError("DatabaseManager bootstrap failed: \(error)")
-        }
-    }
-
     init(
         databaseManager: DatabaseManager,
         apiBaseURL: URL = AppPreferences.defaultAPIBaseURL,
@@ -59,18 +44,15 @@ final class TVAppContext {
         let paths = databaseManager.paths
         self.paths = paths
         let apiClient = APIClient(baseURL: apiBaseURL)
-        Self.configureImagePipeline()
+        KingfisherManager.shared.defaultOptions += [.backgroundDecode]
 
         let metadataReader = EmbeddedMetadataReader()
         let libraryDatabase = MusicLibraryDatabase(databaseManager: databaseManager, paths: paths)
         self.libraryDatabase = libraryDatabase
         let lyricsCacheStore = databaseManager.lyricsCacheStore
         let playlistStore = PlaylistStore(database: libraryDatabase)
-        let downloadStore = DownloadStore(database: libraryDatabase, paths: paths)
         playbackController = PlaybackController(
-            apiClient: apiClient,
             database: libraryDatabase,
-            downloadStore: downloadStore,
             metadataReader: metadataReader,
             paths: paths,
             playlistStore: playlistStore,
@@ -84,7 +66,6 @@ final class TVAppContext {
             paths: paths,
             database: libraryDatabase,
             metadataReader: metadataReader,
-            apiClient: apiClient,
         )
         syncTransferSession = SyncTransferSession(
             paths: paths,
@@ -93,8 +74,18 @@ final class TVAppContext {
             audioFileImporter: audioFileImporter,
             apiClient: apiClient,
         )
-        playlistSessionStore = Self.makePlaylistSessionStore(paths: paths)
-        refreshTrackTitleSanitizer()
+        playlistSessionStore = TVPlaylistSessionStore(
+            fileURL: paths.baseDirectory.appendingPathComponent("tv-playlist-session.json", isDirectory: false),
+        )
+        let pairingCode = SyncPasswordGenerator.generate()
+        let bonjourToken = SyncBonjourIdentity.makeToken()
+        let deviceName = UIDevice.current.name
+        self.pairingCode = pairingCode
+        receiverHandshakeInfo = SyncReceiverHandshakeInfo(
+            serviceName: SyncBonjourIdentity.makeAdvertisedServiceName(baseName: deviceName, token: bonjourToken),
+            deviceName: SyncBonjourIdentity.makeAdvertisedDeviceName(baseName: deviceName, token: bonjourToken),
+            pairingCode: pairingCode,
+        )
     }
 
     func allTracks() -> [AudioTrackRecord] {
@@ -134,22 +125,10 @@ final class TVAppContext {
         )
     }
 
-    func takePendingSessionAlertMessage() -> String? {
-        takePendingSessionAlert()?.message
-    }
-
     func setPendingSessionAlert(
         title: String,
         message: String,
     ) {
         pendingSessionAlert = PendingSessionAlert(title: title, message: message)
-    }
-
-    func refreshTrackTitleSanitizer() {
-        do {
-            try TrackTitleSanitizer.refresh(titles: libraryDatabase.allTracks().map(\.title))
-        } catch {
-            AppLog.error(self, "refreshTrackTitleSanitizer failed: \(error)")
-        }
     }
 }

@@ -10,7 +10,7 @@
 #endif
 import Foundation
 
-struct SubsonicConfiguration: Equatable, Sendable {
+nonisolated struct SubsonicConfiguration: Equatable, Sendable {
     let baseURL: URL
     let username: String
     let password: String
@@ -28,40 +28,15 @@ enum AppPreferences {
     nonisolated static let playlistsSortOptionKey = "wiki.qaq.museamp.sort.playlists"
     nonisolated static let defaultAPIBaseURL = URL(string: "https://example.com/rest")!
 
-    nonisolated static var configuredSubsonicServerURL: URL? {
-        #if canImport(ConfigurableKit)
-            let value: String = ConfigurableKit.value(forKey: subsonicServerURLKey, defaultValue: "")
-            return normalizeSubsonicServerURL(value)
-        #else
-            nil
-        #endif
-    }
-
-    nonisolated static var configuredSubsonicUsername: String {
-        #if canImport(ConfigurableKit)
-            let value: String = ConfigurableKit.value(forKey: subsonicUsernameKey, defaultValue: "")
-            return value.trimmingCharacters(in: .whitespacesAndNewlines)
-        #else
-            ""
-        #endif
-    }
-
-    nonisolated static var configuredSubsonicPassword: String {
-        #if canImport(ConfigurableKit)
-            let value: String = ConfigurableKit.value(forKey: subsonicPasswordKey, defaultValue: "")
-            return value.trimmingCharacters(in: .whitespacesAndNewlines)
-        #else
-            ""
-        #endif
-    }
-
     nonisolated static var currentSubsonicConfiguration: SubsonicConfiguration? {
-        guard let baseURL = configuredSubsonicServerURL else {
+        guard let baseURL = normalizeSubsonicServerURL(preferenceValue(forKey: subsonicServerURLKey, defaultValue: "")) else {
             return nil
         }
 
-        let username = configuredSubsonicUsername
-        let password = configuredSubsonicPassword
+        let username = preferenceValue(forKey: subsonicUsernameKey, defaultValue: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = preferenceValue(forKey: subsonicPasswordKey, defaultValue: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard username.isEmpty == false, password.isEmpty == false else {
             return nil
         }
@@ -74,28 +49,15 @@ enum AppPreferences {
     }
 
     nonisolated static var isLyricsAutoConvertChineseEnabled: Bool {
-        #if canImport(ConfigurableKit)
-            ConfigurableKit.value(forKey: lyricsAutoConvertChineseKey, defaultValue: false)
-        #else
-            false
-        #endif
+        preferenceValue(forKey: lyricsAutoConvertChineseKey, defaultValue: false)
     }
 
     nonisolated static var isCleanSongTitleEnabled: Bool {
-        #if canImport(ConfigurableKit)
-            ConfigurableKit.value(forKey: cleanSongTitleKey, defaultValue: false)
-        #else
-            false
-        #endif
+        preferenceValue(forKey: cleanSongTitleKey, defaultValue: false)
     }
 
     nonisolated static var maxConcurrentDownloads: Int {
-        #if canImport(ConfigurableKit)
-            let value: Int = ConfigurableKit.value(forKey: maxConcurrentDownloadsKey, defaultValue: 1)
-            return max(1, min(value, 8))
-        #else
-            1
-        #endif
+        max(1, min(preferenceValue(forKey: maxConcurrentDownloadsKey, defaultValue: 1), 8))
     }
 
     nonisolated static func normalizeSubsonicServerURL(_ input: String) -> URL? {
@@ -135,24 +97,40 @@ enum AppPreferences {
     }
 
     nonisolated static func setSubsonicConfiguration(_ configuration: SubsonicConfiguration) {
-        #if canImport(ConfigurableKit)
-            ConfigurableKit.set(
-                value: displayServerURL(for: configuration.baseURL),
-                forKey: subsonicServerURLKey,
-            )
-            ConfigurableKit.set(value: configuration.username, forKey: subsonicUsernameKey)
-            ConfigurableKit.set(value: configuration.password, forKey: subsonicPasswordKey)
-        #endif
-        NotificationCenter.default.post(name: .serverConfigurationDidChange, object: nil)
+        writeSubsonicConfiguration(
+            serverURL: displayServerURL(for: configuration.baseURL),
+            username: configuration.username,
+            password: configuration.password,
+        )
     }
 
     nonisolated static func clearSubsonicConfiguration() {
-        #if canImport(ConfigurableKit)
-            ConfigurableKit.set(value: "", forKey: subsonicServerURLKey)
-            ConfigurableKit.set(value: "", forKey: subsonicUsernameKey)
-            ConfigurableKit.set(value: "", forKey: subsonicPasswordKey)
-        #endif
+        writeSubsonicConfiguration(serverURL: "", username: "", password: "")
+    }
+
+    private nonisolated static func writeSubsonicConfiguration(
+        serverURL: String,
+        username: String,
+        password: String,
+    ) {
+        setPreferenceValue(serverURL, forKey: subsonicServerURLKey)
+        setPreferenceValue(username, forKey: subsonicUsernameKey)
+        setPreferenceValue(password, forKey: subsonicPasswordKey)
         NotificationCenter.default.post(name: .serverConfigurationDidChange, object: nil)
+    }
+
+    private nonisolated static func preferenceValue<T: Codable>(forKey key: String, defaultValue: T) -> T {
+        #if canImport(ConfigurableKit)
+            ConfigurableKit.value(forKey: key, defaultValue: defaultValue)
+        #else
+            defaultValue
+        #endif
+    }
+
+    private nonisolated static func setPreferenceValue(_ value: some Codable, forKey key: String) {
+        #if canImport(ConfigurableKit)
+            ConfigurableKit.set(value: value, forKey: key)
+        #endif
     }
 
     nonisolated static func storedSortOption<T: RawRepresentable>(

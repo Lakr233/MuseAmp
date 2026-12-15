@@ -8,10 +8,6 @@
 import Foundation
 
 public extension DatabaseManager {
-    func searchTracks(query: String, limit: Int = 50) throws -> [AudioTrackRecord] {
-        try requireIndexStore().searchTracks(query: query, limit: limit)
-    }
-
     func allTracks() throws -> [AudioTrackRecord] {
         try requireIndexStore().allTracks()
     }
@@ -30,10 +26,6 @@ public extension DatabaseManager {
 
     func tracks(inAlbumID albumID: String) throws -> [AudioTrackRecord] {
         try requireIndexStore().tracks(inAlbumID: albumID)
-    }
-
-    func recentTracks(limit: Int = 50) throws -> [AudioTrackRecord] {
-        try requireIndexStore().recentTracks(limit: limit)
     }
 
     func activeDownloads() throws -> [DownloadJob] {

@@ -3,11 +3,7 @@ import UIKit
 
 @MainActor
 class NowPlayingPagingSectionView: UIView {
-    private nonisolated enum Page: Int, CaseIterable {
-        case queue
-        case artwork
-        case lyrics
-    }
+    typealias Page = NowPlayingControlIslandViewModel.ContentSelector
 
     private nonisolated enum Animation {
         static let duration: TimeInterval = 0.9
@@ -21,7 +17,9 @@ class NowPlayingPagingSectionView: UIView {
         }
     }
 
-    var onPageChanged: (NowPlayingControlIslandViewModel.ContentSelector) -> Void = { _ in }
+    private static let pageOrder: [Page] = [.queue, .artwork, .lyrics]
+
+    var onPageChanged: (Page) -> Void = { _ in }
 
     /// Emits 0 when centered on the artwork page, 1 when fully on queue or lyrics.
     var onArtworkPageDistance: (CGFloat) -> Void = { _ in }
@@ -46,7 +44,10 @@ class NowPlayingPagingSectionView: UIView {
         return scrollView
     }()
 
-    private var pageViews: [Page: UIView] = [:]
+    private var orderedPageViews: [UIView] {
+        [queueView, artworkView, lyricsView]
+    }
+
     private var currentPage: Page = .artwork
     private var lastLayoutSize: CGSize = .zero
     private var isProgrammaticScrollInFlight = false
@@ -61,8 +62,14 @@ class NowPlayingPagingSectionView: UIView {
         self.lyricsView = lyricsView
         super.init(frame: UIScreen.main.bounds)
         backgroundColor = .clear
-        installPagingScrollView()
-        installPages()
+        pagingScrollView.delegate = self
+        addSubview(pagingScrollView)
+        pagingScrollView.snp.makeConstraints { make in
+            make.edges.equalToSuperview()
+        }
+        for pageView in orderedPageViews {
+            pagingScrollView.addSubview(pageView)
+        }
     }
 
     @available(*, unavailable)
@@ -75,109 +82,52 @@ class NowPlayingPagingSectionView: UIView {
         layoutPagesIfNeeded()
     }
 
-    func setSelector(
-        _ selector: NowPlayingControlIslandViewModel.ContentSelector,
-        animated: Bool,
-    ) {
-        let targetPage = page(for: selector)
-        guard targetPage != currentPage else {
+    func setSelector(_ selector: Page, animated: Bool) {
+        guard selector != currentPage else {
             if !isProgrammaticScrollInFlight {
-                scrollToPage(targetPage, animated: false)
+                scrollToPage(selector, animated: false)
             }
             return
         }
 
-        currentPage = targetPage
-        scrollToPage(targetPage, animated: animated)
+        currentPage = selector
+        scrollToPage(selector, animated: animated)
     }
 
     func ensureCurrentPageIsLaidOut() {
         layoutPagesIfNeeded(force: true)
     }
 
-    private func installPagingScrollView() {
-        pagingScrollView.delegate = self
-        addSubview(pagingScrollView)
-        pagingScrollView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
-    }
-
-    private func installPages() {
-        for page in Page.allCases {
-            let hostedView = hostedView(for: page)
-            pagingScrollView.addSubview(hostedView)
-            pageViews[page] = hostedView
-        }
-    }
-
     private func layoutPagesIfNeeded(force: Bool = false) {
         let size = pagingScrollView.bounds.size
-        guard size.width > 0, size.height > 0 else {
-            return
-        }
-        guard force || size != lastLayoutSize else {
+        guard size.width > 0, size.height > 0, force || size != lastLayoutSize else {
             return
         }
         lastLayoutSize = size
 
-        let pageWidth = size.width
-        let pageHeight = size.height
-        let pageCount = CGFloat(Page.allCases.count)
-        pagingScrollView.contentSize = CGSize(width: pageWidth * pageCount, height: pageHeight)
-
-        for page in Page.allCases {
-            pageViews[page]?.frame = CGRect(
-                x: pageWidth * CGFloat(page.rawValue),
+        let views = orderedPageViews
+        pagingScrollView.contentSize = CGSize(width: size.width * CGFloat(views.count), height: size.height)
+        for (index, pageView) in views.enumerated() {
+            pageView.frame = CGRect(
+                x: size.width * CGFloat(index),
                 y: 0,
-                width: pageWidth,
-                height: pageHeight,
+                width: size.width,
+                height: size.height,
             )
         }
 
         scrollToPage(currentPage, animated: false)
     }
 
-    private func hostedView(for page: Page) -> UIView {
-        switch page {
-        case .queue:
-            queueView
-        case .artwork:
-            artworkView
-        case .lyrics:
-            lyricsView
-        }
-    }
-
-    private func page(for selector: NowPlayingControlIslandViewModel.ContentSelector) -> Page {
-        switch selector {
-        case .queue:
-            .queue
-        case .artwork:
-            .artwork
-        case .lyrics:
-            .lyrics
-        }
-    }
-
-    private func selector(for page: Page) -> NowPlayingControlIslandViewModel.ContentSelector {
-        switch page {
-        case .queue:
-            .queue
-        case .artwork:
-            .artwork
-        case .lyrics:
-            .lyrics
-        }
+    private func pageIndex(of selector: Page) -> Int {
+        Self.pageOrder.firstIndex(of: selector) ?? 1
     }
 
     private func scrollToPage(_ page: Page, animated: Bool) {
-        let targetOffset = contentOffset(for: page)
-        guard pagingScrollView.bounds.width > 0 else {
-            return
-        }
+        guard pagingScrollView.bounds.width > 0 else { return }
+        let targetOffset = CGPoint(x: CGFloat(pageIndex(of: page)) * pagingScrollView.bounds.width, y: 0)
 
-        if !animated {
+        guard animated else {
             pagingScrollView.setContentOffset(targetOffset, animated: false)
             return
         }
@@ -195,28 +145,20 @@ class NowPlayingPagingSectionView: UIView {
         }
     }
 
-    private func contentOffset(for page: Page) -> CGPoint {
-        CGPoint(x: CGFloat(page.rawValue) * pagingScrollView.bounds.width, y: 0)
-    }
-
     private func page(for offsetX: CGFloat) -> Page {
-        guard pagingScrollView.bounds.width > 0 else {
-            return currentPage
-        }
+        guard pagingScrollView.bounds.width > 0 else { return currentPage }
         let rawIndex = Int(round(offsetX / pagingScrollView.bounds.width))
-        let clampedIndex = min(max(rawIndex, 0), Page.allCases.count - 1)
-        return Page(rawValue: clampedIndex) ?? currentPage
+        let clampedIndex = min(max(rawIndex, 0), Self.pageOrder.count - 1)
+        return Self.pageOrder[clampedIndex]
     }
 
     private func pageIndex(forProposedOffset proposedOffsetX: CGFloat, velocityX: CGFloat) -> Int {
-        let maxIndex = Page.allCases.count - 1
-        guard pagingScrollView.bounds.width > 0 else {
-            return currentPage.rawValue
-        }
+        let maxIndex = Self.pageOrder.count - 1
+        let currentIndex = pageIndex(of: currentPage)
+        guard pagingScrollView.bounds.width > 0 else { return currentIndex }
 
         if abs(velocityX) > 0.24 {
-            let steppedIndex = currentPage.rawValue + (velocityX > 0 ? 1 : -1)
-            return min(max(steppedIndex, 0), maxIndex)
+            return min(max(currentIndex + (velocityX > 0 ? 1 : -1), 0), maxIndex)
         }
 
         let roundedIndex = Int(round(proposedOffsetX / pagingScrollView.bounds.width))
@@ -225,13 +167,10 @@ class NowPlayingPagingSectionView: UIView {
 
     private func settleVisiblePageIfNeeded(notifyChange: Bool) {
         let visiblePage = page(for: pagingScrollView.contentOffset.x)
-        guard visiblePage != currentPage else {
-            return
-        }
-
+        guard visiblePage != currentPage else { return }
         currentPage = visiblePage
         if notifyChange {
-            onPageChanged(selector(for: visiblePage))
+            onPageChanged(visiblePage)
         }
     }
 }
@@ -241,7 +180,7 @@ extension NowPlayingPagingSectionView: UIScrollViewDelegate {
         guard scrollView === pagingScrollView else { return }
         let pageWidth = scrollView.bounds.width
         guard pageWidth > 0 else { return }
-        let artworkOffsetX = CGFloat(Page.artwork.rawValue) * pageWidth
+        let artworkOffsetX = CGFloat(pageIndex(of: .artwork)) * pageWidth
         let distance = min(abs(scrollView.contentOffset.x - artworkOffsetX) / pageWidth, 1)
         onArtworkPageDistance(distance)
     }
@@ -251,9 +190,7 @@ extension NowPlayingPagingSectionView: UIScrollViewDelegate {
         withVelocity velocity: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>,
     ) {
-        guard scrollView === pagingScrollView else {
-            return
-        }
+        guard scrollView === pagingScrollView else { return }
         let targetIndex = pageIndex(
             forProposedOffset: targetContentOffset.pointee.x,
             velocityX: velocity.x,
@@ -272,9 +209,7 @@ extension NowPlayingPagingSectionView: UIScrollViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        guard scrollView === pagingScrollView, !isProgrammaticScrollInFlight else {
-            return
-        }
+        guard scrollView === pagingScrollView, !isProgrammaticScrollInFlight else { return }
         settleVisiblePageIfNeeded(notifyChange: true)
     }
 }

@@ -15,12 +15,7 @@ extension AlbumDetailViewController {
     }
 
     func downloadedAlbumPlaybackTracks() -> [PlaybackTrack] {
-        tracks.compactMap { track in
-            guard environment.downloadStore.isDownloaded(trackID: track.id) else {
-                return nil
-            }
-            return track.playbackTrack(apiClient: apiClient)
-        }
+        tracks.compactMap(downloadedPlaybackTrack(for:))
     }
 
     func downloadedPlaybackTrack(for track: CatalogSong) -> PlaybackTrack? {
@@ -31,55 +26,20 @@ extension AlbumDetailViewController {
     }
 
     func playAlbum(shuffle: Bool = false) {
-        guard ensureAlbumReadyForPlayback() else { return }
+        guard areAllTracksDownloaded else {
+            presentDownloadAllTracksAlert()
+            return
+        }
         let playbackTracks = downloadedAlbumPlaybackTracks()
-        playTracks(playbackTracks, shuffle: shuffle)
-    }
-
-    func playAlbumStarting(with track: PlaybackTrack) {
-        let playbackTracks = downloadedAlbumPlaybackTracks()
-        guard !playbackTracks.isEmpty,
-              let startIndex = playbackTracks.firstIndex(of: track)
-        else { return }
-        playTracks(playbackTracks, startIndex: startIndex, showFeedback: false)
-    }
-
-    func playAlbumStarting(trackID: String) {
-        let playbackTracks = albumPlaybackTracks()
-        guard !playbackTracks.isEmpty,
-              let startIndex = playbackTracks.firstIndex(where: { $0.id == trackID })
-        else { return }
-        playTracks(playbackTracks, startIndex: startIndex, showFeedback: false)
-    }
-
-    func playTracks(
-        _ playbackTracks: [PlaybackTrack],
-        startIndex: Int? = nil,
-        shuffle: Bool = false,
-        showFeedback: Bool = true,
-    ) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let didPlay = if let startIndex {
-                await environment.playbackController.play(
-                    tracks: playbackTracks,
-                    startAt: startIndex,
-                    source: .album(id: album.id),
-                )
-            } else {
-                await environment.playbackController.play(
-                    tracks: playbackTracks,
-                    source: .album(id: album.id),
-                    shuffle: shuffle,
-                )
-            }
-            guard showFeedback else { return }
+            let didPlay = await environment.playbackController.play(
+                tracks: playbackTracks,
+                source: .album(id: album.id),
+                shuffle: shuffle,
+            )
             if didPlay {
-                if let startIndex {
-                    PlaybackFeedbackPresenter.presentPlaySuccess(tracks: playbackTracks, startIndex: startIndex)
-                } else {
-                    PlaybackFeedbackPresenter.presentPlaySuccess(tracks: playbackTracks, shuffle: shuffle)
-                }
+                PlaybackFeedbackPresenter.presentPlaySuccess(tracks: playbackTracks, shuffle: shuffle)
             } else {
                 let title = shuffle ? String(localized: "Shuffle Play") : String(localized: "Play")
                 PlaybackFeedbackPresenter.presentFailure(title: title)
@@ -93,32 +53,16 @@ extension AlbumDetailViewController {
             presentDownloadAllTracksAlert()
             return
         }
-        enqueueTracks(playbackTracks, playNext: playNext)
-    }
-
-    func queueTrack(_ track: PlaybackTrack, playNext: Bool) {
-        enqueueTracks([track], playNext: playNext)
-    }
-
-    func enqueueTracks(_ tracks: [PlaybackTrack], playNext: Bool) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             if playNext {
-                let result = await environment.playbackController.playNext(tracks)
-                PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: tracks)
+                let result = await environment.playbackController.playNext(playbackTracks)
+                PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: playbackTracks)
             } else {
-                let count = await environment.playbackController.addToQueue(tracks)
-                PlaybackFeedbackPresenter.presentAddToQueueSuccess(count: count, tracks: tracks)
+                let count = await environment.playbackController.addToQueue(playbackTracks)
+                PlaybackFeedbackPresenter.presentAddToQueueSuccess(count: count, tracks: playbackTracks)
             }
         }
-    }
-
-    func ensureAlbumReadyForPlayback() -> Bool {
-        guard areAllTracksDownloaded else {
-            presentDownloadAllTracksAlert()
-            return false
-        }
-        return true
     }
 
     func presentDownloadAllTracksAlert() {

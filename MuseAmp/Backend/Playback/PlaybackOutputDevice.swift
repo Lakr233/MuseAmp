@@ -9,7 +9,7 @@ import AVFoundation
 import Foundation
 
 nonisolated struct PlaybackOutputDevice: Equatable {
-    enum Kind: Equatable {
+    enum Kind: String, Equatable {
         case builtInSpeaker
         case builtInReceiver
         case wiredHeadphones

@@ -9,8 +9,9 @@ import MuseAmpDatabaseKit
 import UIKit
 
 final class SkippedSongsViewController: UIViewController {
-    private var items: [PreparedTransferSkippedItem]
-    private let trackRemovalService: MusicLibraryTrackRemovalService?
+    private var itemsByTrackID: [String: PreparedTransferSkippedItem]
+    private let initialTrackIDs: [String]
+    private let libraryDatabase: MusicLibraryDatabase?
     private var hasAppliedInitialSnapshot = false
     private var didNotifyDismiss = false
 
@@ -27,11 +28,12 @@ final class SkippedSongsViewController: UIViewController {
 
     init(
         items: [PreparedTransferSkippedItem],
-        trackRemovalService: MusicLibraryTrackRemovalService?,
+        libraryDatabase: MusicLibraryDatabase?,
         title: String = String(localized: "Skipped Songs"),
     ) {
-        self.items = items
-        self.trackRemovalService = trackRemovalService
+        itemsByTrackID = Dictionary(items.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
+        initialTrackIDs = items.map(\.trackID)
+        self.libraryDatabase = libraryDatabase
         super.init(nibName: nil, bundle: nil)
         self.title = title
         preferredContentSize = CGSize(width: 500, height: 600)
@@ -72,17 +74,14 @@ final class SkippedSongsViewController: UIViewController {
 
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
-        snapshot.appendItems(items.map(\.trackID), toSection: 0)
+        snapshot.appendItems(initialTrackIDs, toSection: 0)
         dataSource.apply(snapshot, animatingDifferences: false)
         hasAppliedInitialSnapshot = true
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        let dismissed = isBeingDismissed
-            || navigationController?.isBeingDismissed == true
-            || presentingViewController == nil
-        guard dismissed, !didNotifyDismiss else {
+        guard isLeavingNavigationStack || presentingViewController == nil, !didNotifyDismiss else {
             return
         }
         didNotifyDismiss = true
@@ -92,11 +91,11 @@ final class SkippedSongsViewController: UIViewController {
     /// Only songs whose file cannot be read are offered for removal; a song
     /// skipped for another reason (a timeout, say) is still playable.
     private var canRemoveTracks: Bool {
-        trackRemovalService != nil && items.contains(where: \.isSourceUnreadable)
+        libraryDatabase != nil && itemsByTrackID.values.contains(where: \.isSourceUnreadable)
     }
 
     private func isRemovable(trackID: String) -> Bool {
-        items.first(where: { $0.trackID == trackID })?.isSourceUnreadable == true
+        itemsByTrackID[trackID]?.isSourceUnreadable == true
     }
 
     private func makeDataSource() -> SkippedSongsDataSource {
@@ -106,7 +105,7 @@ final class SkippedSongsViewController: UIViewController {
                 for: indexPath,
             )
             if let skippedCell = cell as? SkippedSongCell,
-               let item = self?.items.first(where: { $0.trackID == trackID })
+               let item = self?.itemsByTrackID[trackID]
             {
                 skippedCell.configure(item: item)
             }
@@ -130,7 +129,7 @@ final class SkippedSongsViewController: UIViewController {
     }
 
     @objc private func removeSelectedTapped() {
-        guard let trackRemovalService else {
+        guard let libraryDatabase else {
             return
         }
         let selectedTrackIDs = (tableView.indexPathsForSelectedRows ?? [])
@@ -148,20 +147,21 @@ final class SkippedSongsViewController: UIViewController {
             ),
             confirmTitle: String(localized: "Remove"),
         ) { [weak self] in
-            self?.removeTracks(selectedTrackIDs, using: trackRemovalService)
+            self?.removeTracks(selectedTrackIDs, using: libraryDatabase)
         }
     }
 
-    private func removeTracks(_ trackIDs: [String], using service: MusicLibraryTrackRemovalService) {
+    private func removeTracks(_ trackIDs: [String], using database: MusicLibraryDatabase) {
         for trackID in trackIDs {
-            service.removeTrack(trackID: trackID)
+            database.removeTrack(trackID: trackID)
         }
         AppLog.info(self, "removed \(trackIDs.count) skipped track(s) from library")
 
-        let removedIDs = Set(trackIDs)
-        items.removeAll { removedIDs.contains($0.trackID) }
+        for trackID in trackIDs {
+            itemsByTrackID.removeValue(forKey: trackID)
+        }
 
-        guard !items.isEmpty else {
+        guard !itemsByTrackID.isEmpty else {
             dismiss(animated: true)
             return
         }

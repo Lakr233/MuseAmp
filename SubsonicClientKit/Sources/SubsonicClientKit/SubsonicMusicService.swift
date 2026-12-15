@@ -13,9 +13,6 @@ public final class SubsonicMusicService: Sendable {
     private let username: String
     private let password: String
     private let session: URLSession
-    private let cacheStorageProvider: (any CacheStorageProvider)?
-    private let cacheVersion = 2
-    private let cacheTTL: TimeInterval = .infinity
     private let authLock = NSLock()
     private let tokenSalt = UUID().uuidString.replacingOccurrences(of: "-", with: "")
 
@@ -34,13 +31,11 @@ public final class SubsonicMusicService: Sendable {
         username: String,
         password: String,
         session: URLSession = .shared,
-        cacheStorageProvider: (any CacheStorageProvider)? = nil,
     ) {
         self.baseURL = baseURL
         self.username = username
         self.password = password
         self.session = session
-        self.cacheStorageProvider = cacheStorageProvider
     }
 
     public func ping() async throws {
@@ -55,7 +50,6 @@ public final class SubsonicMusicService: Sendable {
         limit: Int = 20,
         offset: Int = 0,
         cacheSearchResponses: Bool = true,
-        prefetchSongMetadata: Bool = true,
     ) async throws -> SearchResponse {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedQuery.isEmpty == false else {
@@ -63,7 +57,7 @@ public final class SubsonicMusicService: Sendable {
         }
 
         let cache = cacheSearchResponses ? searchCache : nil
-        let response = try await perform(
+        return try await perform(
             .search(query: trimmedQuery, type: type, limit: limit, offset: offset),
             cache: cache,
         ) { (payload: SubsonicSearchResultPayload) in
@@ -75,12 +69,6 @@ public final class SubsonicMusicService: Sendable {
                 artworkBuilder: { self.artworkTemplateURL(coverArtID: $0) },
             )
         }
-
-        guard type == .song, prefetchSongMetadata else {
-            return response
-        }
-
-        return await enrichSongSearchResponse(response)
     }
 
     public func album(id: String) async throws -> AlbumResponse {
@@ -111,7 +99,7 @@ public final class SubsonicMusicService: Sendable {
 
     public func playback(id: String) async throws -> PlaybackInfo {
         let cacheKey = responseCacheKey(for: .stream(id: id))
-        if let fresh = await playbackCache.freshValue(forKey: cacheKey, ttl: cacheTTL) {
+        if let fresh = await playbackCache.freshValue(forKey: cacheKey, ttl: .infinity) {
             return fresh
         }
 
@@ -157,61 +145,38 @@ public final class SubsonicMusicService: Sendable {
 
         let cacheKey = responseCacheKey(for: endpoint)
 
-        if !bypassCache, let cache, let fresh = await cache.freshValue(forKey: cacheKey, ttl: cacheTTL) {
+        if !bypassCache, let cache, let fresh = await cache.freshValue(forKey: cacheKey, ttl: .infinity) {
             return fresh
         }
 
-        if !bypassCache, cache != nil, let freshDiskData = await loadFreshDataFromDisk(forKey: cacheKey) {
-            let decodedPayload = try decodeSubsonicResponse(Response.self, from: freshDiskData)
-            let mapped = try await decode(decodedPayload)
-            await cache?.setValue(mapped, forKey: cacheKey)
-            return mapped
-        }
+        let initialAuthMode = currentAuthMode()
+        var rawData = try await fetchNetworkData(
+            for: endpoint,
+            authMode: initialAuthMode,
+            coalescingKey: cache == nil ? nil : cacheKey,
+        )
 
+        let decodedPayload: Response
         do {
-            let initialAuthMode = currentAuthMode()
-            var rawData = try await fetchNetworkData(
-                for: endpoint,
-                authMode: initialAuthMode,
-                coalescingKey: cache == nil ? nil : cacheKey,
-            )
-
-            let decodedPayload: Response
-            do {
-                decodedPayload = try decodeSubsonicResponse(Response.self, from: rawData)
-            } catch {
-                guard initialAuthMode == .token, shouldFallbackToPlainAuth(for: error) else {
-                    throw error
-                }
-
-                updateAuthMode(.plain)
-                rawData = try await fetchNetworkData(
-                    for: endpoint,
-                    authMode: .plain,
-                    coalescingKey: nil,
-                )
-                decodedPayload = try decodeSubsonicResponse(Response.self, from: rawData)
-            }
-            let mapped = try await decode(decodedPayload)
-            if let cache {
-                await cache.setValue(mapped, forKey: cacheKey)
-                await storeToDisk(data: rawData, forKey: cacheKey)
-            }
-            return mapped
+            decodedPayload = try decodeSubsonicResponse(Response.self, from: rawData)
         } catch {
-            guard cache != nil, !bypassCache, isFallbackEligible(error) else {
+            guard initialAuthMode == .token, shouldFallbackToPlainAuth(for: error) else {
                 throw error
             }
 
-            try Task.checkCancellation()
-            return try await staleFallback(
-                forKey: cacheKey,
-                cache: cache,
-                originalError: error,
-                responseType: Response.self,
-                decode: decode,
+            updateAuthMode(.plain)
+            rawData = try await fetchNetworkData(
+                for: endpoint,
+                authMode: .plain,
+                coalescingKey: nil,
             )
+            decodedPayload = try decodeSubsonicResponse(Response.self, from: rawData)
         }
+        let mapped = try await decode(decodedPayload)
+        if let cache {
+            await cache.setValue(mapped, forKey: cacheKey)
+        }
+        return mapped
     }
 
     private func fetchNetworkData(
@@ -365,140 +330,16 @@ public final class SubsonicMusicService: Sendable {
         return data
     }
 
-    private func loadFreshDataFromDisk(forKey key: String) async -> Data? {
-        guard let provider = cacheStorageProvider,
-              let envelope = await provider.load(forKey: key)
-        else {
-            return nil
-        }
-
-        guard envelope.version == cacheVersion else {
-            await provider.remove(forKey: key)
-            return nil
-        }
-
-        guard Date().timeIntervalSince(envelope.cachedAt) < cacheTTL else {
-            return nil
-        }
-
-        return envelope.data
-    }
-
-    private func storeToDisk(data: Data, forKey key: String) async {
-        guard let provider = cacheStorageProvider else {
-            return
-        }
-        let envelope = CacheEnvelope(data: data, cachedAt: Date(), version: cacheVersion)
-        await provider.store(envelope, forKey: key)
-    }
-
-    private func loadStaleDataFromDisk(forKey key: String) async -> Data? {
-        guard let provider = cacheStorageProvider,
-              let envelope = await provider.load(forKey: key)
-        else {
-            return nil
-        }
-
-        guard envelope.version == cacheVersion else {
-            await provider.remove(forKey: key)
-            return nil
-        }
-
-        return envelope.data
-    }
-
-    private func isFallbackEligible(_ error: Error) -> Bool {
-        switch error {
-        case APIError.transportFailed:
-            true
-        case let APIError.requestFailed(statusCode, _):
-            (500 ... 599).contains(statusCode)
-        default:
-            false
-        }
-    }
-
-    private func staleFallback<Response: Decodable, Output: Sendable>(
-        forKey key: String,
-        cache: ResponseCache<Output>?,
-        originalError: Error,
-        responseType: Response.Type,
-        decode: @escaping @Sendable (Response) async throws -> Output,
-    ) async throws -> Output {
-        if let cache, let stale = await cache.staleValue(forKey: key) {
-            try Task.checkCancellation()
-            return stale
-        }
-
-        if let diskStaleData = await loadStaleDataFromDisk(forKey: key) {
-            try Task.checkCancellation()
-            let decodedPayload = try decodeSubsonicResponse(responseType, from: diskStaleData)
-            let mapped = try await decode(decodedPayload)
-            await cache?.setValue(mapped, forKey: key)
-            return mapped
-        }
-
-        throw originalError
-    }
-
-    private func enrichSongSearchResponse(_ response: SearchResponse) async -> SearchResponse {
-        guard let songs = response.results.songs, songs.data.isEmpty == false else {
-            return response
-        }
-
-        let enrichedSongs = await withTaskGroup(of: (Int, CatalogSong).self, returning: [CatalogSong].self) { group in
-            for (index, song) in songs.data.enumerated() {
-                group.addTask {
-                    let detail = try? await self.song(id: song.id)
-                    return (index, detail?.data.first ?? song)
-                }
-            }
-            var results = songs.data
-            for await (index, song) in group {
-                results[index] = song
-            }
-            return results
-        }
-
-        return SearchResponse(
-            results: SearchResults(
-                songs: ResourceList(href: songs.href, next: songs.next, data: enrichedSongs),
-                albums: response.results.albums,
-                artists: response.results.artists,
-            ),
-        )
-    }
-
     private func decodeContext(for error: Error) -> String {
         switch error {
         case let DecodingError.keyNotFound(key, context):
-            String(
-                format: String(localized: "missing key '%@' at %@", bundle: .module),
-                locale: .current,
-                key.stringValue,
-                codingPath(from: context.codingPath),
-            )
+            String(format: String(localized: "missing key '%@' at %@", bundle: .module), locale: .current, key.stringValue, codingPath(from: context.codingPath))
         case let DecodingError.typeMismatch(type, context):
-            String(
-                format: String(localized: "type mismatch for %@ at %@", bundle: .module),
-                locale: .current,
-                String(describing: type),
-                codingPath(from: context.codingPath),
-            )
+            String(format: String(localized: "type mismatch for %@ at %@", bundle: .module), locale: .current, String(describing: type), codingPath(from: context.codingPath))
         case let DecodingError.valueNotFound(type, context):
-            String(
-                format: String(localized: "missing value for %@ at %@", bundle: .module),
-                locale: .current,
-                String(describing: type),
-                codingPath(from: context.codingPath),
-            )
+            String(format: String(localized: "missing value for %@ at %@", bundle: .module), locale: .current, String(describing: type), codingPath(from: context.codingPath))
         case let DecodingError.dataCorrupted(context):
-            String(
-                format: String(localized: "data corrupted at %@: %@", bundle: .module),
-                locale: .current,
-                codingPath(from: context.codingPath),
-                context.debugDescription,
-            )
+            String(format: String(localized: "data corrupted at %@: %@", bundle: .module), locale: .current, codingPath(from: context.codingPath), context.debugDescription)
         default:
             error.localizedDescription
         }
@@ -523,40 +364,28 @@ private extension SubsonicMusicService {
         let result = result ?? SubsonicSearchResult(songs: [], albums: [], artists: [])
         let nextOffset = offset + limit
 
-        let songs: ResourceList<CatalogSong>? =
-            if type == .song || result.songs.isEmpty == false {
-                ResourceList(
-                    href: nil,
-                    next: result.songs.count >= limit ? "offset:\(nextOffset)" : nil,
-                    data: result.songs.map { mapSong($0, artworkURL: artworkBuilder($0.coverArt)) },
-                )
-            } else {
-                nil
+        func mapList<Raw, Mapped: Sendable>(
+            _ items: [Raw],
+            target: SearchType,
+            transform: (Raw) -> Mapped,
+        ) -> ResourceList<Mapped>? {
+            guard type == target || !items.isEmpty else {
+                return nil
             }
+            return ResourceList(
+                href: nil,
+                next: items.count >= limit ? "offset:\(nextOffset)" : nil,
+                data: items.map(transform),
+            )
+        }
 
-        let albums: ResourceList<CatalogAlbum>? =
-            if type == .album || result.albums.isEmpty == false {
-                ResourceList(
-                    href: nil,
-                    next: result.albums.count >= limit ? "offset:\(nextOffset)" : nil,
-                    data: result.albums.map { mapAlbum($0, artworkURL: artworkBuilder($0.coverArt)) },
-                )
-            } else {
-                nil
-            }
-
-        let artists: ResourceList<CatalogArtist>? =
-            if type == .artist || result.artists.isEmpty == false {
-                ResourceList(
-                    href: nil,
-                    next: result.artists.count >= limit ? "offset:\(nextOffset)" : nil,
-                    data: result.artists.map { mapArtist($0, artworkURL: artworkBuilder($0.coverArt)) },
-                )
-            } else {
-                nil
-            }
-
-        return SearchResponse(results: SearchResults(songs: songs, albums: albums, artists: artists))
+        return SearchResponse(
+            results: SearchResults(
+                songs: mapList(result.songs, target: .song) { mapSong($0, artworkURL: artworkBuilder($0.coverArt)) },
+                albums: mapList(result.albums, target: .album) { mapAlbum($0, artworkURL: artworkBuilder($0.coverArt)) },
+                artists: mapList(result.artists, target: .artist) { mapArtist($0, artworkURL: artworkBuilder($0.coverArt)) },
+            ),
+        )
     }
 
     static func mapSong(_ song: SubsonicSong, artworkURL: String?) -> CatalogSong {
@@ -583,10 +412,6 @@ private extension SubsonicMusicService {
                 composerName: nil,
                 hasLyrics: true,
                 artwork: Artwork(width: nil, height: nil, url: artworkURL),
-                playParams: CatalogPlayParams(
-                    id: song.id,
-                    kind: song.contentType ?? song.suffix ?? "song",
-                ),
             ),
             relationships: CatalogSongRelationships(
                 artists: artist.map { ResourceList(href: nil, next: nil, data: [$0]) },
@@ -610,7 +435,6 @@ private extension SubsonicMusicService {
                 releaseDate: album.year.map(String.init),
                 genreNames: album.genre.map { [$0] },
                 artwork: Artwork(width: nil, height: nil, url: artworkURL),
-                playParams: CatalogPlayParams(id: album.id, kind: "album"),
             ),
             relationships: CatalogAlbumRelationships(
                 artists: artist.map { ResourceList(href: nil, next: nil, data: [$0]) },
@@ -632,22 +456,14 @@ private extension SubsonicMusicService {
     }
 
     static func mapArtistPlaceholder(id: String?, name: String?, artworkURL: String?) -> CatalogArtist? {
-        guard let id, let name, name.isEmpty == false else {
+        guard let id, let name, !name.isEmpty else {
             return nil
         }
-        return CatalogArtist(
-            id: id,
-            type: "artists",
-            href: nil,
-            attributes: CatalogArtistAttributes(
-                name: name,
-                artwork: Artwork(width: nil, height: nil, url: artworkURL),
-            ),
-        )
+        return mapArtist(SubsonicArtist(id: id, name: name, coverArt: nil), artworkURL: artworkURL)
     }
 
     static func mapAlbumPlaceholder(id: String?, name: String?, artistName: String?, artworkURL: String?) -> CatalogAlbum? {
-        guard let id, let name, name.isEmpty == false else {
+        guard let id, let name, !name.isEmpty else {
             return nil
         }
         return CatalogAlbum(
@@ -658,7 +474,6 @@ private extension SubsonicMusicService {
                 artistName: artistName ?? "",
                 name: name,
                 artwork: Artwork(width: nil, height: nil, url: artworkURL),
-                playParams: CatalogPlayParams(id: id, kind: "album"),
             ),
             relationships: nil,
         )

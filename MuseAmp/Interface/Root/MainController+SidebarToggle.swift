@@ -110,7 +110,7 @@ import UIKit
             let isFullScreen = window.safeAreaInsets.top == 0
             let rowHeight = isFullScreen ? SidebarToggleLayout.fullScreenRowHeight : 0
             guard additionalSafeAreaInsets.top != rowHeight else { return }
-            AppLog.Layout.info(self, "updateFullScreenTitlebarRow isFullScreen=\(isFullScreen) rowHeight=\(rowHeight)")
+            AppLog.info("MainController+Layout", "updateFullScreenTitlebarRow isFullScreen=\(isFullScreen) rowHeight=\(rowHeight)")
             additionalSafeAreaInsets.top = rowHeight
         }
 
@@ -142,7 +142,7 @@ import UIKit
         /// calling the delegate's `willShow` / `willHide`, so the title bar
         /// inset, the popup bar and this button would keep the old layout.
         private func toggleSidebarFromButton() {
-            AppLog.Layout.info(self, "sidebar toggle pressed sidebarVisible=\(rootSplitViewController.isSidebarVisible)")
+            AppLog.info("MainController+Layout", "sidebar toggle pressed sidebarVisible=\(rootSplitViewController.isSidebarVisible)")
             rootSplitViewController.toggleSidebar(sidebarToggleButton)
         }
 

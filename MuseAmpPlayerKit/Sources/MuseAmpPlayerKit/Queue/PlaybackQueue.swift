@@ -29,7 +29,7 @@ struct PlaybackQueue {
     var shufflePermutation: [Int] = []
 
     private(set) var shuffled: Bool = false
-    private(set) var repeatMode: RepeatMode = .off
+    var repeatMode: RepeatMode = .off
 
     // MARK: - Derived
 
@@ -303,29 +303,6 @@ struct PlaybackQueue {
         return item
     }
 
-    mutating func move(from sourceUpcoming: Int, to destUpcoming: Int) {
-        guard let ci = currentIndex else { return }
-        guard sourceUpcoming != destUpcoming else { return }
-
-        if shuffled {
-            let sourceEffective = ci + 1 + sourceUpcoming
-            let destEffective = ci + 1 + destUpcoming
-            guard sourceEffective < shufflePermutation.count,
-                  destEffective < shufflePermutation.count else { return }
-
-            let val = shufflePermutation.remove(at: sourceEffective)
-            shufflePermutation.insert(val, at: destEffective)
-        } else {
-            let sourceCanonical = ci + 1 + sourceUpcoming
-            let destCanonical = ci + 1 + destUpcoming
-            guard sourceCanonical < items.count, destCanonical < items.count else { return }
-
-            let item = items.remove(at: sourceCanonical)
-            items.insert(item, at: destCanonical)
-            rebuildPlayedIndicesAfterReorder(from: sourceCanonical, to: destCanonical)
-        }
-    }
-
     mutating func clearUpcoming() {
         guard let ci = currentIndex else { return }
 
@@ -357,21 +334,14 @@ struct PlaybackQueue {
     }
 
     mutating func replaceAll(items: [PlayerItem], startIndex: Int) {
-        self.items = items
-        playedIndices = []
-        if items.isEmpty {
+        guard !items.isEmpty else {
+            self.items = []
             currentIndex = nil
+            playedIndices = []
             shufflePermutation = []
             return
         }
-        let clamped = min(max(startIndex, 0), items.count - 1)
-        if shuffled {
-            generateShufflePermutation(pinningCurrent: clamped)
-            currentIndex = 0
-        } else {
-            shufflePermutation = []
-            currentIndex = clamped
-        }
+        load(items: items, startIndex: startIndex, shuffle: shuffled)
     }
 
     // MARK: - Modes
@@ -404,10 +374,6 @@ struct PlaybackQueue {
         }
     }
 
-    mutating func setRepeatMode(_ mode: RepeatMode) {
-        repeatMode = mode
-    }
-
     // MARK: - Snapshot
 
     func snapshot() -> QueueSnapshot {
@@ -422,29 +388,32 @@ struct PlaybackQueue {
 
     // MARK: - Private Helpers
 
+    /// Generate a shuffle permutation of canonical indices.
+    /// If `pinningCurrent` is non-nil, that canonical index is placed first
+    /// after `playedIndices` and the rest are shuffled after it.
+    mutating func generateShufflePermutation(pinningCurrent: Int?) {
+        let playedSet = Set(playedIndices)
+        var indices = (0 ..< items.count).filter { !playedSet.contains($0) && $0 != pinningCurrent }
+        indices.shuffle()
+
+        if let pinned = pinningCurrent {
+            indices.insert(pinned, at: 0)
+        }
+
+        shufflePermutation = playedIndices + indices
+    }
+
     private mutating func removeCanonicalIndex(_ canonicalIndex: Int) {
         items.remove(at: canonicalIndex)
 
-        // Adjust playedIndices: remove references and shift down
-        playedIndices = playedIndices.compactMap { idx in
-            if idx == canonicalIndex {
-                return nil
-            }
-            return idx > canonicalIndex ? idx - 1 : idx
-        }
+        playedIndices = Self.removingAndShifting(playedIndices, removing: canonicalIndex)
 
-        // Adjust shufflePermutation
         if shuffled {
             // currentIndex is a position into the permutation; removing an
             // entry at an earlier position must shift it down or every later
             // lookup points one past the real current item.
             let removedPosition = shufflePermutation.firstIndex(of: canonicalIndex)
-            shufflePermutation = shufflePermutation.compactMap { idx in
-                if idx == canonicalIndex {
-                    return nil
-                }
-                return idx > canonicalIndex ? idx - 1 : idx
-            }
+            shufflePermutation = Self.removingAndShifting(shufflePermutation, removing: canonicalIndex)
             if let ci = currentIndex {
                 if let removedPosition, removedPosition < ci {
                     currentIndex = ci - 1
@@ -475,16 +444,10 @@ struct PlaybackQueue {
         }
     }
 
-    private mutating func rebuildPlayedIndicesAfterReorder(from source: Int, to dest: Int) {
-        playedIndices = playedIndices.map { idx in
-            if idx == source {
-                return dest
-            } else if source < dest, idx > source, idx <= dest {
-                return idx - 1
-            } else if source > dest, idx >= dest, idx < source {
-                return idx + 1
-            }
-            return idx
+    private static func removingAndShifting(_ indices: [Int], removing target: Int) -> [Int] {
+        indices.compactMap { idx in
+            guard idx != target else { return nil }
+            return idx > target ? idx - 1 : idx
         }
     }
 }

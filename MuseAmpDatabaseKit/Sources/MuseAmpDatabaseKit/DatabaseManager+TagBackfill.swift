@@ -117,7 +117,6 @@ public extension DatabaseManager {
         if !updatedTrackIDs.isEmpty {
             let trackIDs = updatedTrackIDs.sorted()
             eventSubject.send(.tracksChanged(inserted: [], updated: trackIDs, deleted: []))
-            eventSubject.send(.metadataChanged(trackIDs: updatedTrackIDs))
         }
         return updatedTrackIDs.count
     }

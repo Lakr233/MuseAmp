@@ -5,12 +5,8 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import Combine
-import ConfigurableKit
 import MuseAmpDatabaseKit
-import SnapKit
-import Then
 import UIKit
 
 nonisolated enum AlbumSection: Int, Hashable {
@@ -40,26 +36,7 @@ class AlbumDetailViewController: MediaDetailViewController {
     private var cancellables: Set<AnyCancellable> = []
 
     var dataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem>!
-    lazy var playlistMenuProvider = AddToPlaylistMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: self,
-    )
-    lazy var songExportPresenter = SongExportPresenter(
-        viewController: self,
-        lyricsStore: environment.lyricsCacheStore,
-        locations: environment.paths,
-        apiClient: environment.apiClient,
-        trackRemovalService: environment.musicLibraryTrackRemovalService,
-    )
-    lazy var lyricsReloadPresenter = LyricsReloadPresenter(
-        reloadService: environment.lyricsReloadService,
-        viewController: self,
-    )
-    lazy var songContextMenuProvider = SongContextMenuProvider(
-        playlistMenuProvider: playlistMenuProvider,
-        exportPresenter: songExportPresenter,
-        lyricsReloadPresenter: lyricsReloadPresenter,
-    )
+    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
 
     init(album: CatalogAlbum, environment: AppEnvironment, highlightSongs: [String] = []) {
         self.album = album
@@ -132,20 +109,16 @@ class AlbumDetailViewController: MediaDetailViewController {
             object: nil,
         )
 
-        ConfigurableKit.publisher(
-            forKey: AppPreferences.cleanSongTitleKey, type: Bool.self,
-        )
-        .dropFirst()
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _ in self?.tableView.reloadData() }
-        .store(in: &cancellables)
+        LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
+            LibraryUI.reconfigureAllItems(in: self?.dataSource)
+        }
 
-        environment.playbackController.$snapshot
-            .map(\.currentTrack?.id)
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reconfigureTrackCells() }
-            .store(in: &cancellables)
+        observeDetailPlaybackTrackChange(
+            playbackController: environment.playbackController,
+            in: &cancellables,
+        ) { [weak self] in
+            self?.reconfigureTrackCells()
+        }
     }
 
     @MainActor deinit {
@@ -162,7 +135,7 @@ class AlbumDetailViewController: MediaDetailViewController {
     }
 
     func refreshDownloadStateUI() {
-        tableView.reloadData()
+        LibraryUI.reconfigureAllItems(in: dataSource)
         refreshNavBarMenu()
     }
 
@@ -268,12 +241,12 @@ class AlbumDetailViewController: MediaDetailViewController {
                 ) as? AlbumHeaderCell else {
                     return UITableViewCell()
                 }
-                let artworkURL = environment.apiClient.mediaURL(from: album.attributes.artwork?.url, width: 600, height: 600)
+                let artwork = album.attributes.artwork ?? tracks.lazy.compactMap(\.attributes.artwork).first
+                let artworkURL = environment.apiClient.mediaURL(from: artwork?.url, width: 600, height: 600)
                 cell.configure(album: album, artworkURL: artworkURL)
                 cell.setButtonsEnabled(!isLoadingTracks)
                 cell.onPlayTapped = { [weak self] in self?.playAlbum() }
                 cell.onShuffleTapped = { [weak self] in self?.playAlbum(shuffle: true) }
-                cell.selectionStyle = .none
                 cell.isUserInteractionEnabled = true
                 return cell
 
@@ -281,7 +254,6 @@ class AlbumDetailViewController: MediaDetailViewController {
                 let cell = tableView.dequeueReusableCell(
                     withIdentifier: AlbumTrackSkeletonCell.reuseID, for: indexPath,
                 )
-                cell.selectionStyle = .none
                 cell.isUserInteractionEnabled = false
                 return cell
 
@@ -297,13 +269,13 @@ class AlbumDetailViewController: MediaDetailViewController {
                     let highlighted = highlightSongIDs.contains(id)
                     let downloaded = environment.downloadStore.isDownloaded(trackID: id)
                     let nowPlayingID = environment.playbackController.latestSnapshot.currentTrack?.id
-                    cell.configure(content: AlbumTrackCellContent(
+                    cell.configure(
                         number: number,
-                        catalogSong: track,
+                        song: track,
                         isHighlighted: highlighted,
                         isDownloaded: downloaded,
                         isPlaying: id == nowPlayingID,
-                    ))
+                    )
                 }
                 return cell
 
@@ -314,7 +286,6 @@ class AlbumDetailViewController: MediaDetailViewController {
                     return UITableViewCell()
                 }
                 cell.configure(text: albumFooterText(), audioTraits: album.attributes.audioTraits ?? [])
-                cell.selectionStyle = .none
                 cell.isUserInteractionEnabled = false
                 return cell
             }
@@ -388,49 +359,17 @@ class AlbumDetailViewController: MediaDetailViewController {
         if !duplicateTrackIDs.isEmpty {
             AppLog.warning(self, "Album tracks contain duplicate identifiers count=\(duplicateTrackIDs.count) albumID=\(album.id)")
         }
-        fillAlbumArtworkFromTracksIfNeeded()
         refreshNavBarMenu()
         reloadHeader()
     }
 
-    private func fillAlbumArtworkFromTracksIfNeeded() {
-        guard album.attributes.artwork == nil,
-              let fallbackArtwork = tracks.lazy.compactMap(\.attributes.artwork).first
-        else { return }
-        let attrs = album.attributes
-        let patched = CatalogAlbumAttributes(
-            artistName: attrs.artistName,
-            name: attrs.name,
-            url: attrs.url,
-            trackCount: attrs.trackCount,
-            releaseDate: attrs.releaseDate,
-            recordLabel: attrs.recordLabel,
-            upc: attrs.upc,
-            copyright: attrs.copyright,
-            genreNames: attrs.genreNames,
-            audioTraits: attrs.audioTraits,
-            contentRating: attrs.contentRating,
-            isSingle: attrs.isSingle,
-            isComplete: attrs.isComplete,
-            isCompilation: attrs.isCompilation,
-            artwork: fallbackArtwork,
-            playParams: attrs.playParams,
-        )
-        album = CatalogAlbum(
-            id: album.id,
-            type: album.type,
-            href: album.href,
-            attributes: patched,
-            relationships: album.relationships,
-        )
-    }
-
     private func loadTracks() {
-        let hasExistingTracks = album.relationships?.tracks?.data.isEmpty == false
+        let existingTracks = album.relationships?.tracks?.data
+        let hasExistingTracks = existingTracks?.isEmpty == false
 
-        if hasExistingTracks {
+        if let existingTracks, hasExistingTracks {
             isLoadingTracks = false
-            setTracks(album.relationships!.tracks!.data)
+            setTracks(existingTracks)
             applySnapshot()
             scrollToHighlightedSongIfNeeded()
         }
@@ -439,6 +378,11 @@ class AlbumDetailViewController: MediaDetailViewController {
 
         Task { [weak self] in
             guard let self else { return }
+            @MainActor func finishLoadingWithoutTracks() {
+                guard !hasExistingTracks else { return }
+                isLoadingTracks = false
+                applySnapshot()
+            }
 
             if let songID = pendingSongID {
                 do {
@@ -446,20 +390,14 @@ class AlbumDetailViewController: MediaDetailViewController {
                           let resolvedAlbum = fullSong.relationships?.albums?.data.first
                     else {
                         AppLog.warning(self, "loadTracks resolveSong failed songID=\(songID)")
-                        if !hasExistingTracks {
-                            isLoadingTracks = false
-                            applySnapshot()
-                        }
+                        finishLoadingWithoutTracks()
                         return
                     }
                     album = resolvedAlbum
                     title = album.attributes.name
                     reloadHeader()
                 } catch {
-                    if !hasExistingTracks {
-                        isLoadingTracks = false
-                        applySnapshot()
-                    }
+                    finishLoadingWithoutTracks()
                     AppLog.error(self, "Failed to resolve album from song: \(error.localizedDescription)")
                     return
                 }
@@ -470,10 +408,7 @@ class AlbumDetailViewController: MediaDetailViewController {
                       let trackData = full.relationships?.tracks?.data
                 else {
                     AppLog.warning(self, "loadTracks fetchAlbum empty albumID=\(album.id)")
-                    if !hasExistingTracks {
-                        isLoadingTracks = false
-                        applySnapshot()
-                    }
+                    finishLoadingWithoutTracks()
                     return
                 }
                 album = full
@@ -485,10 +420,7 @@ class AlbumDetailViewController: MediaDetailViewController {
                     scrollToHighlightedSongIfNeeded()
                 }
             } catch {
-                if !hasExistingTracks {
-                    isLoadingTracks = false
-                    applySnapshot()
-                }
+                finishLoadingWithoutTracks()
                 AppLog.error(self, "Failed to load album tracks: \(error.localizedDescription)")
             }
         }

@@ -33,14 +33,6 @@ extension DownloadManager {
         }
     }
 
-    func syncDiggerHTTPHeadersIfNeeded() {
-        let headers: [String: String] = [:]
-        guard DiggerManager.shared.additionalHTTPHeaders != headers else {
-            return
-        }
-        DiggerManager.shared.additionalHTTPHeaders = headers
-    }
-
     /// Assigning the limit makes Digger invalidate its session, so only call
     /// this while no download is in flight.
     func syncDiggerConcurrencyIfNeeded() {
@@ -149,15 +141,15 @@ extension DownloadManager {
                 persistRecord(trackID: trackID, state: .failed, lastError: error.localizedDescription)
             }
 
-            if let url = task.url {
-                hasMarkedDownloading.remove(url)
-                diggerStartedURLs.remove(url)
-            }
-            intentionallyPaused.remove(trackID)
+            clearDiggerTracking(for: task.url)
 
         case let .failure(error):
             let nsError = error as NSError
-            if nsError.code == NSURLErrorCancelled, intentionallyPaused.contains(trackID) {
+            if nsError.code == NSURLErrorCancelled,
+               task.state == .paused || task.state == .waitingForNetwork
+            {
+                clearDiggerTracking(for: task.url)
+                tasks[trackID]?.url = nil
                 return
             }
             if nsError.code == NSURLErrorCancelled {
@@ -171,10 +163,7 @@ extension DownloadManager {
                     tasks[trackID]?.state = .waiting
                     tasks[trackID]?.url = nil
                     persistRecord(trackID: trackID, state: .queued)
-                    if let url = task.url {
-                        hasMarkedDownloading.remove(url)
-                        diggerStartedURLs.remove(url)
-                    }
+                    clearDiggerTracking(for: task.url)
                     publishSnapshot()
                     processNextIfNeeded()
                     return
@@ -187,11 +176,7 @@ extension DownloadManager {
             AppLog.error(self, "Download failed trackID=\(trackID): \(error.localizedDescription)")
             tasks[trackID]?.markFailed(error: error.localizedDescription)
             persistRecord(trackID: trackID, state: .failed, lastError: error.localizedDescription)
-            if let url = task.url {
-                hasMarkedDownloading.remove(url)
-                diggerStartedURLs.remove(url)
-            }
-            intentionallyPaused.remove(trackID)
+            clearDiggerTracking(for: task.url)
             cleanupLocalAudioArtifacts(for: task)
         }
 
@@ -220,10 +205,7 @@ extension DownloadManager {
                     self,
                     "startFinalizing staging move failed trackID=\(trackID) error=\(error.localizedDescription)",
                 )
-                tasks[trackID]?.markFailed(error: error.localizedDescription)
-                persistRecord(trackID: trackID, state: .failed, lastError: error.localizedDescription)
-                publishSnapshot()
-                processNextIfNeeded()
+                failTask(trackID: trackID, error: error.localizedDescription)
                 return
             }
         } else {
@@ -254,31 +236,31 @@ extension DownloadManager {
         let paths = paths
         let lyricsCacheStore = lyricsCacheStore
         Task(priority: .utility) { [weak self] in
-            async let artworkDone: Void = DownloadArtworkProcessor.prepareDownloadedTrack(
-                trackID: trackID,
-                fileURL: ingestURL,
-                artworkURL: artworkURL,
-                locations: paths,
-            )
-            async let lyricsDone: Void = DownloadLyricsProcessor.cacheLyrics(
+            async let artworkData = Self.fetchArtworkData(trackID: trackID, artworkURL: artworkURL, locations: paths)
+            async let lyricsDone: Void = Self.cacheLyrics(
                 trackID: trackID,
                 apiClient: apiClient,
                 lyricsStore: lyricsCacheStore,
             )
             async let serverTags = Self.serverTrackTags(albumID: albumID, trackID: trackID, apiClient: apiClient)
-            _ = await (artworkDone, lyricsDone)
+            let fetchedArtworkData = await artworkData
+            await lyricsDone
             let tags = await serverTags
 
             let lyrics = lyricsCacheStore.lyrics(for: trackID)
-            var exportInfo = ExportMetadataProcessor.ExportInfo(trackID: trackID, albumID: albumID)
-            exportInfo.artworkURL = artworkURL
-            exportInfo.lyrics = lyrics
-            exportInfo.title = title
-            exportInfo.artistName = artistName
-            exportInfo.albumName = albumName
-            exportInfo.albumArtistName = tags.albumArtistName
-            exportInfo.trackNumber = tags.trackNumber
-            exportInfo.discNumber = tags.discNumber
+            let exportInfo = ExportMetadataProcessor.ExportInfo(
+                trackID: trackID,
+                albumID: albumID,
+                artworkURL: artworkURL,
+                artworkData: fetchedArtworkData,
+                lyrics: lyrics,
+                title: title,
+                artistName: artistName,
+                albumName: albumName,
+                albumArtistName: tags.albumArtistName,
+                trackNumber: tags.trackNumber,
+                discNumber: tags.discNumber,
+            )
             do {
                 try await ExportMetadataProcessor.embedExportMetadata(exportInfo, into: ingestURL)
                 AppLog.info("DownloadManager", "Metadata embedded trackID=\(trackID)")
@@ -312,6 +294,40 @@ extension DownloadManager {
             } catch {
                 await self?.completeFinalization(trackID: trackID, ingestionError: error)
             }
+        }
+    }
+
+    private nonisolated static func fetchArtworkData(
+        trackID: String,
+        artworkURL: URL?,
+        locations: LibraryPaths,
+    ) async -> Data? {
+        guard let artworkURL else {
+            return nil
+        }
+        do {
+            return try await DownloadArtworkProcessor.cachedArtworkData(
+                trackID: trackID,
+                artworkURL: artworkURL,
+                locations: locations,
+                session: .shared,
+            )
+        } catch {
+            AppLog.warning("DownloadManager", "cachedArtworkData failed trackID=\(trackID) error=\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    private nonisolated static func cacheLyrics(
+        trackID: String,
+        apiClient: APIClient,
+        lyricsStore: LyricsCacheStore,
+    ) async {
+        do {
+            let lyrics = try await apiClient.lyrics(id: trackID)
+            try lyricsStore.saveLyrics(lyrics.trimmingCharacters(in: .whitespacesAndNewlines), for: trackID)
+        } catch {
+            AppLog.warning("DownloadManager", "cacheLyrics failed trackID=\(trackID) error=\(error.localizedDescription)")
         }
     }
 }

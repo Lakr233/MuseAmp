@@ -5,7 +5,7 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AVFoundation
+@preconcurrency import AVFoundation
 import Foundation
 import MuseAmpDatabaseKit
 import UniformTypeIdentifiers
@@ -15,60 +15,36 @@ nonisolated struct AudioImportResult {
     let duplicates: Int
     let noMetadata: Int
     let errors: Int
-
-    var total: Int {
-        succeeded + duplicates + noMetadata + errors
-    }
-}
-
-nonisolated struct AudioImportOptions {
-    let allowsBackgroundArtworkFetch: Bool
-
-    static let `default` = AudioImportOptions(allowsBackgroundArtworkFetch: true)
-    static let offlineTransfer = AudioImportOptions(allowsBackgroundArtworkFetch: false)
 }
 
 final class AudioFileImporter: @unchecked Sendable {
+    nonisolated static let importableAudioExtensions: Set<String> = [
+        "mp3", "m4a", "flac", "wav", "aac", "aiff", "alac", "ogg", "wma", "opus",
+    ]
+
     private let paths: LibraryPaths
     private let database: MusicLibraryDatabase
     private let metadataReader: EmbeddedMetadataReader
-    private let apiClient: APIClient
 
     init(
         paths: LibraryPaths,
         database: MusicLibraryDatabase,
         metadataReader: EmbeddedMetadataReader,
-        apiClient: APIClient,
     ) {
         self.paths = paths
         self.database = database
         self.metadataReader = metadataReader
-        self.apiClient = apiClient
     }
 
     func importFiles(
         urls: [URL],
-        progressCallback: (@MainActor (_ current: Int, _ total: Int) -> Void)? = nil,
-    ) async -> AudioImportResult {
-        await importFiles(
-            urls: urls,
-            options: .default,
-            progressCallback: progressCallback,
-        )
-    }
-
-    func importFiles(
-        urls: [URL],
-        options: AudioImportOptions,
+        allowsBackgroundArtworkFetch: Bool = true,
         progressCallback: (@MainActor (_ current: Int, _ total: Int) -> Void)? = nil,
     ) async -> AudioImportResult {
         // Hold security-scoped access on the original picker URLs for the
         // entire import. Folder picks grant access to descendants through the
         // parent scope, so we must keep it alive until all reads/copies finish.
-        var scopedURLs: [URL] = []
-        for url in urls where url.startAccessingSecurityScopedResource() {
-            scopedURLs.append(url)
-        }
+        let scopedURLs = urls.filter { $0.startAccessingSecurityScopedResource() }
         defer { scopedURLs.forEach { $0.stopAccessingSecurityScopedResource() } }
 
         let audioFiles = discoverAudioFiles(from: urls)
@@ -86,7 +62,7 @@ final class AudioFileImporter: @unchecked Sendable {
         var errors = missingURLs.count
         var importedTracks: [ImportedTrack] = []
 
-        let existingTracks: [AudioTrackRecord]
+        var existingTracks: [AudioTrackRecord]
         do {
             existingTracks = try database.allTracks()
         } catch {
@@ -94,19 +70,13 @@ final class AudioFileImporter: @unchecked Sendable {
             return AudioImportResult(succeeded: 0, duplicates: 0, noMetadata: 0, errors: audioFiles.count + missingURLs.count)
         }
 
-        // Track metadata of successfully imported files within this batch so
-        // that selecting the same track twice (directly + via containing
-        // folder) does not produce two copies.
-        var batchImported: Set<DuplicateKey> = []
-
         let totalFiles = audioFiles.count
         for (index, fileURL) in audioFiles.enumerated() {
             progressCallback?(index + 1, totalFiles)
             do {
                 let result = try await importSingleFile(
                     fileURL: fileURL,
-                    existingTracks: existingTracks,
-                    batchImported: &batchImported,
+                    existingTracks: &existingTracks,
                 )
                 switch result {
                 case let .success(importedTrack):
@@ -123,7 +93,7 @@ final class AudioFileImporter: @unchecked Sendable {
             }
         }
 
-        if succeeded > 0, options.allowsBackgroundArtworkFetch {
+        if succeeded > 0, allowsBackgroundArtworkFetch {
             enqueueBackgroundArtworkFetchesIfNeeded(for: importedTracks)
         }
 
@@ -151,21 +121,6 @@ private extension AudioFileImporter {
         let hasEmbeddedArtwork: Bool
     }
 
-    struct DuplicateKey: Hashable {
-        let title: String
-        let artist: String
-        let album: String
-        let durationBucket: Int
-
-        init(title: String, artist: String, album: String, duration: Double) {
-            self.title = title.lowercased()
-            self.artist = artist.lowercased()
-            self.album = album.lowercased()
-            // Bucket durations to the nearest 2s so ±1s tolerance matches
-            durationBucket = Int((duration / 2.0).rounded())
-        }
-    }
-
     struct EmbeddedCatalogIDs {
         let trackID: String
         let albumID: String
@@ -174,17 +129,18 @@ private extension AudioFileImporter {
 
     func importSingleFile(
         fileURL: URL,
-        existingTracks: [AudioTrackRecord],
-        batchImported: inout Set<DuplicateKey>,
+        existingTracks: inout [AudioTrackRecord],
     ) async throws -> SingleImportResult {
         let ext = fileURL.pathExtension.lowercased()
+        let resolvedExtension = ext.isEmpty ? "m4a" : ext
         let fileName = fileURL.deletingPathExtension().lastPathComponent
 
         let asset = AVURLAsset(url: fileURL)
         let duration = try await asset.load(.duration)
         let durationSeconds = max(CMTimeGetSeconds(duration), 0)
         let metadataItems = try await AVMetadataHelper.collectMetadataItems(from: asset)
-        let fileSizeForLog = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? -1
+        let initialAttributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let fileSizeForLog = (initialAttributes?[.size] as? NSNumber)?.int64Value ?? -1
         AppLog.info(
             self,
             "importSingleFile inspecting file='\(fileName)' ext=\(ext) durationSeconds=\(String(format: "%.2f", durationSeconds)) metadataItems=\(metadataItems.count) fileSize=\(fileSizeForLog)",
@@ -205,9 +161,9 @@ private extension AudioFileImporter {
             "importSingleFile extracted catalog metadata file='\(fileName)' trackID=\(trackID) albumID=\(albumID) hasArtworkURL=\(catalogIDs.artworkURL != nil)",
         )
 
-        let title = await extractString(in: metadataItems, matching: ["title", "songName"])
-        let artist = await extractString(in: metadataItems, matching: ["artist"])
-        let album = await extractString(in: metadataItems, matching: ["albumName", "album"])
+        let title = await AVMetadataHelper.firstString(in: metadataItems, matching: ["title", "songName"])
+        let artist = await AVMetadataHelper.firstString(in: metadataItems, matching: ["artist"])
+        let album = await AVMetadataHelper.firstString(in: metadataItems, matching: ["albumName", "album"])
 
         guard let title, !title.isEmpty, let artist, !artist.isEmpty else {
             AppLog.warning(
@@ -218,17 +174,6 @@ private extension AudioFileImporter {
         }
 
         let albumName = album ?? String(localized: "Unknown Album")
-        let dupKey = DuplicateKey(
-            title: title, artist: artist, album: albumName, duration: durationSeconds,
-        )
-
-        if batchImported.contains(dupKey) {
-            AppLog.verbose(
-                self, "importSingleFile intra-batch duplicate title='\(title)' artist='\(artist)'",
-            )
-            return .duplicate
-        }
-
         if isDuplicate(
             title: title, artist: artist, album: albumName, duration: durationSeconds, in: existingTracks,
         ) {
@@ -237,7 +182,7 @@ private extension AudioFileImporter {
         }
 
         let destinationRelativePath =
-            "\(sanitizePathComponent(albumID))/\(sanitizePathComponent(trackID)).\(ext.isEmpty ? "m4a" : ext)"
+            "\(sanitizePathComponent(albumID))/\(sanitizePathComponent(trackID)).\(resolvedExtension)"
         let destURL = paths.absoluteAudioURL(for: destinationRelativePath)
         if FileManager.default.fileExists(atPath: destURL.path) {
             AppLog.verbose(
@@ -246,7 +191,7 @@ private extension AudioFileImporter {
             return .duplicate
         }
 
-        let sourceAttributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let sourceAttributes = try initialAttributes ?? FileManager.default.attributesOfItem(atPath: fileURL.path)
         let fileSize = (sourceAttributes[.size] as? NSNumber)?.int64Value ?? 0
         let modifiedAt = sourceAttributes[.modificationDate] as? Date ?? .init()
         let inspectedRecord = try await metadataReader.makeTrackRecord(
@@ -256,11 +201,13 @@ private extension AudioFileImporter {
             albumID: albumID,
             fileSize: fileSize,
             modifiedAt: modifiedAt,
+            asset: asset,
+            metadataItems: metadataItems,
         )
 
         let stagingURL = paths.incomingDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: false)
-            .appendingPathExtension(ext.isEmpty ? "m4a" : ext)
+            .appendingPathExtension(resolvedExtension)
         try FileManager.default.createDirectory(
             at: paths.incomingDirectory,
             withIntermediateDirectories: true,
@@ -296,7 +243,7 @@ private extension AudioFileImporter {
             throw error
         }
 
-        batchImported.insert(dupKey)
+        existingTracks.append(ingestedRecord)
         return .success(
             ImportedTrack(
                 trackID: trackID,
@@ -307,33 +254,22 @@ private extension AudioFileImporter {
     }
 
     func extractCatalogIDs(from items: [AVMetadataItem]) async -> EmbeddedCatalogIDs? {
-        for item in items {
-            guard AVMetadataHelper.isComment(item) else { continue }
-            guard let value = try? await item.load(.stringValue),
-                  let data = value.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let trackID = json["trackID"] as? String, trackID.isCatalogID,
-                  let albumID = json["albumID"] as? String, albumID.isCatalogID
-            else {
-                continue
-            }
-            let artworkURLString = (json["artworkURL"] as? String)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let artworkURL: URL? = artworkURLString.flatMap { artworkURLString in
-                guard !artworkURLString.isEmpty else {
-                    return nil
-                }
-                guard let artworkURL = URL(string: artworkURLString) else {
-                    AppLog.warning(
-                        self, "extractCatalogIDs invalid artworkURL='\(artworkURLString)' trackID=\(trackID)",
-                    )
-                    return nil
-                }
-                return artworkURL
-            }
-            return EmbeddedCatalogIDs(trackID: trackID, albumID: albumID, artworkURL: artworkURL)
+        guard let comment = await AVMetadataHelper.catalogComment(in: items, matching: {
+            $0.trackID?.isCatalogID == true && $0.albumID?.isCatalogID == true
+        }),
+            let trackID = comment.trackID,
+            let albumID = comment.albumID
+        else {
+            return nil
         }
-        return nil
+        let artworkURL = comment.trimmedArtworkURLString.flatMap { raw -> URL? in
+            if let url = URL(string: raw) {
+                return url
+            }
+            AppLog.warning(self, "extractCatalogIDs invalid artworkURL='\(raw)' trackID=\(trackID)")
+            return nil
+        }
+        return EmbeddedCatalogIDs(trackID: trackID, albumID: albumID, artworkURL: artworkURL)
     }
 
     func isDuplicate(
@@ -385,31 +321,16 @@ private extension AudioFileImporter {
             return true
         }
 
-        let audioExtensions: Set = [
-            "mp3", "m4a", "flac", "wav", "aac", "aiff", "alac", "ogg", "wma", "opus",
-        ]
-        return audioExtensions.contains(url.pathExtension.lowercased())
-    }
-
-    func extractString(in items: [AVMetadataItem], matching tokens: [String]) async
-        -> String?
-    {
-        let loweredTokens = tokens.map { $0.lowercased() }
-        for item in items {
-            guard AVMetadataHelper.matches(item, tokens: loweredTokens) else { continue }
-            if let value = try? await item.load(.stringValue)?.trimmingCharacters(
-                in: .whitespacesAndNewlines,
-            ),
-                !value.isEmpty
-            {
-                return value
-            }
-        }
-        return nil
+        return Self.importableAudioExtensions.contains(url.pathExtension.lowercased())
     }
 
     func enqueueBackgroundArtworkFetchesIfNeeded(for importedTracks: [ImportedTrack]) {
-        let candidates = importedTracks.filter { !$0.hasEmbeddedArtwork && $0.artworkURL != nil }
+        let candidates = importedTracks.compactMap { track -> (trackID: String, artworkURL: URL)? in
+            guard !track.hasEmbeddedArtwork, let artworkURL = track.artworkURL else {
+                return nil
+            }
+            return (track.trackID, artworkURL)
+        }
         guard !candidates.isEmpty else {
             return
         }
@@ -418,14 +339,10 @@ private extension AudioFileImporter {
         let paths = paths
         Task.detached(priority: .utility) {
             for candidate in candidates {
-                guard let artworkURL = candidate.artworkURL else {
-                    continue
-                }
-
                 do {
                     let artworkData = try await DownloadArtworkProcessor.cachedArtworkData(
                         trackID: candidate.trackID,
-                        artworkURL: artworkURL,
+                        artworkURL: candidate.artworkURL,
                         locations: paths,
                         session: .shared,
                     )

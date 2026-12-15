@@ -1,24 +1,23 @@
 import Kingfisher
 import LRUCache
 import SnapKit
+import SwifterSwift
 import UIKit
 
 @MainActor
 class MuseAmpImageView: UIView {
+    static let previewFileCache = LRUCache<URL, URL>(countLimit: 100)
+    private static let shimmerAnimationKey = "amImageView.shimmer"
+
     let imageView = UIImageView()
     private let placeholderView = UIImageView()
-    private let blurView: UIVisualEffectView = {
-        let view = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
-        view.alpha = 0
-        return view
-    }()
+    private lazy var previewPresenter = ImageQuickLookPreviewPresenter(viewController: nil)
 
     var currentURL: URL?
     var loadID: UInt = 0
+    var pendingPreviewImage: UIImage?
+    var pendingPreviewSourceURL: URL?
     private var isShimmerActive = false
-    private static let shimmerAnimationKey = "amImageView.shimmer"
-
-    let previewCoordinator = PreviewCoordinator()
 
     var allowsPreviewOnTap = false {
         didSet {
@@ -73,24 +72,22 @@ class MuseAmpImageView: UIView {
         invalidateCurrentLoad()
         currentURL = nil
         imageView.image = nil
-        handleTransientStateReset()
+        pendingPreviewImage = nil
+        pendingPreviewSourceURL = nil
         showPlaceholderState()
     }
 
     func showImageState() {
         stopLoadingShimmer()
         removeNonGeometryAnimations(from: imageView.layer)
-        removeNonGeometryAnimations(from: blurView.layer)
         removeNonGeometryAnimations(from: placeholderView.layer)
         imageView.alpha = 1
-        blurView.alpha = 0
         placeholderView.alpha = 0
     }
 
     func showPlaceholderState() {
         stopLoadingShimmer()
         imageView.alpha = 0
-        blurView.alpha = 0
         placeholderView.alpha = 1
     }
 
@@ -103,8 +100,8 @@ class MuseAmpImageView: UIView {
         guard !isShimmerActive else { return }
         isShimmerActive = true
         let animation = CABasicAnimation(keyPath: "backgroundColor")
-        animation.fromValue = PlatformInterfacePalette.secondaryFill.cgColor
-        animation.toValue = PlatformInterfacePalette.tertiaryFill.cgColor
+        animation.fromValue = UIColor.secondarySystemFill.cgColor
+        animation.toValue = UIColor.tertiarySystemFill.cgColor
         animation.duration = 0.8
         animation.autoreverses = true
         animation.repeatCount = .infinity
@@ -118,30 +115,24 @@ class MuseAmpImageView: UIView {
         layer.removeAnimation(forKey: Self.shimmerAnimationKey)
     }
 
-    @objc func handleTap() {
-        presentPreview()
-    }
-
-    func handleLoadedImageApplied(_ image: UIImage, sourceURL url: URL) {
-        previewCoordinator.pendingImage = image
-        previewCoordinator.pendingSourceURL = url
-        previewCoordinator.previewItemURL = Self.previewFileCache.value(forKey: url)
-    }
-
-    func handleTransientStateReset() {
-        previewCoordinator.clear()
-    }
-
-    func logWarning(_ message: String) {
-        AppLog.warning(self, message)
-    }
-
-    func logError(_ message: String) {
-        AppLog.error(self, message)
+    @objc func presentPreview() {
+        guard allowsPreviewOnTap,
+              let viewController = parentViewController,
+              let image = pendingPreviewImage,
+              let sourceURL = pendingPreviewSourceURL
+        else {
+            return
+        }
+        previewPresenter.present(
+            image: image,
+            sourceURL: sourceURL,
+            from: viewController,
+            cache: Self.previewFileCache,
+        )
     }
 
     private func setup() {
-        backgroundColor = PlatformInterfacePalette.secondaryFill
+        backgroundColor = .secondarySystemFill
         clipsToBounds = true
 
         imageView.contentMode = .scaleAspectFill
@@ -149,29 +140,22 @@ class MuseAmpImageView: UIView {
         imageView.alpha = 0
 
         placeholderView.contentMode = .center
-        placeholderView.tintColor = PlatformInterfacePalette.tertiaryText
+        placeholderView.tintColor = .tertiaryLabel
 
         addSubview(imageView)
-        addSubview(blurView)
         addSubview(placeholderView)
 
         imageView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
-        blurView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
         placeholderView.snp.makeConstraints { make in
             make.center.equalToSuperview()
-            make.width.lessThanOrEqualTo(64)
-            make.height.lessThanOrEqualTo(64)
-            make.top.greaterThanOrEqualToSuperview().offset(InterfaceStyle.Spacing.xSmall)
-            make.leading.greaterThanOrEqualToSuperview().offset(InterfaceStyle.Spacing.xSmall)
-            make.bottom.lessThanOrEqualToSuperview().offset(-InterfaceStyle.Spacing.xSmall)
-            make.trailing.lessThanOrEqualToSuperview().offset(-InterfaceStyle.Spacing.xSmall)
+            make.width.height.lessThanOrEqualTo(64)
+            make.top.leading.greaterThanOrEqualToSuperview().offset(InterfaceStyle.Spacing.xSmall)
+            make.bottom.trailing.lessThanOrEqualToSuperview().offset(-InterfaceStyle.Spacing.xSmall)
         }
 
-        tapGestureRecognizer.addTarget(self, action: #selector(handleTap))
+        tapGestureRecognizer.addTarget(self, action: #selector(presentPreview))
         tapGestureRecognizer.isEnabled = false
         imageView.isUserInteractionEnabled = false
         imageView.addGestureRecognizer(tapGestureRecognizer)

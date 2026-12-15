@@ -41,13 +41,6 @@ class NowPlayingRelaxedShellView: UIView {
         return view
     }()
 
-    private let rightPanelContentContainer: UIView = {
-        let view = UIView()
-        view.backgroundColor = .clear
-        view.clipsToBounds = false
-        return view
-    }()
-
     init(
         leftContentView: UIView,
         lyricsPanelView: UIView,
@@ -61,7 +54,6 @@ class NowPlayingRelaxedShellView: UIView {
         setupViewHierarchy()
         setupLayout()
         installHingeObserver()
-        switchRightPanel(to: .lyrics, animated: false)
     }
 
     @available(*, unavailable)
@@ -210,9 +202,8 @@ class NowPlayingRelaxedShellView: UIView {
         contentSafeAreaView.addSubview(rightPanelView)
 
         leftPanelView.addSubview(leftContentView)
-        rightPanelView.addSubview(rightPanelContentContainer)
-        rightPanelContentContainer.addSubview(lyricsPanelView)
-        rightPanelContentContainer.addSubview(queuePanelView)
+        rightPanelView.addSubview(lyricsPanelView)
+        rightPanelView.addSubview(queuePanelView)
     }
 
     private func setupLayout() {
@@ -234,10 +225,6 @@ class NowPlayingRelaxedShellView: UIView {
         NSLayoutConstraint.activate([leftColumnInnerEdge, rightColumnInnerEdge])
 
         leftContentView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
-
-        rightPanelContentContainer.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
 

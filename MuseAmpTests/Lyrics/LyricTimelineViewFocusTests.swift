@@ -1,3 +1,4 @@
+import Combine
 @testable import MuseAmp
 import Testing
 import UIKit
@@ -12,7 +13,22 @@ struct LyricTimelineViewFocusTests {
         view.frame = CGRect(x: 0, y: 0, width: 320, height: 600)
         view.layoutIfNeeded()
         // Let the binding's initial snapshot (no track playing) land first.
-        try await Task.sleep(for: .milliseconds(200))
+        var initialAttempts = 0
+        while !view.items.contains(where: {
+            if case .message = $0 {
+                return true
+            }
+            return false
+        }), initialAttempts < 80 {
+            initialAttempts += 1
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(view.items.contains(where: {
+            if case .message = $0 {
+                return true
+            }
+            return false
+        }))
 
         let wrappingText = String(repeating: "a lyric line long enough to wrap ", count: 6)
         let activeLine = 12
@@ -22,7 +38,7 @@ struct LyricTimelineViewFocusTests {
         }
         items.append(.spacer(LyricTimelineView.Layout.bottomContentInset))
         view.applySnapshot(LyricTimelineView.Snapshot(items: items))
-        view.focusCurrentLine(isUserInitialed: false)
+        view.focusCurrentLine()
 
         let activeRow = IndexPath(row: activeLine + 1, section: 0)
         let tableView = view.tableView
@@ -42,5 +58,43 @@ struct LyricTimelineViewFocusTests {
 
         #expect(tableView.rectForRow(at: activeRow).height > tableView.estimatedRowHeight * 2)
         #expect(distanceFromAnchor() <= 6)
+    }
+
+    @Test
+    func `stale track lyrics are ignored when playback time resets after a track change`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let view = LyricTimelineView(environment: environment)
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 600)
+        view.layoutIfNeeded()
+
+        var attempts = 0
+        while !view.items.contains(where: {
+            if case .message = $0 {
+                return true
+            }
+            return false
+        }), attempts < 80 {
+            attempts += 1
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(view.items.contains(where: {
+            if case .message = $0 {
+                return true
+            }
+            return false
+        }))
+
+        let staleLyrics = LyricTimelineView.parseLyrics(from: "[00:00.00]Line 1\n[00:10.00]Line 2")
+        view.lyricsPhaseSubject.send(("track-stale", .loaded(staleLyrics)))
+        environment.playbackController.playbackTimeSubject.send((0, 60))
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(!view.items.contains(where: {
+            if case .line = $0 {
+                return true
+            }
+            return false
+        }))
     }
 }

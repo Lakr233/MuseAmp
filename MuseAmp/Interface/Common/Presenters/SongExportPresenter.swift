@@ -6,7 +6,6 @@
 //
 
 import AlertController
-@preconcurrency import AVFoundation
 import MuseAmpDatabaseKit
 import UIKit
 
@@ -15,20 +14,20 @@ final class SongExportPresenter {
     private let lyricsStore: LyricsCacheStore?
     private let locations: LibraryPaths?
     private let apiClient: APIClient?
-    private let trackRemovalService: MusicLibraryTrackRemovalService?
+    private let libraryDatabase: MusicLibraryDatabase?
 
     init(
         viewController: UIViewController?,
         lyricsStore: LyricsCacheStore? = nil,
         locations: LibraryPaths? = nil,
         apiClient: APIClient? = nil,
-        trackRemovalService: MusicLibraryTrackRemovalService? = nil,
+        libraryDatabase: MusicLibraryDatabase? = nil,
     ) {
         self.viewController = viewController
         self.lyricsStore = lyricsStore
         self.locations = locations
         self.apiClient = apiClient
-        self.trackRemovalService = trackRemovalService
+        self.libraryDatabase = libraryDatabase
     }
 
     func present(
@@ -37,78 +36,50 @@ final class SongExportPresenter {
         sourceView: UIView? = nil,
         sourceRect: CGRect? = nil,
     ) {
-        guard let viewController else {
-            return
-        }
-
-        guard !items.isEmpty else {
-            return
-        }
-
-        let progressAlert = AlertProgressIndicatorViewController(
-            title: "Preparing",
-            message: "Preparing files...",
-        )
-        viewController.present(progressAlert, animated: true) { [weak viewController] in
-            Task { @MainActor in
-                guard let viewController else {
-                    return
-                }
-
+        runExport(
+            items: items,
+            progressMessage: String(localized: "Preparing files..."),
+            failureLabel: "prepareBatch",
+            work: { progress -> PreparedTransferBatch? in
                 guard let builder = self.makePreparedTrackBuilder() else {
-                    progressAlert.dismiss(animated: true) {
-                        self.presentExportError(
-                            from: viewController,
-                            message: String(localized: "Export is not available because the local library services are not ready."),
-                        )
-                    }
+                    return nil
+                }
+                return try await builder.prepareBatch(
+                    deviceName: UIDevice.current.name,
+                    items: items,
+                    progress: progress,
+                )
+            },
+            onComplete: { batch, viewController in
+                guard let batch else {
+                    self.presentExportError(
+                        from: viewController,
+                        message: String(localized: "Export is not available because the local library services are not ready."),
+                    )
                     return
                 }
-
-                do {
-                    let batch = try await builder.prepareBatch(
-                        deviceName: UIDevice.current.name,
-                        items: items,
-                        progress: { current, total in
-                            progressAlert.progressContext.purpose(
-                                message: "\(current) / \(max(total, 1))",
-                            )
-                        },
+                let presentShare = {
+                    self.presentShareSheet(
+                        urls: batch.preparedURLs,
+                        cleanupDirectoryURL: batch.cleanupDirectoryURL,
+                        from: viewController,
+                        barButtonItem: barButtonItem,
+                        sourceView: sourceView,
+                        sourceRect: sourceRect,
                     )
-
-                    progressAlert.dismiss(animated: true) {
-                        let presentShare = {
-                            self.presentShareSheet(
-                                urls: batch.preparedURLs,
-                                cleanupDirectoryURL: batch.cleanupDirectoryURL,
-                                from: viewController,
-                                barButtonItem: barButtonItem,
-                                sourceView: sourceView,
-                                sourceRect: sourceRect,
-                            )
-                        }
-                        guard batch.skippedItems.isEmpty else {
-                            self.presentSkippedNotice(
-                                skippedItems: batch.skippedItems,
-                                totalCount: items.count,
-                                from: viewController,
-                                onContinue: presentShare,
-                            )
-                            return
-                        }
-                        presentShare()
-                    }
-                } catch {
-                    AppLog.error("SongExportPresenter", "prepareBatch failed: \(error.localizedDescription)")
-                    progressAlert.dismiss(animated: true) {
-                        self.presentExportError(
-                            from: viewController,
-                            message: error.localizedDescription,
-                        )
-                    }
                 }
-            }
-        }
+                guard batch.skippedItems.isEmpty else {
+                    self.presentSkippedNotice(
+                        skippedItems: batch.skippedItems,
+                        totalCount: items.count,
+                        from: viewController,
+                        onContinue: presentShare,
+                    )
+                    return
+                }
+                presentShare()
+            },
+        )
     }
 
     func presentLyricsExport(
@@ -117,58 +88,32 @@ final class SongExportPresenter {
         sourceView: UIView? = nil,
         sourceRect: CGRect? = nil,
     ) {
-        guard let viewController else { return }
-        guard !items.isEmpty else { return }
-
-        let progressAlert = AlertProgressIndicatorViewController(
-            title: "Preparing",
-            message: "Extracting lyrics...",
-        )
-        viewController.present(progressAlert, animated: true) { [weak viewController] in
-            Task { @MainActor in
-                guard let viewController else { return }
-
-                do {
-                    let result = try await self.prepareLyricsFiles(
-                        items: items,
-                        progress: { current, total in
-                            progressAlert.progressContext.purpose(
-                                message: "\(current) / \(max(total, 1))",
-                            )
-                        },
+        runExport(
+            items: items,
+            progressMessage: String(localized: "Extracting lyrics..."),
+            failureLabel: "prepareLyricsFiles",
+            work: { progress -> LyricsExportResult in
+                try await self.prepareLyricsFiles(items: items, progress: progress)
+            },
+            onComplete: { result, viewController in
+                guard !result.urls.isEmpty else {
+                    self.cleanupExportDirectory(result.cleanupDirectory)
+                    self.presentExportError(
+                        from: viewController,
+                        message: String(localized: "No lyrics available for the selected songs."),
                     )
-
-                    guard !result.urls.isEmpty else {
-                        progressAlert.dismiss(animated: true) {
-                            self.presentExportError(
-                                from: viewController,
-                                message: String(localized: "No lyrics available for the selected songs."),
-                            )
-                        }
-                        return
-                    }
-
-                    progressAlert.dismiss(animated: true) {
-                        self.presentShareSheet(
-                            urls: result.urls,
-                            cleanupDirectoryURL: result.cleanupDirectory,
-                            from: viewController,
-                            barButtonItem: barButtonItem,
-                            sourceView: sourceView,
-                            sourceRect: sourceRect,
-                        )
-                    }
-                } catch {
-                    AppLog.error("SongExportPresenter", "prepareLyricsFiles failed: \(error.localizedDescription)")
-                    progressAlert.dismiss(animated: true) {
-                        self.presentExportError(
-                            from: viewController,
-                            message: error.localizedDescription,
-                        )
-                    }
+                    return
                 }
-            }
-        }
+                self.presentShareSheet(
+                    urls: result.urls,
+                    cleanupDirectoryURL: result.cleanupDirectory,
+                    from: viewController,
+                    barButtonItem: barButtonItem,
+                    sourceView: sourceView,
+                    sourceRect: sourceRect,
+                )
+            },
+        )
     }
 }
 
@@ -197,7 +142,7 @@ extension SongExportPresenter {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .nilIfEmpty
             if lyrics == nil {
-                lyrics = try? await extractLyricsFromAudioFile(at: item.sourceURL)
+                lyrics = await EmbeddedLyricsReader.lyrics(fromFileAt: item.sourceURL)
             }
             guard let lyrics, !lyrics.isEmpty else { continue }
 
@@ -220,24 +165,48 @@ extension SongExportPresenter {
 
         return LyricsExportResult(urls: urls, cleanupDirectory: cleanupDir)
     }
-
-    func extractLyricsFromAudioFile(at url: URL) async throws -> String? {
-        let asset = AVURLAsset(url: url)
-        let items = try await AVMetadataHelper.collectMetadataItems(from: asset)
-        for item in items {
-            guard AVMetadataHelper.matches(item, tokens: ["lyrics", "lyr"]) else { continue }
-            if let value = try? await item.load(.stringValue)?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !value.isEmpty
-            {
-                return value
-            }
-        }
-        return nil
-    }
 }
 
 private extension SongExportPresenter {
+    func runExport<T>(
+        items: [SongExportItem],
+        progressMessage: String,
+        failureLabel: String,
+        work: @escaping (@escaping @Sendable @MainActor (_ current: Int, _ total: Int) -> Void) async throws -> T,
+        onComplete: @escaping (T, UIViewController) -> Void,
+    ) {
+        guard let viewController, !items.isEmpty else { return }
+
+        let progressAlert = AlertProgressIndicatorViewController(
+            title: "Preparing",
+            message: .init(progressMessage),
+        )
+        viewController.present(progressAlert, animated: true) { [weak viewController] in
+            Task { @MainActor in
+                guard let viewController else { return }
+
+                do {
+                    let result = try await work { current, total in
+                        progressAlert.progressContext.purpose(
+                            message: "\(current) / \(max(total, 1))",
+                        )
+                    }
+                    progressAlert.dismiss(animated: true) {
+                        onComplete(result, viewController)
+                    }
+                } catch {
+                    AppLog.error("SongExportPresenter", "\(failureLabel) failed: \(error.localizedDescription)")
+                    progressAlert.dismiss(animated: true) {
+                        self.presentExportError(
+                            from: viewController,
+                            message: error.localizedDescription,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     func makePreparedTrackBuilder() -> SyncPreparedTrackBuilder? {
         guard let lyricsStore,
               let locations,
@@ -267,15 +236,13 @@ private extension SongExportPresenter {
                 skippedItems.count,
                 totalCount,
             )),
-        ) { [weak viewController, trackRemovalService] context in
+        ) { [weak viewController, libraryDatabase] context in
             context.addAction(title: "View Skipped Songs") {
                 context.dispose {
-                    guard let viewController else {
-                        return
-                    }
+                    guard let viewController else { return }
                     let listController = SkippedSongsViewController(
                         items: skippedItems,
-                        trackRemovalService: trackRemovalService,
+                        libraryDatabase: libraryDatabase,
                     )
                     listController.onDismiss = onContinue
                     let navigationController = UINavigationController(rootViewController: listController)
@@ -293,13 +260,11 @@ private extension SongExportPresenter {
     }
 
     func presentExportError(from viewController: UIViewController, message: String) {
-        let alert = AlertViewController(
-            title: "Export Failed",
-            message: .init(message),
-        ) { context in
-            context.addAction(title: "OK", attribute: .accent) { context.dispose() }
-        }
-        viewController.present(alert, animated: true)
+        ConfirmationAlertPresenter.presentNotice(
+            on: viewController,
+            title: String(localized: "Export Failed"),
+            message: message,
+        )
     }
 
     func presentShareSheet(

@@ -421,14 +421,10 @@ struct ExportMetadataProcessorTests {
         let paths = database.paths
         let downloadStore = DownloadStore(database: database, paths: paths)
         let metadataReader = EmbeddedMetadataReader()
-        let indexer = SongLibraryIndexer(databaseManager: database.databaseManager)
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
         let importer = AudioFileImporter(
             paths: paths,
             database: database,
             metadataReader: metadataReader,
-            libraryIndexer: indexer,
-            apiClient: apiClient,
         )
 
         let dir = try makeTempDir()
@@ -461,8 +457,8 @@ struct ExportMetadataProcessorTests {
         #expect(result.errors == 0)
 
         let relativePath = "\(albumID)/\(trackID).m4a"
-        #expect(try database.downloadJob(trackID: trackID) == nil)
-        #expect(downloadStore.hasRecord(trackID: trackID) == false)
+        #expect(try database.databaseManager.allDownloads().first(where: { $0.trackID == trackID }) == nil)
+        #expect(downloadStore.record(trackID: trackID) == nil)
         #expect(downloadStore.isDownloaded(trackID: trackID))
 
         let importedTrack = try #require(try database.track(byID: trackID))

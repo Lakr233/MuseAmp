@@ -75,7 +75,7 @@ public extension MusicPlayer {
         currentItemLiked = false
         nowPlayingManager.clear()
         remoteCommandManager.unregister()
-        sessionManager.deactivate()
+        sessionManager.setActive(false)
         // Session observers stay alive for the player's lifetime
         delegate?.musicPlayer(self, didTransitionTo: nil, reason: .natural)
         delegate?.musicPlayer(self, didChangeQueue: queue)
@@ -92,11 +92,30 @@ public extension MusicPlayer {
 
     // MARK: - Internal
 
+    internal func advanceToNext(reason: TransitionReason) -> Bool {
+        guard let next = playbackQueue.advance() else {
+            return false
+        }
+        if engine.advanceToPreloadedItem() {
+            log(.verbose, "using preloaded item for \(reason) item=\(describe(item: next))")
+            continueWithCurrentEngineItem(next, reason: reason)
+        } else {
+            loadAndPlay(next, reason: reason)
+        }
+        return true
+    }
+
+    internal func finishEndOfQueue(shouldStop: Bool = true) {
+        delegate?.musicPlayerDidReachEndOfQueue(self)
+        if shouldStop {
+            stop()
+        }
+    }
+
     internal func loadAndPlay(_ item: PlayerItem?, reason: TransitionReason) {
         guard let item else {
             log(.info, "loadAndPlay reached end of queue reason=\(reason)")
-            delegate?.musicPlayerDidReachEndOfQueue(self)
-            stop()
+            finishEndOfQueue()
             return
         }
 
@@ -113,6 +132,7 @@ public extension MusicPlayer {
         currentItem = item
 
         if let avItem = engine.currentAVItem {
+            observeItemEnd(for: avItem)
             observeItemStatus(avItem, for: item)
             observeBuffering(avItem)
 
@@ -130,11 +150,10 @@ public extension MusicPlayer {
     }
 
     internal func preparePlaybackSession() {
-        sessionManager.activate()
+        sessionManager.setActive(true)
         remoteCommandManager.unregister()
         remoteCommandManager.register(player: self)
         setupTimeObserver()
-        setupItemEndObserver()
     }
 
     internal func attachItem(_ item: PlayerItem) {
@@ -142,30 +161,45 @@ public extension MusicPlayer {
         currentItem = item
         let avItem = AVPlayerItem(url: item.url)
         engine.replaceCurrentItem(with: avItem)
+        observeItemEnd(for: avItem)
         observeItemStatus(avItem, for: item)
         observeBuffering(avItem)
     }
 
     internal func startTransition(to item: PlayerItem, reason: TransitionReason) -> QueueSnapshot {
         preloadNextItem()
-        engine.play()
-        mediaCenterCoordinator.activateSessionIfPossible()
-        setState(.playing)
-
-        nowPlayingManager.setTrack(item)
-        nowPlayingManager.updateRate(1.0)
-
-        let snap = queue
-        nowPlayingManager.updateQueueInfo(
-            index: snap.history.count,
-            count: snap.totalCount,
-        )
-        remoteCommandManager.updateEnabledCommands(queue: snap)
-        refreshLikeCommand()
-
-        delegate?.musicPlayer(self, didTransitionTo: item, reason: reason)
-        delegate?.musicPlayer(self, didChangeQueue: snap)
+        let snap = prepareNowPlaying(for: item)
+        finalizeTransition(to: item, snapshot: snap, reason: reason, shouldPlay: true)
         return snap
+    }
+
+    internal func prepareNowPlaying(for item: PlayerItem) -> QueueSnapshot {
+        nowPlayingManager.setTrack(item)
+        let snap = queue
+        nowPlayingManager.updateQueueInfo(index: snap.history.count, count: snap.totalCount)
+        return snap
+    }
+
+    internal func finalizeTransition(
+        to item: PlayerItem,
+        snapshot: QueueSnapshot,
+        reason: TransitionReason,
+        shouldPlay: Bool,
+    ) {
+        if shouldPlay {
+            engine.play()
+            mediaCenterCoordinator.activateSessionIfPossible()
+            setState(.playing)
+            nowPlayingManager.updateRate(1.0)
+        } else {
+            engine.pause()
+            setState(.paused)
+            nowPlayingManager.updateRate(0.0)
+        }
+        remoteCommandManager.updateEnabledCommands(queue: snapshot)
+        refreshLikeCommand()
+        delegate?.musicPlayer(self, didTransitionTo: item, reason: reason)
+        delegate?.musicPlayer(self, didChangeQueue: snapshot)
     }
 
     internal func preloadNextItem() {
@@ -175,8 +209,7 @@ public extension MusicPlayer {
             return
         }
 
-        let upcomingItems = playbackQueue.snapshot().upcoming
-        if let next = upcomingItems.first {
+        if let next = playbackQueue.upcoming.first {
             log(.verbose, "preloading next item=\(describe(item: next))")
             engine.preloadNextItem(AVPlayerItem(url: next.url))
         } else {

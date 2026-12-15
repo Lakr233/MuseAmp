@@ -99,7 +99,7 @@ struct PlayHistoryStoreTests {
         store.recordPlay(trackID: "t1", albumID: "al1", at: date.addingTimeInterval(60))
 
         let reloaded = makeStore(sandbox)
-        #expect(reloaded.lastPlayedDate(forTrackID: "t1") == date.addingTimeInterval(60))
+        #expect(reloaded.entries["t1"]?.lastPlayedAt == date.addingTimeInterval(60))
         #expect(reloaded.entries["t1"]?.playCount == 2)
         #expect(reloaded.entries["t1"]?.albumID == "al1")
     }
@@ -146,7 +146,7 @@ struct PlayHistoryStoreTests {
 
         store.clear()
         #expect(store.isEmpty)
-        #expect(store.lastPlayedDate(forTrackID: "t1") == nil)
+        #expect(store.entries["t1"]?.lastPlayedAt == nil)
         #expect(store.albumLastPlayedDates().isEmpty)
         #expect(!FileManager.default.fileExists(atPath: store.fileURL.path))
         #expect(makeStore(sandbox).isEmpty)
@@ -187,10 +187,10 @@ struct PlayHistoryStoreTests {
         let store = makeStore(sandbox)
         store.recordPlay(trackID: "c", albumID: nil)
         let input = ["a", "b", "c"]
-        #expect(PlayHistoryStore.sortedByRecentlyPlayed(input) { store.lastPlayedDate(forTrackID: $0) } == ["c", "a", "b"])
+        #expect(PlayHistoryStore.sortedByRecentlyPlayed(input) { store.entries[$0]?.lastPlayedAt } == ["c", "a", "b"])
 
         store.clear()
-        #expect(PlayHistoryStore.sortedByRecentlyPlayed(input) { store.lastPlayedDate(forTrackID: $0) } == input)
+        #expect(PlayHistoryStore.sortedByRecentlyPlayed(input) { store.entries[$0]?.lastPlayedAt } == input)
     }
 
     @Test

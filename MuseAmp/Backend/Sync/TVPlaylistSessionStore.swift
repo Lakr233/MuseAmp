@@ -18,26 +18,16 @@ nonisolated struct TVPlaylistSessionManifest: Codable, Hashable {
     let createdAt: Date
     let updatedAt: Date
 
-    init(
-        playlistName: String,
-        sessionID: String,
-        sourceDeviceName: String,
-        orderedTrackIDs: [String],
-        expectedTrackCount: Int,
-        expectedUniqueTrackCount: Int,
-        createdAt: Date,
-        updatedAt: Date,
-    ) {
-        self.playlistName = playlistName
-        self.sessionID = sessionID
-        self.sourceDeviceName = sourceDeviceName
-        self.orderedTrackIDs = orderedTrackIDs
-        self.expectedTrackCount = expectedTrackCount
-        self.expectedUniqueTrackCount = expectedUniqueTrackCount
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
+    var uniqueTrackIDs: [String] {
+        orderedTrackIDs.orderedUnique()
     }
 
+    func playbackItemIdentifier(forTrackID trackID: String, index: Int) -> String {
+        "tv-session|\(sessionID)|\(index)|\(trackID)"
+    }
+}
+
+nonisolated extension TVPlaylistSessionManifest {
     init(syncSession: SyncPlaylistSession, sourceDeviceName: String) {
         self.init(
             playlistName: syncSession.playlistName,
@@ -49,14 +39,6 @@ nonisolated struct TVPlaylistSessionManifest: Codable, Hashable {
             createdAt: syncSession.createdAt,
             updatedAt: syncSession.updatedAt,
         )
-    }
-
-    var uniqueTrackIDs: [String] {
-        orderedTrackIDs.orderedUnique()
-    }
-
-    func playbackItemIdentifier(forTrackID trackID: String, index: Int) -> String {
-        "tv-session|\(sessionID)|\(index)|\(trackID)"
     }
 }
 
@@ -116,15 +98,8 @@ nonisolated struct TVPlaylistSessionStore {
     }
 
     func clear() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return
-        }
-
-        do {
-            try FileManager.default.removeItem(at: fileURL)
+        if removeSyncItemIfExists(at: fileURL, owner: self, context: "clear") {
             AppLog.info(self, "clear removed session manifest")
-        } catch {
-            AppLog.error(self, "clear failed error=\(error)")
         }
     }
 
@@ -136,70 +111,84 @@ nonisolated struct TVPlaylistSessionStore {
             return .missing
         }
 
+        let incompleteMessage = String(localized: "The transferred playlist data on Apple TV is incomplete. Send it again from iPhone.")
+        let cleanedMessage = String(localized: "Apple TV cleaned part of the transferred playlist. Send it again from iPhone.")
+        func fail(
+            _ logMessage: String,
+            message: String,
+            isError: Bool = false,
+        ) -> TVPlaylistSessionValidationResult {
+            if isError {
+                AppLog.error(self, logMessage)
+            } else {
+                AppLog.warning(self, logMessage)
+            }
+            return .invalid(message)
+        }
+
         guard manifest.expectedTrackCount > 0,
               manifest.expectedUniqueTrackCount > 0
         else {
-            AppLog.error(self, "validate invalid expected counts id=\(manifest.sessionID)")
-            return .invalid(String(localized: "The transferred playlist data on Apple TV is incomplete. Send it again from iPhone."))
+            return fail(
+                "validate invalid expected counts id=\(manifest.sessionID)",
+                message: incompleteMessage,
+                isError: true,
+            )
         }
 
         guard manifest.orderedTrackIDs.count == manifest.expectedTrackCount else {
-            AppLog.error(
-                self,
+            return fail(
                 "validate ordered count mismatch id=\(manifest.sessionID) expected=\(manifest.expectedTrackCount) actual=\(manifest.orderedTrackIDs.count)",
+                message: incompleteMessage,
+                isError: true,
             )
-            return .invalid(String(localized: "The transferred playlist data on Apple TV is incomplete. Send it again from iPhone."))
         }
 
         let uniqueTrackIDs = manifest.uniqueTrackIDs
         guard uniqueTrackIDs.count == manifest.expectedUniqueTrackCount else {
-            AppLog.error(
-                self,
+            return fail(
                 "validate unique count mismatch id=\(manifest.sessionID) expected=\(manifest.expectedUniqueTrackCount) actual=\(uniqueTrackIDs.count)",
+                message: incompleteMessage,
+                isError: true,
             )
-            return .invalid(String(localized: "The transferred playlist data on Apple TV is incomplete. Send it again from iPhone."))
         }
 
         let storedTracks: [AudioTrackRecord]
         do {
             storedTracks = try database.allTracks()
         } catch {
-            AppLog.error(self, "validate failed to read tracks error=\(error)")
-            return .invalid(String(localized: "The transferred playlist data on Apple TV is unavailable. Send it again from iPhone."))
+            return fail(
+                "validate failed to read tracks error=\(error)",
+                message: String(localized: "The transferred playlist data on Apple TV is unavailable. Send it again from iPhone."),
+                isError: true,
+            )
         }
 
         guard storedTracks.count == manifest.expectedUniqueTrackCount else {
-            AppLog.warning(
-                self,
+            return fail(
                 "validate track count mismatch id=\(manifest.sessionID) expected=\(manifest.expectedUniqueTrackCount) actual=\(storedTracks.count)",
+                message: cleanedMessage,
             )
-            return .invalid(String(localized: "Apple TV cleaned part of the transferred playlist. Send it again from iPhone."))
         }
 
         let tracksByID = Dictionary(uniqueKeysWithValues: storedTracks.map { ($0.trackID, $0) })
         for trackID in uniqueTrackIDs {
             guard let track = tracksByID[trackID] else {
-                AppLog.warning(self, "validate missing database track id=\(manifest.sessionID) trackID=\(trackID)")
-                return .invalid(String(localized: "Apple TV cleaned part of the transferred playlist. Send it again from iPhone."))
+                return fail(
+                    "validate missing database track id=\(manifest.sessionID) trackID=\(trackID)",
+                    message: cleanedMessage,
+                )
             }
 
             let fileURL = paths.absoluteAudioURL(for: track.relativePath)
             guard FileManager.default.fileExists(atPath: fileURL.path) else {
-                AppLog.warning(
-                    self,
+                return fail(
                     "validate missing audio file id=\(manifest.sessionID) trackID=\(trackID) path=\(fileURL.lastPathComponent)",
+                    message: cleanedMessage,
                 )
-                return .invalid(String(localized: "Apple TV cleaned part of the transferred playlist. Send it again from iPhone."))
             }
         }
 
         return .valid(manifest)
-    }
-}
-
-private nonisolated extension Array where Element: Hashable {
-    func orderedUnique() -> [Element] {
-        var seen = Set<Element>()
-        return filter { seen.insert($0).inserted }
     }
 }

@@ -2,10 +2,14 @@ import UIKit
 
 @MainActor
 class TableBaseCell: UITableViewCell {
+    class var reuseID: String {
+        String(describing: self)
+    }
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = PlatformInterfacePalette.primaryBackground
-        contentView.backgroundColor = PlatformInterfacePalette.primaryBackground
+        backgroundColor = .systemBackground
+        contentView.backgroundColor = .systemBackground
         selectionStyle = .none
         selectedBackgroundView = UIView()
         clipsToBounds = true

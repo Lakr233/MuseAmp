@@ -4,30 +4,35 @@ import UIKit
 @MainActor
 final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
     let segmentedControl: UISegmentedControl = {
-        let segmentedControl = UISegmentedControl(
-            items: [
-                String(localized: "Lyrics"),
-                String(localized: "Queue"),
-            ],
-        )
-        segmentedControl.selectedSegmentIndex = 0
+        let control = UISegmentedControl(items: [
+            String(localized: "Lyrics"),
+            String(localized: "Queue"),
+        ])
+        control.selectedSegmentIndex = 0
+        control.backgroundColor = .clear
+
         let clearImage = UIImage()
-        segmentedControl.setBackgroundImage(clearImage, for: .normal, barMetrics: .default)
-        segmentedControl.setBackgroundImage(clearImage, for: .selected, barMetrics: .default)
-        segmentedControl.setBackgroundImage(clearImage, for: .highlighted, barMetrics: .default)
-        segmentedControl.setDividerImage(clearImage, forLeftSegmentState: .normal, rightSegmentState: .normal, barMetrics: .default)
-        segmentedControl.setDividerImage(clearImage, forLeftSegmentState: .selected, rightSegmentState: .normal, barMetrics: .default)
-        segmentedControl.setDividerImage(clearImage, forLeftSegmentState: .normal, rightSegmentState: .selected, barMetrics: .default)
-        segmentedControl.backgroundColor = .clear
-        segmentedControl.setTitleTextAttributes([
-            .foregroundColor: UIColor.white.withAlphaComponent(0.4),
-            .font: UIFont.systemFont(ofSize: 15, weight: .regular),
-        ], for: .normal)
-        segmentedControl.setTitleTextAttributes([
-            .foregroundColor: UIColor.white,
-            .font: UIFont.systemFont(ofSize: 15, weight: .regular),
-        ], for: .selected)
-        return segmentedControl
+        for state: UIControl.State in [.normal, .selected, .highlighted] {
+            control.setBackgroundImage(clearImage, for: state, barMetrics: .default)
+        }
+        let dividerPairs: [(UIControl.State, UIControl.State)] = [
+            (.normal, .normal),
+            (.selected, .normal),
+            (.normal, .selected),
+        ]
+        for (left, right) in dividerPairs {
+            control.setDividerImage(clearImage, forLeftSegmentState: left, rightSegmentState: right, barMetrics: .default)
+        }
+
+        let font = UIFont.systemFont(ofSize: 15, weight: .regular)
+        let titleStyles: [(UIControl.State, UIColor)] = [
+            (.normal, UIColor.white.withAlphaComponent(0.4)),
+            (.selected, .white),
+        ]
+        for (state, color) in titleStyles {
+            control.setTitleTextAttributes([.foregroundColor: color, .font: font], for: state)
+        }
+        return control
     }()
 
     override init(environment: AppEnvironment) {
@@ -40,7 +45,6 @@ final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
 
         let container = UIView()
         container.addSubview(segmentedControl)
-
         segmentedControl.snp.makeConstraints { make in
             make.center.equalToSuperview()
             make.size.equalTo(CGSize(width: 180, height: 32))
@@ -48,10 +52,5 @@ final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
         }
 
         installSupplementaryView(container, spacing: 12)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
     }
 }

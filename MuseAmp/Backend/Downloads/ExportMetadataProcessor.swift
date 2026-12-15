@@ -10,7 +10,7 @@ import Foundation
 import MuseAmpDatabaseKit
 
 enum ExportMetadataProcessor {
-    nonisolated struct ExportInfo {
+    nonisolated struct ExportInfo: Sendable {
         let trackID: String
         let albumID: String?
         var artworkURL: URL?
@@ -27,30 +27,28 @@ enum ExportMetadataProcessor {
         /// no track or disc number of its own, so a total it carries is kept.
         var trackNumber: Int?
         var discNumber: Int?
+    }
 
-        init(trackID: String, albumID: String?) {
-            self.trackID = trackID
-            self.albumID = albumID
-        }
+    nonisolated enum ExportError: LocalizedError {
+        case invalidTrackID(String)
+        case invalidAlbumID(String, String?)
+        case missingTitle(String)
+        case missingArtist(String)
+        case verificationFailed(String, reason: String)
 
-        init(
-            trackID: String,
-            albumID: String?,
-            artworkURL: URL?,
-            artworkData: Data? = nil,
-            lyrics: String?,
-            title: String?,
-            artistName: String?,
-            albumName: String?,
-        ) {
-            self.trackID = trackID
-            self.albumID = albumID
-            self.artworkURL = artworkURL
-            self.artworkData = artworkData
-            self.lyrics = lyrics
-            self.title = title
-            self.artistName = artistName
-            self.albumName = albumName
+        var errorDescription: String? {
+            switch self {
+            case let .invalidTrackID(id):
+                "Invalid track ID: \(id)"
+            case let .invalidAlbumID(trackID, albumID):
+                "Invalid or missing album ID '\(albumID ?? "nil")' for track \(trackID)"
+            case let .missingTitle(trackID):
+                "Missing title for track \(trackID)"
+            case let .missingArtist(trackID):
+                "Missing artist for track \(trackID)"
+            case let .verificationFailed(trackID, reason):
+                "Metadata verification failed for track \(trackID): \(reason)"
+            }
         }
     }
 
@@ -59,14 +57,17 @@ enum ExportMetadataProcessor {
     static func embedExportMetadata(
         _ info: ExportInfo,
         into fileURL: URL,
-        timeout: TimeInterval = 30,
+        timeout: TimeInterval = DownloadArtworkProcessor.defaultExportTimeout,
     ) async throws {
-        try await DownloadArtworkProcessor.withOverallTimeout(seconds: timeout) {
-            try await performEmbedExportMetadata(
-                info,
-                into: fileURL,
-                timeout: timeout,
-            )
+        AppLog.verbose(logger, "start trackID=\(info.trackID) file=\(fileURL.lastPathComponent)")
+        do {
+            try await DownloadArtworkProcessor.rewriteMetadata(in: fileURL, timeout: timeout) { existingMetadata in
+                await buildExportMetadata(for: info, existing: existingMetadata)
+            }
+            AppLog.info(logger, "success trackID=\(info.trackID)")
+        } catch {
+            AppLog.warning(logger, "export failed trackID=\(info.trackID) error=\(error.localizedDescription)")
+            throw error
         }
     }
 
@@ -104,8 +105,7 @@ enum ExportMetadataProcessor {
         let items = try await AVMetadataHelper.collectMetadataItems(from: asset)
         AppLog.verbose(logger, "verifyEmbeddedMetadata loaded \(items.count) metadata item(s) trackID=\(expectedTrackID)")
 
-        for item in items {
-            guard AVMetadataHelper.isComment(item) else { continue }
+        for item in items where AVMetadataHelper.isComment(item) {
             guard let value = try? await item.load(.stringValue),
                   let data = value.data(using: .utf8),
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -128,49 +128,31 @@ enum ExportMetadataProcessor {
 }
 
 private extension ExportMetadataProcessor {
-    static func performEmbedExportMetadata(
-        _ info: ExportInfo,
-        into fileURL: URL,
-        timeout: TimeInterval,
-    ) async throws {
-        AppLog.verbose(logger, "start trackID=\(info.trackID) file=\(fileURL.lastPathComponent)")
-        guard FileManager.default.isReadableFile(atPath: fileURL.path) else {
-            AppLog.warning(logger, "file not readable trackID=\(info.trackID)")
-            throw ExportError.fileUnreadable
-        }
-        let asset = AVURLAsset(url: fileURL)
-        guard await (try? asset.load(.isReadable)) == true else {
-            AppLog.warning(logger, "asset not readable trackID=\(info.trackID)")
-            throw ExportError.fileUnreadable
-        }
-        guard let exportSession = AVAssetExportSession(
-            asset: asset,
-            presetName: AVAssetExportPresetPassthrough,
-        ) else {
-            AppLog.warning(logger, "export session unavailable trackID=\(info.trackID)")
-            throw ExportError.exportSessionUnavailable
-        }
+    static let replacedIdentifiers: Set<AVMetadataIdentifier> = [
+        .commonIdentifierTitle,
+        .iTunesMetadataSongName,
+        .commonIdentifierArtist,
+        .iTunesMetadataArtist,
+        .commonIdentifierAlbumName,
+        .iTunesMetadataAlbum,
+    ]
 
-        let outputFileType = try DownloadArtworkProcessor.resolveOutputFileType(
-            for: fileURL,
-            supportedTypes: exportSession.supportedFileTypes,
-        )
-
-        AppLog.verbose(logger, "collecting metadata trackID=\(info.trackID)")
-        let existingMetadata = try await AVMetadataHelper.collectMetadataItems(from: asset)
-
-        let hasExistingArtwork = await DownloadArtworkProcessor.containsArtwork(existingMetadata)
-
+    static func buildExportMetadata(
+        for info: ExportInfo,
+        existing existingMetadata: [AVMetadataItem],
+    ) async -> [AVMetadataItem] {
+        let hasExistingArtwork = await AVMetadataHelper.containsArtwork(in: existingMetadata)
         let replacesAlbumArtist = info.albumArtistName.nilIfEmpty != nil
-        var metadata = existingMetadata.filter {
-            !AVMetadataHelper.isComment($0) && !AVMetadataHelper.isLyrics($0)
-                && !matchesTitle($0) && !matchesArtist($0) && !matchesAlbum($0)
-                && !(replacesAlbumArtist && AVMetadataHelper.albumArtistTag.priority(of: $0) != nil)
+        var metadata = existingMetadata.filter { item in
+            !AVMetadataHelper.isComment(item)
+                && !AVMetadataHelper.isLyrics(item)
+                && item.identifier.map { !replacedIdentifiers.contains($0) } ?? true
+                && !(replacesAlbumArtist && AVMetadataHelper.albumArtistTag.priority(of: item) != nil)
         }
 
         metadata.append(commentMetadataItem(for: info))
         if let lyrics = info.lyrics, !lyrics.isEmpty {
-            metadata.append(lyricsMetadataItem(lyrics))
+            metadata.append(AVMetadataHelper.metadataItem(.iTunesMetadataLyrics, value: lyrics as NSString))
         }
         metadata.append(contentsOf: standardMetadataItems(for: info))
 
@@ -190,65 +172,8 @@ private extension ExportMetadataProcessor {
             metadata.append(contentsOf: DownloadArtworkProcessor.artworkMetadataItems(data: artworkData))
         }
 
-        let tempURL = DownloadArtworkProcessor.temporaryOutputURL(for: fileURL)
-        if FileManager.default.fileExists(atPath: tempURL.path) {
-            do {
-                try FileManager.default.removeItem(at: tempURL)
-            } catch {
-                AppLog.error(logger, "Failed to remove stale temp file path=\(tempURL.path) error=\(error.localizedDescription)")
-            }
-        }
-
-        exportSession.outputURL = tempURL
-        exportSession.outputFileType = outputFileType
-        exportSession.metadata = metadata
-        exportSession.shouldOptimizeForNetworkUse = false
-
         AppLog.verbose(logger, "exporting trackID=\(info.trackID) metadataCount=\(metadata.count)")
-        do {
-            try await DownloadArtworkProcessor.export(exportSession, timeout: timeout)
-            _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tempURL)
-            AppLog.info(logger, "success trackID=\(info.trackID)")
-        } catch {
-            AppLog.warning(logger, "export failed trackID=\(info.trackID) error=\(error.localizedDescription)")
-            if FileManager.default.fileExists(atPath: tempURL.path) {
-                do {
-                    try FileManager.default.removeItem(at: tempURL)
-                } catch {
-                    AppLog.error(logger, "Failed to remove temp file path=\(tempURL.path) error=\(error.localizedDescription)")
-                }
-            }
-            throw error
-        }
-    }
-
-    enum ExportError: LocalizedError {
-        case fileUnreadable
-        case exportSessionUnavailable
-        case invalidTrackID(String)
-        case invalidAlbumID(String, String?)
-        case missingTitle(String)
-        case missingArtist(String)
-        case verificationFailed(String, reason: String)
-
-        var errorDescription: String? {
-            switch self {
-            case .fileUnreadable:
-                "File is not readable or metadata cannot be loaded"
-            case .exportSessionUnavailable:
-                "Unable to create export session"
-            case let .invalidTrackID(id):
-                "Invalid track ID: \(id)"
-            case let .invalidAlbumID(trackID, albumID):
-                "Invalid or missing album ID '\(albumID ?? "nil")' for track \(trackID)"
-            case let .missingTitle(trackID):
-                "Missing title for track \(trackID)"
-            case let .missingArtist(trackID):
-                "Missing artist for track \(trackID)"
-            case let .verificationFailed(trackID, reason):
-                "Metadata verification failed for track \(trackID): \(reason)"
-            }
-        }
+        return metadata
     }
 
     static func commentMetadataItem(for info: ExportInfo) -> AVMetadataItem {
@@ -265,18 +190,7 @@ private extension ExportMetadataProcessor {
 
         let jsonData = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])) ?? Data()
         let jsonString = String(data: jsonData, encoding: .utf8) ?? "{}"
-
-        let item = AVMutableMetadataItem()
-        item.identifier = .iTunesMetadataUserComment
-        item.value = jsonString as NSString
-        return item.copy() as! AVMetadataItem
-    }
-
-    static func lyricsMetadataItem(_ lyrics: String) -> AVMetadataItem {
-        let item = AVMutableMetadataItem()
-        item.identifier = .iTunesMetadataLyrics
-        item.value = lyrics as NSString
-        return item.copy() as! AVMetadataItem
+        return AVMetadataHelper.metadataItem(.iTunesMetadataUserComment, value: jsonString as NSString)
     }
 
     /// `trkn` (8 bytes) and `disk` (6 bytes): two reserved bytes, the
@@ -291,71 +205,25 @@ private extension ExportMetadataProcessor {
         let clamped = UInt16(clamping: position)
         bytes[2] = UInt8(clamped >> 8)
         bytes[3] = UInt8(clamped & 0xFF)
-        let item = AVMutableMetadataItem()
-        item.identifier = identifier
-        item.dataType = kCMMetadataBaseDataType_RawData as String
-        item.value = Data(bytes) as NSData
-        return item.copy() as! AVMetadataItem
-    }
-
-    static func matchesTitle(_ item: AVMetadataItem) -> Bool {
-        item.identifier == .commonIdentifierTitle || item.identifier == .iTunesMetadataSongName
-    }
-
-    static func matchesArtist(_ item: AVMetadataItem) -> Bool {
-        item.identifier == .commonIdentifierArtist || item.identifier == .iTunesMetadataArtist
-    }
-
-    static func matchesAlbum(_ item: AVMetadataItem) -> Bool {
-        item.identifier == .commonIdentifierAlbumName || item.identifier == .iTunesMetadataAlbum
+        return AVMetadataHelper.metadataItem(
+            identifier,
+            value: Data(bytes) as NSData,
+            dataType: kCMMetadataBaseDataType_RawData,
+        )
     }
 
     static func standardMetadataItems(for info: ExportInfo) -> [AVMetadataItem] {
-        var items: [AVMetadataItem] = []
-
-        if let title = info.title, !title.isEmpty {
-            let common = AVMutableMetadataItem()
-            common.identifier = .commonIdentifierTitle
-            common.value = title as NSString
-            items.append(common.copy() as! AVMetadataItem)
-
-            let iTunes = AVMutableMetadataItem()
-            iTunes.identifier = .iTunesMetadataSongName
-            iTunes.value = title as NSString
-            items.append(iTunes.copy() as! AVMetadataItem)
+        let fields: [(String?, [AVMetadataIdentifier])] = [
+            (info.title, [.commonIdentifierTitle, .iTunesMetadataSongName]),
+            (info.artistName, [.commonIdentifierArtist, .iTunesMetadataArtist]),
+            (info.albumName, [.commonIdentifierAlbumName, .iTunesMetadataAlbum]),
+            (info.albumArtistName, [.iTunesMetadataAlbumArtist]),
+        ]
+        return fields.flatMap { value, identifiers in
+            guard let text = value.nilIfEmpty else {
+                return [AVMetadataItem]()
+            }
+            return identifiers.map { AVMetadataHelper.metadataItem($0, value: text as NSString) }
         }
-
-        if let artist = info.artistName, !artist.isEmpty {
-            let common = AVMutableMetadataItem()
-            common.identifier = .commonIdentifierArtist
-            common.value = artist as NSString
-            items.append(common.copy() as! AVMetadataItem)
-
-            let iTunes = AVMutableMetadataItem()
-            iTunes.identifier = .iTunesMetadataArtist
-            iTunes.value = artist as NSString
-            items.append(iTunes.copy() as! AVMetadataItem)
-        }
-
-        if let album = info.albumName, !album.isEmpty {
-            let common = AVMutableMetadataItem()
-            common.identifier = .commonIdentifierAlbumName
-            common.value = album as NSString
-            items.append(common.copy() as! AVMetadataItem)
-
-            let iTunes = AVMutableMetadataItem()
-            iTunes.identifier = .iTunesMetadataAlbum
-            iTunes.value = album as NSString
-            items.append(iTunes.copy() as! AVMetadataItem)
-        }
-
-        if let albumArtist = info.albumArtistName.nilIfEmpty {
-            let iTunes = AVMutableMetadataItem()
-            iTunes.identifier = .iTunesMetadataAlbumArtist
-            iTunes.value = albumArtist as NSString
-            items.append(iTunes.copy() as! AVMetadataItem)
-        }
-
-        return items
     }
 }

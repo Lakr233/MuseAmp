@@ -1,61 +1,22 @@
 import Combine
 import UIKit
 
-extension LyricTimelineView: UITableViewDataSource, UITableViewDelegate {
-    // MARK: - DataSource
-
-    func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int {
-        items.count
-    }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let item = items[indexPath.row]
-        switch item {
-        case let .spacer(height):
-            let cell = tableView.dequeueReusableCell(
-                withIdentifier: String(describing: LyricTimelineSpacerCell.self),
-                for: indexPath,
-            ) as! LyricTimelineSpacerCell
-            cell.configure(height: height)
-            return cell
-        case let .message(text):
-            let cell = tableView.dequeueReusableCell(
-                withIdentifier: String(describing: LyricTimelineMessageCell.self),
-                for: indexPath,
-            ) as! LyricTimelineMessageCell
-            cell.configure(text: text)
-            return cell
-        case let .line(_, text, isActive):
-            let cell = tableView.dequeueReusableCell(
-                withIdentifier: String(describing: LyricTimelineCell.self),
-                for: indexPath,
-            ) as! LyricTimelineCell
-            cell.configure(text: text, horizontalInset: Layout.minimumHorizontalInset, isActive: isActive)
-            return cell
-        case let .staticLine(_, text):
-            let cell = tableView.dequeueReusableCell(
-                withIdentifier: String(describing: StaticLyricCell.self),
-                for: indexPath,
-            ) as! StaticLyricCell
-            cell.configure(text: text, horizontalInset: Layout.minimumHorizontalInset, isActive: true)
-            return cell
-        }
-    }
-
+extension LyricTimelineView: UITableViewDelegate {
     // MARK: - Row Height
 
     func tableView(_: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        let item = items[indexPath.row]
-        if case .message = item {
-            let spacerTotal = items.reduce(CGFloat(0)) { sum, item in
-                if case let .spacer(h) = item {
-                    return sum + h
-                }
-                return sum
-            }
-            return max(44, tableView.bounds.height - spacerTotal)
+        guard items.indices.contains(indexPath.row),
+              case .message = items[indexPath.row]
+        else {
+            return UITableView.automaticDimension
         }
-        return UITableView.automaticDimension
+        let spacerTotal = items.reduce(CGFloat(0)) { sum, item in
+            if case let .spacer(height) = item {
+                return sum + height
+            }
+            return sum
+        }
+        return max(44, tableView.bounds.height - spacerTotal)
     }
 
     // MARK: - Selection
@@ -113,22 +74,14 @@ extension LyricTimelineView: UITableViewDataSource, UITableViewDelegate {
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(
-            for: configuration,
-            in: tableView,
-            backgroundColor: .clear,
-        )
+        contextMenuPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(
-            for: configuration,
-            in: tableView,
-            backgroundColor: .clear,
-        )
+        contextMenuPreview(for: configuration)
     }
 
     // MARK: - Scroll Delegate
@@ -154,8 +107,8 @@ extension LyricTimelineView: UITableViewDataSource, UITableViewDelegate {
 
     // MARK: - Programmatic Scroll
 
-    func focusCurrentLine(isUserInitialed: Bool) {
-        if isProgrammaticScrollSuppressed || isLineMenuVisible, !isUserInitialed {
+    func focusCurrentLine() {
+        guard !isProgrammaticScrollSuppressed, !isLineMenuVisible else {
             AppLog.verbose(self, "focusCurrentLine skipped, programmatic scroll suppressed")
             return
         }
@@ -184,25 +137,19 @@ extension LyricTimelineView: UITableViewDataSource, UITableViewDelegate {
             return
         }
 
-        AppLog.verbose(self, "focusCurrentLine activeRow=\(activeRow) userInitiated=\(isUserInitialed)")
+        AppLog.verbose(self, "focusCurrentLine activeRow=\(activeRow)")
         scrollToRow(activeRow)
     }
 
     func scrollToTop() {
-        guard tableView.contentOffset.y > 5 else {
-            return
-        }
-        Interface.smoothSpringAnimate {
-            self.tableView.setContentOffset(.zero, animated: false)
-            self.layoutIfNeeded()
-        }
+        guard tableView.contentOffset.y > 5 else { return }
+        animateScroll(to: 0)
     }
 
     func scrollToRow(_ row: Int) {
         layoutIfNeeded()
 
-        let indexPath = IndexPath(row: row, section: 0)
-        let cellRect = tableView.rectForRow(at: indexPath)
+        let cellRect = tableView.rectForRow(at: IndexPath(row: row, section: 0))
         let targetY = cellRect.midY - tableView.bounds.height * Layout.activeLineAnchorFraction
         let maxY = tableView.contentSize.height - tableView.bounds.height
         let clampedY = min(max(targetY, 0), max(maxY, 0))
@@ -212,9 +159,21 @@ extension LyricTimelineView: UITableViewDataSource, UITableViewDelegate {
             return
         }
         AppLog.verbose(self, "scrollToRow row=\(row) target=\(Int(clampedY)) current=\(Int(tableView.contentOffset.y))")
+        animateScroll(to: clampedY)
+    }
+
+    private func animateScroll(to targetY: CGFloat) {
         Interface.smoothSpringAnimate {
-            self.tableView.setContentOffset(CGPoint(x: 0, y: clampedY), animated: false)
+            self.tableView.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
             self.layoutIfNeeded()
         }
+    }
+
+    private func contextMenuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        CellContextMenuPreviewHelper.targetedPreview(
+            for: configuration,
+            in: tableView,
+            backgroundColor: .clear,
+        )
     }
 }

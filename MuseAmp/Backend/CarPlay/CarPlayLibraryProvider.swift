@@ -7,7 +7,6 @@
 
 import Foundation
 import MuseAmpDatabaseKit
-import MuseAmpPlayerKit
 
 /// Reads the library, playlists and queue for the CarPlay screen in the
 /// order the iPhone shows them, and starts playback for CarPlay rows. It
@@ -27,8 +26,8 @@ final class CarPlayLibraryProvider {
     // MARK: - Content
 
     func albums(limits: CarPlayListLimits) -> CarPlayListContent {
-        let albums = sortedAlbums()
         let lastPlayed = environment.playHistoryStore.albumLastPlayedDates()
+        let albums = sortedAlbums(lastPlayed: lastPlayed)
         let recentlyPlayed = albums
             .filter { lastPlayed[$0.albumID] != nil }
             .sorted { (lastPlayed[$0.albumID] ?? .distantPast) > (lastPlayed[$1.albumID] ?? .distantPast) }
@@ -91,10 +90,6 @@ final class CarPlayLibraryProvider {
         return albumID
     }
 
-    func playlist(id: UUID) -> Playlist? {
-        environment.playlistStore.playlist(for: id)
-    }
-
     // MARK: - Playback
 
     /// Runs a playback row. Returns whether playback started or moved.
@@ -103,11 +98,19 @@ final class CarPlayLibraryProvider {
         AppLog.info(self, "perform action=\(String(describing: action))")
         switch action {
         case let .playAlbum(albumID, startTrackID, shuffle):
-            let tracks = albumTracks(albumID: albumID).map { $0.playbackTrack(paths: environment.paths) }
-            return await play(tracks, startTrackID: startTrackID, source: .album(id: albumID), shuffle: shuffle)
+            return await play(
+                albumTracks(albumID: albumID),
+                startTrackID: startTrackID,
+                source: .album(id: albumID),
+                shuffle: shuffle,
+            )
         case let .playLibrary(startTrackID, shuffle):
-            let tracks = sortedTracks().map { $0.playbackTrack(paths: environment.paths) }
-            return await play(tracks, startTrackID: startTrackID, source: .library, shuffle: shuffle)
+            return await play(
+                sortedTracks(),
+                startTrackID: startTrackID,
+                source: .library,
+                shuffle: shuffle,
+            )
         case let .playPlaylist(id, startEntryID, shuffle):
             guard let playlist = environment.playlistStore.playlist(for: id) else {
                 AppLog.warning(self, "perform playlist missing id=\(id)")
@@ -125,11 +128,9 @@ final class CarPlayLibraryProvider {
                 AppLog.warning(self, "perform playlist entry removed id=\(id) entryID=\(startEntryID ?? "nil")")
                 return false
             }
-            let tracks = playlist.songs.map(playbackTrack(for:))
-            guard !tracks.isEmpty else { return false }
-            return await playbackController.play(
-                tracks: tracks,
-                startAt: shuffle ? start : (start ?? 0),
+            return await play(
+                playlist.songs.map(playbackTrack(for:)),
+                startIndex: start,
                 source: .playlist(id),
                 shuffle: shuffle,
             )
@@ -157,20 +158,23 @@ final class CarPlayLibraryProvider {
 
     /// Off, then the whole queue, then the current song, as on iPhone.
     func cycleRepeatMode() {
-        let nextMode: RepeatMode = switch playbackController.latestSnapshot.repeatMode {
-        case .off:
-            .queue
-        case .queue:
-            .track
-        case .track:
-            .off
-        }
-        playbackController.setRepeatMode(nextMode)
+        playbackController.cycleRepeatMode()
+    }
+
+    private func play(
+        _ records: [AudioTrackRecord],
+        startTrackID: String?,
+        source: PlaybackSource,
+        shuffle: Bool,
+    ) async -> Bool {
+        let tracks = records.map { $0.playbackTrack(paths: environment.paths) }
+        let startIndex = startTrackID.flatMap { id in tracks.firstIndex { $0.id == id } }
+        return await play(tracks, startIndex: startIndex, source: source, shuffle: shuffle)
     }
 
     private func play(
         _ tracks: [PlaybackTrack],
-        startTrackID: String?,
+        startIndex: Int?,
         source: PlaybackSource,
         shuffle: Bool,
     ) async -> Bool {
@@ -178,7 +182,6 @@ final class CarPlayLibraryProvider {
             AppLog.warning(self, "play ignored for empty track list source=\(String(describing: source))")
             return false
         }
-        let startIndex = startTrackID.flatMap { id in tracks.firstIndex { $0.id == id } }
         return await playbackController.play(
             tracks: tracks,
             startAt: shuffle ? startIndex : (startIndex ?? 0),
@@ -189,29 +192,32 @@ final class CarPlayLibraryProvider {
 
     // MARK: - Library Reads
 
-    private func sortedAlbums() -> [AlbumGroup] {
-        let albums: [AlbumGroup]
+    private func readLibrary<T>(_ label: String, fallback: T, _ body: () throws -> T) -> T {
         do {
-            albums = try environment.libraryDatabase.allAlbums()
+            return try body()
         } catch {
-            AppLog.error(self, "sortedAlbums failed error=\(error)")
-            return []
+            AppLog.error(self, "\(label) failed error=\(error)")
+            return fallback
         }
+    }
+
+    private func sortedAlbums(lastPlayed: [String: Date]) -> [AlbumGroup] {
+        let albums = readLibrary("sortedAlbums", fallback: []) {
+            try environment.libraryDatabase.allAlbums()
+        }
+        guard !albums.isEmpty else { return [] }
         return LibrarySortOrder.sortedAlbums(
             albums,
             by: LibrarySortOrder.storedAlbumSortOption,
-            albumLastPlayedDates: environment.playHistoryStore.albumLastPlayedDates(),
+            albumLastPlayedDates: lastPlayed,
         )
     }
 
     private func sortedTracks() -> [AudioTrackRecord] {
-        let tracks: [AudioTrackRecord]
-        do {
-            tracks = try environment.libraryDatabase.allTracks()
-        } catch {
-            AppLog.error(self, "sortedTracks failed error=\(error)")
-            return []
+        let tracks = readLibrary("sortedTracks", fallback: []) {
+            try environment.libraryDatabase.allTracks()
         }
+        guard !tracks.isEmpty else { return [] }
         return LibrarySortOrder.sortedTracks(
             tracks,
             by: LibrarySortOrder.storedSongSortOption,
@@ -227,20 +233,14 @@ final class CarPlayLibraryProvider {
     }
 
     private func album(id: String) -> AlbumGroup? {
-        do {
-            return try environment.libraryDatabase.allAlbums().first { $0.albumID == id }
-        } catch {
-            AppLog.error(self, "album lookup failed albumID=\(id) error=\(error)")
-            return nil
+        readLibrary("album lookup albumID=\(id)", fallback: nil) {
+            try environment.libraryDatabase.allAlbums().first { $0.albumID == id }
         }
     }
 
     private func albumTracks(albumID: String) -> [AudioTrackRecord] {
-        do {
-            return try environment.databaseManager.tracks(inAlbumID: albumID)
-        } catch {
-            AppLog.error(self, "albumTracks failed albumID=\(albumID) error=\(error)")
-            return []
+        readLibrary("albumTracks albumID=\(albumID)", fallback: []) {
+            try environment.databaseManager.tracks(inAlbumID: albumID)
         }
     }
 

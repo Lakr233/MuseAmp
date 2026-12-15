@@ -1,11 +1,11 @@
-import AVKit
+import LNPopupController
 import SnapKit
+import SwifterSwift
 import UIKit
 
 @MainActor
 class NowPlayingTransportView: UIView {
     nonisolated enum Layout {
-        static let horizontalInset: CGFloat = 20
         static let verticalInset: CGFloat = 12
         static let verticalContentSpacing: CGFloat = 12
         static let titleToProgressSpacing: CGFloat = 32
@@ -17,13 +17,13 @@ class NowPlayingTransportView: UIView {
 
     nonisolated enum Palette {
         static let primaryText = UIColor.white
-        static let subtitleText = UIColor.white
         static let secondaryText = UIColor.white.withAlphaComponent(0.76)
     }
 
-    // MARK: - Subviews
-
     let titleView: NowPlayingTransportTitleView
+    let progressTrackView: ProgressTrackView
+    let playbackTimeRowView: NowPlayingPlaybackTimeRowView
+    let routePickerContainer: NowPlayingRoutePickerContainerView
 
     let titleJumpButton: UIButton = {
         let button = UIButton(type: .system)
@@ -42,9 +42,6 @@ class NowPlayingTransportView: UIView {
         return stackView
     }()
 
-    let progressTrackView: ProgressTrackView
-    let playbackTimeRowView: NowPlayingPlaybackTimeRowView
-
     let transportStack: UIStackView = {
         let stackView = UIStackView()
         stackView.axis = .horizontal
@@ -55,39 +52,30 @@ class NowPlayingTransportView: UIView {
     }()
 
     lazy var favoriteButton = FavoritePlayerControlButton(playbackController: environment.playbackController)
-    let favoriteButtonContainer = UIView()
     lazy var previousButton = PreviousPlayerControlButton(playbackController: environment.playbackController)
     lazy var playPauseButton = PlayPausePlayerControlButton(playbackController: environment.playbackController)
     lazy var nextButton = NextPlayerControlButton(playbackController: environment.playbackController)
 
-    let routePickerContainer: NowPlayingRoutePickerContainerView
-
-    // MARK: - State
-
     let environment: AppEnvironment
     var transportBottomConstraint: Constraint?
 
-    // MARK: - Init
-
     init(environment: AppEnvironment) {
         self.environment = environment
-        titleView = NowPlayingTransportTitleView(playbackController: environment.playbackController)
-        progressTrackView = ProgressTrackView(playbackController: environment.playbackController)
-        playbackTimeRowView = NowPlayingPlaybackTimeRowView(playbackController: environment.playbackController)
-        routePickerContainer = NowPlayingRoutePickerContainerView(playbackController: environment.playbackController)
+        let playbackController = environment.playbackController
+        titleView = NowPlayingTransportTitleView(playbackController: playbackController)
+        progressTrackView = ProgressTrackView(playbackController: playbackController)
+        playbackTimeRowView = NowPlayingPlaybackTimeRowView(playbackController: playbackController)
+        routePickerContainer = NowPlayingRoutePickerContainerView(playbackController: playbackController)
         super.init(frame: .zero)
         backgroundColor = .clear
-        setupViewHierarchy()
         setupLayout()
-        configureButtons()
+        titleJumpButton.addTarget(self, action: #selector(navigateToCurrentAlbum), for: .touchUpInside)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError()
     }
-
-    // MARK: - Public API
 
     func configureLabelStyle(titleFont: UIFont, artistFont: UIFont) {
         titleView.configureLabelStyle(titleFont: titleFont, artistFont: artistFont)
@@ -106,21 +94,14 @@ class NowPlayingTransportView: UIView {
             layoutIfNeeded()
         }
 
-        guard suspended else {
-            return
-        }
-
-        ViewAnimationHelper.removeAnimationsRecursively(in: self)
+        guard suspended else { return }
+        removeAnimationsRecursively()
     }
 
-    func installRoutePickerView(_ routePickerView: AVRoutePickerView) {
-        routePickerContainer.installRoutePickerView(routePickerView)
-    }
-
-    func detachAuxiliaryButtons() -> (favoriteContainer: UIView, routePickerContainer: UIView) {
-        favoriteButtonContainer.removeFromSuperview()
+    func detachAuxiliaryButtons() -> NowPlayingRoutePickerContainerView {
+        favoriteButton.removeFromSuperview()
         routePickerContainer.removeFromSuperview()
-        return (favoriteButtonContainer, routePickerContainer)
+        return routePickerContainer
     }
 
     func installSupplementaryView(
@@ -140,7 +121,81 @@ class NowPlayingTransportView: UIView {
         }
     }
 
-    private func configureButtons() {
-        titleJumpButton.addTarget(self, action: #selector(titleJumpTapped), for: .touchUpInside)
+    private func setupLayout() {
+        addSubview(titleView)
+        addSubview(titleJumpButton)
+
+        progressColumn.addArrangedSubview(progressTrackView)
+        progressColumn.addArrangedSubview(playbackTimeRowView)
+        addSubview(progressColumn)
+
+        let transportItems: [UIView] = [
+            favoriteButton,
+            previousButton,
+            playPauseButton,
+            nextButton,
+            routePickerContainer,
+        ]
+        for item in transportItems {
+            transportStack.addArrangedSubview(item)
+            item.snp.makeConstraints { make in
+                make.height.equalTo(Layout.buttonSize)
+            }
+        }
+        addSubview(transportStack)
+
+        titleView.snp.makeConstraints { make in
+            make.top.equalToSuperview().offset(Layout.verticalInset).priority(NowPlayingArtworkLayout.contentPriority)
+            make.leading.trailing.equalToSuperview().priority(.high)
+        }
+        titleJumpButton.snp.makeConstraints { make in
+            make.edges.equalTo(titleView)
+        }
+        progressTrackView.snp.makeConstraints { make in
+            make.height.equalTo(8)
+        }
+        progressColumn.snp.makeConstraints { make in
+            make.top.equalTo(titleView.snp.bottom).offset(Layout.titleToProgressSpacing).priority(NowPlayingArtworkLayout.contentPriority)
+            make.leading.trailing.equalToSuperview().priority(.high)
+        }
+        transportStack.snp.makeConstraints { make in
+            make.top.equalTo(progressColumn.snp.bottom).offset(Layout.verticalContentSpacing).priority(NowPlayingArtworkLayout.contentPriority)
+            make.leading.trailing.equalToSuperview().priority(.high)
+            make.height.equalTo(Layout.buttonSize).priority(NowPlayingArtworkLayout.contentPriority)
+            transportBottomConstraint = make.bottom.equalToSuperview()
+                .offset(-Layout.verticalInset)
+                .priority(NowPlayingArtworkLayout.contentPriority)
+                .constraint
+        }
+    }
+
+    @objc func navigateToCurrentAlbum() {
+        guard let track = environment.playbackController.snapshot.currentTrack,
+              let ownerViewController = parentViewController,
+              let mainController = window?.rootViewController as? MainController
+        else {
+            return
+        }
+
+        ownerViewController.popupPresentationContainer?.closePopup(animated: true)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            let navigationController: UINavigationController? = if mainController.currentLayoutMode == .compact {
+                mainController.compactTabBarController.selectedViewController as? UINavigationController
+            } else {
+                mainController.activeContentNavigationController
+            }
+            guard let navigationController else { return }
+            let helper = AlbumNavigationHelper(
+                environment: mainController.environment,
+                viewController: navigationController.topViewController,
+            )
+            helper.pushAlbumDetail(
+                songID: track.id,
+                albumID: track.albumID,
+                albumName: track.albumName ?? "",
+                artistName: track.artistName,
+            )
+        }
     }
 }

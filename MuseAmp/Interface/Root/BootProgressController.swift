@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import MuseAmpDatabaseKit
 import SnapKit
 import UIKit
 
@@ -73,14 +72,10 @@ private extension BootProgressController {
 
             do {
                 let environment = try await environmentLoader.load()
-                await MainActor.run {
-                    self.onBootComplete(environment)
-                }
+                onBootComplete(environment)
             } catch {
                 AppLog.error(self, "Boot sequence failed: \(error)")
-                await MainActor.run {
-                    self.showFailureState()
-                }
+                showFailureState()
             }
         }
     }

@@ -28,12 +28,8 @@ struct LibraryFileManager {
                 withIntermediateDirectories: true,
                 attributes: nil,
             )
-            if FileManager.default.fileExists(atPath: stagingURL.path) {
-                try FileManager.default.removeItem(at: stagingURL)
-            }
-            if FileManager.default.fileExists(atPath: finalURL.path) {
-                try FileManager.default.removeItem(at: finalURL)
-            }
+            try removeIfExists(stagingURL)
+            try removeIfExists(finalURL)
             try FileManager.default.moveItem(at: sourceURL, to: stagingURL)
             try FileManager.default.moveItem(at: stagingURL, to: finalURL)
             logger.info("LibraryFileManager", "moveToLibrary relativePath=\(relativePath)")
@@ -47,24 +43,10 @@ struct LibraryFileManager {
     func removeTrackFile(relativePath: String) throws {
         let url = paths.absoluteAudioURL(for: relativePath)
         do {
-            if FileManager.default.fileExists(atPath: url.path) {
-                try FileManager.default.removeItem(at: url)
-            }
+            try removeIfExists(url)
             try removeEmptyDirectoryIfNeeded(url.deletingLastPathComponent())
         } catch {
             logger.error("LibraryFileManager", "removeTrackFile failed relativePath=\(relativePath) error=\(error.localizedDescription)")
-            throw error
-        }
-    }
-
-    func removeAlbumDirectory(albumID: String) throws {
-        let directory = paths.audioDirectory.appendingPathComponent(sanitizePathComponent(albumID), isDirectory: true)
-        do {
-            if FileManager.default.fileExists(atPath: directory.path) {
-                try FileManager.default.removeItem(at: directory)
-            }
-        } catch {
-            logger.error("LibraryFileManager", "removeAlbumDirectory failed albumID=\(albumID) error=\(error.localizedDescription)")
             throw error
         }
     }
@@ -81,5 +63,11 @@ struct LibraryFileManager {
             return
         }
         try FileManager.default.removeItem(at: directory)
+    }
+
+    private func removeIfExists(_ url: URL) throws {
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 }

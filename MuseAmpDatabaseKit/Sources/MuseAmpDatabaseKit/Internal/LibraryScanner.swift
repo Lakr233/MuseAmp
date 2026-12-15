@@ -81,6 +81,12 @@ struct LibraryScanner {
             try? fileManager.removeEmptyDirectoryIfNeeded(fileURL.deletingLastPathComponent())
         }
 
+        func handleValidationFailure(_ error: AudioFileValidationError, fileURL: URL, relativePath: String, message: String) {
+            logger.warning("LibraryScanner", "\(message) relativePath=\(relativePath) error=\(error.localizedDescription)")
+            recordInvalidFile(relativePath, reason: error.localizedDescription)
+            pruneInvalidFileIfRequested(fileURL)
+        }
+
         let totalFiles = audioFiles.count
         for (fileIndex, fileURL) in audioFiles.enumerated() {
             progressCallback?(fileIndex, totalFiles)
@@ -135,9 +141,7 @@ struct LibraryScanner {
                         // The file kept its size and mtime but is no longer
                         // readable: in-place corruption the fast path would
                         // otherwise hide forever.
-                        logger.warning("LibraryScanner", "indexed file failed revalidation relativePath=\(relativePath) error=\(error.localizedDescription)")
-                        recordInvalidFile(relativePath, reason: error.localizedDescription)
-                        pruneInvalidFileIfRequested(fileURL)
+                        handleValidationFailure(error, fileURL: fileURL, relativePath: relativePath, message: "indexed file failed revalidation")
                     } catch {
                         logger.warning("LibraryScanner", "forceArtwork re-extract failed relativePath=\(relativePath) error=\(error.localizedDescription)")
                     }
@@ -148,28 +152,17 @@ struct LibraryScanner {
             do {
                 let inspection = try await dependencies.inspectAudioFile(fileURL)
                 let metadata = inspection.metadata
-                let record = AudioTrackRecord(
+                let record = AudioTrackRecord.from(
+                    metadata: metadata,
                     trackID: trackID,
                     albumID: albumID,
                     fileExtension: fileExtension,
                     relativePath: relativePath,
                     fileSizeBytes: fileSize,
                     fileModifiedAt: modifiedAt,
-                    durationSeconds: metadata.durationSeconds ?? 0,
-                    title: metadata.title,
-                    artistName: metadata.artistName,
-                    albumTitle: metadata.albumTitle,
-                    albumArtistName: metadata.albumArtistName,
-                    trackNumber: metadata.trackNumber,
-                    discNumber: metadata.discNumber,
-                    genreName: metadata.genreName,
-                    composerName: metadata.composerName,
-                    releaseDate: metadata.releaseDate,
                     hasEmbeddedLyrics: metadata.lyrics.nilIfEmpty != nil,
                     hasEmbeddedArtwork: inspection.embeddedArtwork != nil,
-                    sourceKind: metadata.sourceKind,
-                    createdAt: snapshot[relativePath]?.createdAt ?? .init(),
-                    updatedAt: .init(),
+                    createdAt: snapshot[relativePath]?.createdAt,
                 )
                 upserts.append(record)
                 if let artwork = inspection.embeddedArtwork {
@@ -179,9 +172,7 @@ struct LibraryScanner {
                     try? cacheCoordinator.writeLyrics(text: lyrics, trackID: trackID)
                 }
             } catch let error as AudioFileValidationError {
-                logger.warning("LibraryScanner", "audio file failed validation relativePath=\(relativePath) error=\(error.localizedDescription)")
-                recordInvalidFile(relativePath, reason: error.localizedDescription)
-                pruneInvalidFileIfRequested(fileURL)
+                handleValidationFailure(error, fileURL: fileURL, relativePath: relativePath, message: "audio file failed validation")
             } catch {
                 // Transient failure (I/O, file protection, cancellation): keep
                 // the file and any existing index row; a later rebuild retries.
@@ -217,16 +208,8 @@ struct LibraryScanner {
             return
         }
 
-        for directory in directories {
-            guard directory.hasDirectoryPath else {
-                continue
-            }
-            if let contents = try? FileManager.default.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: nil,
-            ), contents.isEmpty {
-                try? FileManager.default.removeItem(at: directory)
-            }
+        for directory in directories where directory.hasDirectoryPath {
+            try? fileManager.removeEmptyDirectoryIfNeeded(directory)
         }
     }
 }

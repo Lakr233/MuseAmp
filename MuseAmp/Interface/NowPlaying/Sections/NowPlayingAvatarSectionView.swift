@@ -57,8 +57,7 @@ private final class NowPlayingArtworkImageView: MuseAmpImageView {
             return
         }
 
-        let shouldCrossfade = previousURL != nil && url != nil
-        if shouldCrossfade {
+        if previousURL != nil, let url {
             crossfadeToImage(url: url)
         } else if let url {
             loadImage(url: url)
@@ -67,7 +66,7 @@ private final class NowPlayingArtworkImageView: MuseAmpImageView {
         }
     }
 
-    func crossfadeToImage(url: URL?) {
+    func crossfadeToImage(url: URL) {
         guard let snapshot = snapshotView(afterScreenUpdates: false) else {
             loadImage(url: url)
             return
@@ -76,12 +75,7 @@ private final class NowPlayingArtworkImageView: MuseAmpImageView {
         addSubview(snapshot)
         snapshot.frame = bounds
         snapshot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-
-        if let url {
-            loadImage(url: url)
-        } else {
-            reset()
-        }
+        loadImage(url: url)
 
         Interface.animate(
             duration: Self.crossfadeDuration,

@@ -16,7 +16,6 @@ struct SongLibraryIndexerTests {
             throw AudioFileValidationError.notPlayable(reason: "unreadable")
         }
         let paths = database.paths
-        let indexer = SongLibraryIndexer(databaseManager: database.databaseManager)
 
         let relativePath = "album-1/broken-track.m4a"
         let fileURL = paths.absoluteAudioURL(for: relativePath)
@@ -29,7 +28,7 @@ struct SongLibraryIndexerTests {
         let artworkURL = paths.artworkCacheURL(for: "broken-track")
         try Data([0xFF, 0xD8, 0xFF]).write(to: artworkURL)
 
-        let result = try await indexer.syncLibrary()
+        let result = try await database.syncLibrary()
 
         #expect(result.filesScanned == 1)
         #expect(result.upserts == 0)
@@ -46,7 +45,6 @@ struct SongLibraryIndexerTests {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let paths = database.paths
-        let indexer = SongLibraryIndexer(databaseManager: database.databaseManager)
 
         let inserted = try await sandbox.ingestTrack(
             makeMockTrack(
@@ -59,7 +57,7 @@ struct SongLibraryIndexerTests {
             at: paths.absoluteAudioURL(for: inserted.relativePath),
         )
 
-        let result = try await indexer.syncLibrary()
+        let result = try await database.syncLibrary()
 
         #expect(result.filesScanned == 0)
         #expect(result.upserts == 0)

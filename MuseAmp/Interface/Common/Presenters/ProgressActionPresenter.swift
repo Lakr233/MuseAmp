@@ -17,26 +17,44 @@ enum ProgressActionPresenter {
         onSuccess: @MainActor @escaping (T) -> Void,
         onFailure: @MainActor @escaping (Error) -> Void,
     ) {
+        runWithProgress(
+            on: viewController,
+            title: title,
+            message: message,
+            action: { _ in try await action() },
+            onSuccess: onSuccess,
+            onFailure: onFailure,
+        )
+    }
+
+    static func runWithProgress<T>(
+        on viewController: UIViewController,
+        title: String,
+        message: String,
+        action: @escaping (@escaping @Sendable (String) -> Void) async throws -> T,
+        onSuccess: @MainActor @escaping (T) -> Void,
+        onFailure: @MainActor @escaping (Error) -> Void = { _ in },
+    ) {
         let alert = AlertProgressIndicatorViewController(title: .init(title), message: .init(message))
         viewController.present(alert, animated: true)
 
+        let updateMessage: @Sendable (String) -> Void = { [weak alert] newMessage in
+            Task { @MainActor [weak alert] in
+                alert?.progressContext.purpose(message: newMessage)
+            }
+        }
+
         Task { [weak viewController, weak alert] in
             do {
-                let result = try await action()
-                await MainActor.run { [weak viewController, weak alert] in
-                    alert?.dismiss(animated: true) {
-                        guard let viewController else { return }
-                        onSuccess(result)
-                        _ = viewController
-                    }
+                let result = try await action(updateMessage)
+                alert?.dismiss(animated: true) {
+                    guard viewController != nil else { return }
+                    onSuccess(result)
                 }
             } catch {
-                await MainActor.run { [weak viewController, weak alert] in
-                    alert?.dismiss(animated: true) {
-                        guard let viewController else { return }
-                        onFailure(error)
-                        _ = viewController
-                    }
+                alert?.dismiss(animated: true) {
+                    guard viewController != nil else { return }
+                    onFailure(error)
                 }
             }
         }
@@ -49,23 +67,16 @@ enum ProgressActionPresenter {
         action: @escaping () async throws -> Void,
         completion: @MainActor @escaping () -> Void,
     ) {
-        let alert = AlertProgressIndicatorViewController(title: .init(title), message: .init(message))
-        viewController.present(alert, animated: true)
-
-        Task { [weak viewController, weak alert] in
-            do {
-                try await action()
-            } catch {
+        run(
+            on: viewController,
+            title: title,
+            message: message,
+            action: action,
+            onSuccess: { _ in completion() },
+            onFailure: { error in
                 AppLog.error("ProgressActionPresenter", "action failed: \(error.localizedDescription)")
-            }
-
-            await MainActor.run { [weak viewController, weak alert] in
-                alert?.dismiss(animated: true) {
-                    guard let viewController else { return }
-                    completion()
-                    _ = viewController
-                }
-            }
-        }
+                completion()
+            },
+        )
     }
 }

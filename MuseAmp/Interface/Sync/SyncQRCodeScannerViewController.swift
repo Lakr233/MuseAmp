@@ -117,9 +117,14 @@ import UIKit
         }
 
         private func configureCaptureSession() {
-            guard let device = AVCaptureDevice.default(for: .video),
-                  let input = try? AVCaptureDeviceInput(device: device)
-            else {
+            guard let device = AVCaptureDevice.default(for: .video) else {
+                return
+            }
+            let input: AVCaptureDeviceInput
+            do {
+                input = try AVCaptureDeviceInput(device: device)
+            } catch {
+                AppLog.error(self, "configureCaptureSession input failed error=\(error.localizedDescription)")
                 return
             }
 

@@ -8,38 +8,8 @@
 import Foundation
 import MuseAmpDatabaseKit
 import MuseAmpPlayerKit
-import UIKit
 
 extension TVAppContext {
-    private static let generatedPairingCode: String = .init(format: "%06d", Int.random(in: 0 ..< 1_000_000))
-    private static let generatedBonjourToken = SyncBonjourIdentity.makeToken()
-
-    private static var advertisedReceiverDeviceName: String {
-        SyncBonjourIdentity.makeAdvertisedDeviceName(
-            baseName: UIDevice.current.name,
-            token: generatedBonjourToken,
-        )
-    }
-
-    private static var advertisedReceiverServiceName: String {
-        SyncBonjourIdentity.makeAdvertisedServiceName(
-            baseName: UIDevice.current.name,
-            token: generatedBonjourToken,
-        )
-    }
-
-    var receiverHandshakeInfo: SyncReceiverHandshakeInfo {
-        SyncReceiverHandshakeInfo(
-            serviceName: Self.advertisedReceiverServiceName,
-            deviceName: Self.advertisedReceiverDeviceName,
-            pairingCode: Self.generatedPairingCode,
-        )
-    }
-
-    var pairingCode: String {
-        Self.generatedPairingCode
-    }
-
     var currentSessionDisplayName: String {
         currentSessionManifest?.playlistName ?? String(localized: "Transferred Playlist")
     }
@@ -88,18 +58,19 @@ extension TVAppContext {
     }
 
     @discardableResult
-    func completeTransferredPlaylistSession(
-        from manifest: SyncManifest,
-        autoPlay: Bool,
-    ) async -> Bool {
+    func completeTransferredPlaylistSession(from manifest: SyncManifest) async -> Bool {
+        func fail(title: String, message: String) async -> Bool {
+            setPendingSessionAlert(title: title, message: message)
+            await clearSessionLibrary()
+            return false
+        }
+
         guard let syncSession = manifest.session else {
             AppLog.error(self, "completeTransferredPlaylistSession missing manifest session metadata")
-            setPendingSessionAlert(
+            return await fail(
                 title: String(localized: "Transfer Failed"),
                 message: String(localized: "The transferred playlist metadata was incomplete. Send it again from iPhone."),
             )
-            await clearSessionLibrary()
-            return false
         }
 
         let localManifest = TVPlaylistSessionManifest(
@@ -111,30 +82,21 @@ extension TVAppContext {
         switch playlistSessionStore.validate(database: libraryDatabase, paths: paths) {
         case .missing:
             AppLog.error(self, "completeTransferredPlaylistSession validation unexpectedly returned missing")
-            setPendingSessionAlert(
+            return await fail(
                 title: String(localized: "Transfer Failed"),
                 message: String(localized: "The transferred playlist could not be saved on Apple TV. Send it again from iPhone."),
             )
-            await clearSessionLibrary()
-            return false
 
         case let .invalid(message):
             AppLog.warning(self, "completeTransferredPlaylistSession validation failed message='\(sanitizedLogText(message))'")
-            setPendingSessionAlert(
+            return await fail(
                 title: String(localized: "Playlist Unavailable"),
                 message: message,
             )
-            await clearSessionLibrary()
-            return false
 
         case let .valid(validManifest):
             currentSessionManifest = validManifest
-            guard autoPlay else {
-                return true
-            }
-
-            let started = await playCurrentSession()
-            if !started {
+            if await !playCurrentSession() {
                 AppLog.error(self, "completeTransferredPlaylistSession failed to start playback")
                 setPendingSessionAlert(
                     title: String(localized: "Playback Failed"),
@@ -175,10 +137,17 @@ extension TVAppContext {
                 AppLog.warning(self, "currentSessionPlaybackTracks missing trackID=\(trackID) index=\(index)")
                 return nil
             }
-            return track.tvSessionPlaybackTrack(
-                paths: paths,
-                manifest: manifest,
-                index: index,
+            let artworkFileURL = paths.artworkCacheURL(for: trackID)
+            let albumTitle = track.albumTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            return PlaybackTrack(
+                id: manifest.playbackItemIdentifier(forTrackID: trackID, index: index),
+                title: track.title,
+                artistName: track.artistName,
+                albumName: albumTitle.isEmpty ? nil : albumTitle,
+                albumID: track.albumID,
+                artworkURL: FileManager.default.fileExists(atPath: artworkFileURL.path) ? artworkFileURL : nil,
+                durationInSeconds: track.durationSeconds > 0 ? track.durationSeconds : nil,
+                localFileURL: paths.absoluteAudioURL(for: track.relativePath),
             )
         }
 
@@ -190,27 +159,5 @@ extension TVAppContext {
         }
 
         return playbackTracks
-    }
-}
-
-private extension AudioTrackRecord {
-    func tvSessionPlaybackTrack(
-        paths: LibraryPaths,
-        manifest: TVPlaylistSessionManifest,
-        index: Int,
-    ) -> PlaybackTrack {
-        let artworkFileURL = paths.artworkCacheURL(for: trackID)
-        let artworkURL = FileManager.default.fileExists(atPath: artworkFileURL.path) ? artworkFileURL : nil
-        let normalizedAlbumTitle = albumTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return PlaybackTrack(
-            id: manifest.playbackItemIdentifier(forTrackID: trackID, index: index),
-            title: title,
-            artistName: artistName,
-            albumName: normalizedAlbumTitle.isEmpty ? nil : normalizedAlbumTitle,
-            albumID: albumID,
-            artworkURL: artworkURL,
-            durationInSeconds: durationSeconds > 0 ? durationSeconds : nil,
-            localFileURL: paths.absoluteAudioURL(for: relativePath),
-        )
     }
 }

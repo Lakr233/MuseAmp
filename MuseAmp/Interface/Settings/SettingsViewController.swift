@@ -24,7 +24,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
     let page: Page
     private var downloadsObject: ConfigurableObject?
     private var downloadsRowViews: [UIView] = []
-    private var downloadTasksCancellable: AnyCancellable?
+    private var cancellables: Set<AnyCancellable> = []
     var serverProfileView: ConfigurableInfoView?
     lazy var serverProfileImportCoordinator = ServerProfileImportCoordinator(
         viewController: self,
@@ -68,91 +68,86 @@ final class SettingsViewController: SafeAreaStackScrollController {
         super.setupContentViews()
 
         if page == .diagnostics {
-            setupDiagnosticsContentViews()
+            addSection(rows: [
+                makeLogsObject().createView(),
+                makeRebuildDatabaseObject().createView(),
+                makeRebuildAllLyricsIndexObject().createView(),
+            ])
             return
         }
 
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: "Server")),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeServerConfigurationView())
-        stackView.addArrangedSubview(SeparatorView())
+        addSection(String(localized: "Server"), rows: [makeServerConfigurationView()])
 
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: "Transfer")),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeTransferObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
+        var transferRows: [UIView] = [makeTransferObject().createView()]
         if #available(iOS 16.0, macCatalyst 17.0, *) {
-            stackView.addArrangedSubviewWithMargin(makeAppleMusicImportObject().createView())
-            stackView.addArrangedSubview(SeparatorView())
+            transferRows.append(makeAppleMusicImportObject().createView())
         }
+        addSection(String(localized: "Transfer"), rows: transferRows)
+
         let downloads = makeDownloadsObject()
         downloadsObject = downloads
-        downloadsRowViews = [
-            stackView.addArrangedSubviewWithMargin(downloads.createView()),
-            SeparatorView().then { stackView.addArrangedSubview($0) },
-        ]
+        downloadsRowViews = addRow(downloads.createView())
         updateDownloadsRowVisibility()
 
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: "Tweaks")),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeLyricsAutoConvertChineseObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeCleanSongTitleObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeClearPlayHistoryObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
+        addSection(String(localized: "Tweaks"), rows: [
+            makeLyricsAutoConvertChineseObject().createView(),
+            makeCleanSongTitleObject().createView(),
+            makeClearPlayHistoryObject().createView(),
+            makeDiagnosticsPageObject().createView(),
+        ])
 
-        stackView.addArrangedSubviewWithMargin(makeDiagnosticsPageObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: "About")),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makePrivacyPolicyObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeOpenSourceLicensesObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
+        addSection(String(localized: "About"), rows: [
+            makePrivacyPolicyObject().createView(),
+            makeOpenSourceLicensesObject().createView(),
+        ])
 
         buildFooter()
-    }
-
-    private func setupDiagnosticsContentViews() {
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeLogsObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeRebuildDatabaseObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
-        stackView.addArrangedSubviewWithMargin(makeRebuildAllLyricsIndexObject().createView())
-        stackView.addArrangedSubview(SeparatorView())
     }
 }
 
 private extension SettingsViewController {
-    func refreshDownloadsExplain() {
+    func addSection(_ title: String? = nil, rows: [UIView]) {
+        if let title {
+            stackView.addArrangedSubviewWithMargin(
+                ConfigurableSectionHeaderView().with(header: title),
+            ) { $0.bottom /= 2 }
+        }
+        stackView.addArrangedSubview(SeparatorView())
+        for row in rows {
+            _ = addRow(row)
+        }
+    }
+
+    func addRow(_ view: UIView) -> [UIView] {
+        let wrapped = stackView.addArrangedSubviewWithMargin(view)
+        let separator = SeparatorView()
+        stackView.addArrangedSubview(separator)
+        return [wrapped, separator]
+    }
+
+    func downloadsExplain() -> String.LocalizationValue {
         let storedSize = ByteCountFormatter.string(
             fromByteCount: environment.downloadStore.localLibraryStorageSize(),
             countStyle: .file,
         )
-        downloadsObject?.explain = "Download queue, progress, and local storage.\nStored Locally: \(storedSize)"
+        return "Download queue, progress, and local storage.\nStored Locally: \(storedSize)"
+    }
+
+    func refreshDownloadsExplain() {
+        downloadsObject?.explain = downloadsExplain()
     }
 
     /// The Downloads row shows only while the download queue has tasks,
     /// matching the sidebar's Downloads item.
     func observeDownloadTasks() {
-        downloadTasksCancellable = environment.downloadManager.tasksPublisher
+        environment.downloadManager.tasksPublisher
             .map { !$0.isEmpty }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateDownloadsRowVisibility()
             }
+            .store(in: &cancellables)
     }
 
     func updateDownloadsRowVisibility() {
@@ -165,17 +160,12 @@ private extension SettingsViewController {
 
 extension SettingsViewController {
     func makeDownloadsObject() -> ConfigurableObject {
-        let storedSize = ByteCountFormatter.string(
-            fromByteCount: environment.downloadStore.localLibraryStorageSize(),
-            countStyle: .file,
-        )
-        return ConfigurableObject(
+        ConfigurableObject(
             icon: "arrow.down.circle",
             title: "Downloads",
-            explain: "Download queue, progress, and local storage.\nStored Locally: \(storedSize)",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                openDownloads()
+            explain: downloadsExplain(),
+            ephemeralAnnotation: .page { [environment] in
+                DownloadsViewController(environment: environment)
             },
         )
     }
@@ -196,10 +186,31 @@ extension SettingsViewController {
             icon: "doc.text.magnifyingglass",
             title: "View Logs",
             explain: "Inspect file-backed app logs for database, downloads, and indexing issues.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else { return }
-                openLogs()
+            ephemeralAnnotation: .page {
+                LogViewerController()
             },
+        )
+    }
+
+    func makeLyricsAutoConvertChineseObject() -> ConfigurableObject {
+        ConfigurableObject(
+            icon: "character.textbox",
+            title: "Auto-Convert Chinese Script",
+            explain: "Automatically convert lyrics between Simplified and Traditional Chinese to match your system language.",
+            key: AppPreferences.lyricsAutoConvertChineseKey,
+            defaultValue: false,
+            annotation: .toggle,
+        )
+    }
+
+    func makeCleanSongTitleObject() -> ConfigurableObject {
+        ConfigurableObject(
+            icon: "textformat.abc",
+            title: "Clean Song Titles",
+            explain: "Remove trailing parenthesized content from song names for a cleaner display.",
+            key: AppPreferences.cleanSongTitleKey,
+            defaultValue: false,
+            annotation: .toggle,
         )
     }
 

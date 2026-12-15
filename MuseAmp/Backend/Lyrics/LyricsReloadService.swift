@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/13.
 //
 
-@preconcurrency import AVFoundation
 import Foundation
 import MuseAmpDatabaseKit
 
@@ -19,18 +18,15 @@ final class LyricsReloadService {
     private let apiClient: APIClient
     private let lyricsCacheStore: LyricsCacheStore
     private let database: MusicLibraryDatabase
-    private let paths: LibraryPaths
 
     init(
         apiClient: APIClient,
         lyricsCacheStore: LyricsCacheStore,
         database: MusicLibraryDatabase,
-        paths: LibraryPaths,
     ) {
         self.apiClient = apiClient
         self.lyricsCacheStore = lyricsCacheStore
         self.database = database
-        self.paths = paths
     }
 
     /// Reloads lyrics for a track: prefers offloading from the downloaded file, falling back to the
@@ -44,18 +40,13 @@ final class LyricsReloadService {
     @discardableResult
     func reloadLyrics(for trackID: String, forceRemoteFetch: Bool = false) async throws -> String {
         let track = database.trackOrNil(byID: trackID)
-        let fileURL = track.map { paths.absoluteAudioURL(for: $0.relativePath) }
+        let fileURL = track.map { database.paths.absoluteAudioURL(for: $0.relativePath) }
 
         if !forceRemoteFetch,
            let fileURL,
            let embedded = await EmbeddedLyricsReader.lyrics(fromFileAt: fileURL)
         {
-            try lyricsCacheStore.saveLyrics(embedded, for: trackID)
-            postLyricsDidUpdate(trackID: trackID)
-            AppLog.info(
-                self,
-                "reloadLyrics source=embedded trackID=\(trackID) length=\(embedded.count)",
-            )
+            try persistAndNotify(embedded, for: trackID, source: "embedded")
             return embedded
         }
 
@@ -77,9 +68,7 @@ final class LyricsReloadService {
                 )
                 return kept
             }
-            try lyricsCacheStore.saveLyrics(fetched, for: trackID)
-            postLyricsDidUpdate(trackID: trackID)
-            AppLog.info(self, "reloadLyrics source=network-empty trackID=\(trackID)")
+            try persistAndNotify(fetched, for: trackID, source: "network-empty")
             return fetched
         }
 
@@ -89,11 +78,7 @@ final class LyricsReloadService {
             await embedLyricsIfPossible(fetched, into: fileURL, track: track)
         }
 
-        postLyricsDidUpdate(trackID: trackID)
-        AppLog.info(
-            self,
-            "reloadLyrics source=network-success trackID=\(trackID) length=\(fetched.count)",
-        )
+        notifyLyricsDidUpdate(trackID: trackID, source: "network-success", length: fetched.count)
         return fetched
     }
 
@@ -102,18 +87,11 @@ final class LyricsReloadService {
     func rebuildAllLyricsIndex(
         progressCallback: (@Sendable (_ current: Int, _ total: Int, _ trackTitle: String) -> Void)? = nil,
     ) async throws -> RebuildAllLyricsIndexResult {
-        let tracks = try database.allTracks()
-            .sorted { lhs, rhs in
-                let lhsArtist = lhs.artistName.localizedCaseInsensitiveCompare(rhs.artistName)
-                if lhsArtist != .orderedSame {
-                    return lhsArtist == .orderedAscending
-                }
-                let lhsAlbum = lhs.albumTitle.localizedCaseInsensitiveCompare(rhs.albumTitle)
-                if lhsAlbum != .orderedSame {
-                    return lhsAlbum == .orderedAscending
-                }
-                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
-            }
+        let tracks = try LibrarySortOrder.sortedTracks(
+            database.allTracks(),
+            by: .artist,
+            trackLastPlayedDates: [:],
+        )
 
         AppLog.info(self, "rebuildAllLyricsIndex started total=\(tracks.count)")
         removeOrphanedLyrics(keeping: tracks.map(\.trackID))
@@ -158,19 +136,17 @@ final class LyricsReloadService {
             return nil
         }
         do {
-            try lyricsCacheStore.saveLyrics(embedded, for: trackID)
+            try persistAndNotify(embedded, for: trackID, source: "embedded", caller: "keepLocalLyrics")
         } catch {
             AppLog.error(self, "keepLocalLyrics cache write failed trackID=\(trackID) error=\(error.localizedDescription)")
             return nil
         }
-        postLyricsDidUpdate(trackID: trackID)
-        AppLog.info(self, "keepLocalLyrics source=embedded trackID=\(trackID) length=\(embedded.count)")
         return embedded
     }
 
     private func removeOrphanedLyrics(keeping trackIDs: [String]) {
-        let directory = paths.lyricsCacheDirectory
-        let keptFileNames = Set(trackIDs.map { paths.lyricsCacheURL(for: $0).lastPathComponent })
+        let directory = database.paths.lyricsCacheDirectory
+        let keptFileNames = Set(trackIDs.map { database.paths.lyricsCacheURL(for: $0).lastPathComponent })
         let fileNames: [String]
         do {
             fileNames = try FileManager.default.contentsOfDirectory(atPath: directory.path)
@@ -213,11 +189,27 @@ final class LyricsReloadService {
         }
     }
 
-    private func postLyricsDidUpdate(trackID: String) {
+    private func persistAndNotify(
+        _ lyrics: String,
+        for trackID: String,
+        source: String,
+        caller: String = "reloadLyrics",
+    ) throws {
+        try lyricsCacheStore.saveLyrics(lyrics, for: trackID)
+        notifyLyricsDidUpdate(trackID: trackID, source: source, length: lyrics.count, caller: caller)
+    }
+
+    private func notifyLyricsDidUpdate(
+        trackID: String,
+        source: String,
+        length: Int,
+        caller: String = "reloadLyrics",
+    ) {
         NotificationCenter.default.post(
             name: .lyricsDidUpdate,
             object: nil,
             userInfo: [AppNotificationUserInfoKey.trackIDs: [trackID]],
         )
+        AppLog.info(self, "\(caller) source=\(source) trackID=\(trackID) length=\(length)")
     }
 }

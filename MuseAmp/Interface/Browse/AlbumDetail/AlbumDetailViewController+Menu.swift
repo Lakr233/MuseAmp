@@ -51,7 +51,14 @@ extension AlbumDetailViewController {
             albumID: album.id,
             albumName: track.attributes.albumName ?? album.attributes.name,
         )
-        var primaryActions = trackPrimaryPlaybackActions(for: track)
+        var primaryActions = menus.playback.songPrimaryActions(
+            trackProvider: { [weak self] in
+                guard let self else { return nil }
+                return track.playbackTrack(apiClient: apiClient)
+            },
+            queueProvider: { [weak self] in self?.albumPlaybackTracks() ?? [] },
+            sourceProvider: { [weak self] in .album(id: self?.album.id ?? "") },
+        )
         if let downloadAction {
             primaryActions.append(downloadAction)
         }
@@ -66,23 +73,14 @@ extension AlbumDetailViewController {
                 self?.confirmDeleteTrack(track)
             })
         }
-        var repairAction: UIAction?
-        if let localTrack = environment.libraryDatabase.trackOrNil(byID: track.id),
-           localTrack.trackID.isCatalogID || localTrack.albumID.isCatalogID
-        {
-            repairAction = TrackArtworkRepairPresenter.makeMenuAction { [weak self] _ in
-                guard let self else { return }
-                TrackArtworkRepairPresenter.present(
-                    on: self,
-                    track: localTrack,
-                    repairService: environment.trackArtworkRepairService,
-                )
-            }
-        }
+        let repairAction = LibraryUI.repairArtworkAction(
+            forTrackID: track.id,
+            on: self,
+            environment: environment,
+        )
 
-        return songContextMenuProvider.menu(
+        return menus.songContext.menu(
             for: entry,
-            context: .album,
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
                 onAddToPlaylist: { [weak self] playlistID in
@@ -96,7 +94,7 @@ extension AlbumDetailViewController {
                 secondaryActions: repairAction.map { [$0] } ?? [],
                 destructiveActions: destructiveActions,
             ),
-        ) ?? UIMenu(children: primaryActions)
+        )
     }
 
     func albumPrimaryPlaybackActions() -> [UIMenuElement] {
@@ -130,45 +128,6 @@ extension AlbumDetailViewController {
             PlaybackMenuProvider.makePlayAtMenu(children: [shufflePlayAction, playNextAction, addToQueueAction]),
         ]
     }
-
-    func trackPrimaryPlaybackActions(for track: CatalogSong) -> [UIMenuElement] {
-        let playbackTrack = track.playbackTrack(apiClient: apiClient)
-
-        let playAction = UIAction(
-            title: String(localized: "Play"),
-            image: UIImage(systemName: "play.fill"),
-        ) { [weak self] _ in
-            self?.playAlbumStarting(trackID: track.id)
-        }
-        let playNextAction = UIAction(
-            title: String(localized: "Play Next"),
-            image: UIImage(systemName: "text.insert"),
-        ) { [weak self] _ in
-            self?.queueTrack(playbackTrack, playNext: true)
-        }
-        let addToQueueAction = UIAction(
-            title: String(localized: "Add to Queue"),
-            image: UIImage(systemName: "text.append"),
-        ) { [weak self] _ in
-            self?.queueTrack(playbackTrack, playNext: false)
-        }
-
-        return [
-            playAction,
-            PlaybackMenuProvider.makePlayAtMenu(children: [playNextAction, addToQueueAction]),
-            makeLikeAction(for: playbackTrack),
-        ]
-    }
-
-    func makeLikeAction(for track: PlaybackTrack) -> UIAction {
-        let isLiked = environment.playbackController.isLiked(trackID: track.id)
-        return UIAction(
-            title: isLiked ? String(localized: "Unlike") : String(localized: "Like"),
-            image: UIImage(systemName: isLiked ? "heart.slash" : "heart"),
-        ) { [weak self] _ in
-            _ = self?.environment.playbackController.toggleLiked(track)
-        }
-    }
 }
 
 // MARK: - Menu Support
@@ -184,7 +143,7 @@ extension AlbumDetailViewController {
         ) { [weak self] _ in
             guard let self else { return }
             let items = tracks.compactMap { self.exportItem(for: $0) }
-            songExportPresenter.present(
+            menus.export.present(
                 items: items,
                 barButtonItem: navigationItem.rightBarButtonItem,
             )
@@ -196,7 +155,7 @@ extension AlbumDetailViewController {
         ) { [weak self] _ in
             guard let self else { return }
             let items = tracks.compactMap { self.exportItem(for: $0) }
-            songExportPresenter.presentLyricsExport(
+            menus.export.presentLyricsExport(
                 items: items,
                 barButtonItem: navigationItem.rightBarButtonItem,
             )
@@ -232,7 +191,7 @@ extension AlbumDetailViewController {
     func makeSaveToPlaylistMenu() -> UIMenu? {
         guard !environment.playlistStore.playlists.isEmpty else { return nil }
 
-        return playlistMenuProvider.menu(
+        return menus.playlist.menu(
             songsProvider: { [weak self] in
                 self?.playlistEntriesForCurrentTracks() ?? []
             },

@@ -5,12 +5,11 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import SnapKit
 import UIKit
 
-final class LogViewerController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating {
-    private enum LogLevel: String, CaseIterable {
+final class LogViewerController: UIViewController, UISearchResultsUpdating {
+    fileprivate nonisolated enum LogLevel: String, CaseIterable {
         case verbose
         case info
         case warning
@@ -19,21 +18,17 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
 
         var title: String {
             switch self {
-            case .verbose:
-                String(localized: "Verbose")
-            case .info:
-                String(localized: "Info")
-            case .warning:
-                String(localized: "Warning")
-            case .error:
-                String(localized: "Error")
-            case .critical:
-                String(localized: "Critical")
+            case .verbose: String(localized: "Verbose")
+            case .info: String(localized: "Info")
+            case .warning: String(localized: "Warning")
+            case .error: String(localized: "Error")
+            case .critical: String(localized: "Critical")
             }
         }
     }
 
-    private struct LogLine {
+    fileprivate nonisolated struct LogLine: Hashable {
+        let id: Int
         let timestamp: String
         let level: LogLevel
         let category: String
@@ -48,21 +43,43 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
 
     private let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
     private let searchController = UISearchController(searchResultsController: nil)
+    private let emptyLabel: UILabel = {
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .body)
+        label.textAlignment = .center
+        label.textColor = .secondaryLabel
+        label.numberOfLines = 0
+        return label
+    }()
+
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, LogLine>(tableView: tableView) { tableView, indexPath, line in
+        let cell = tableView.dequeueReusableCell(withIdentifier: LogCell.reuseID, for: indexPath)
+        var content = cell.defaultContentConfiguration()
+        content.text = line.message
+        content.textProperties.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        content.textProperties.numberOfLines = 0
+        content.textProperties.color = Self.color(for: line.level)
+        content.secondaryText = [line.timestamp, line.category].joinedForDisplay
+        content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
+        content.secondaryTextProperties.numberOfLines = 1
+        content.secondaryTextProperties.color = .secondaryLabel
+        cell.contentConfiguration = content
+        cell.backgroundColor = .systemBackground
+        return cell
+    }
 
     private var allLines: [LogLine] = []
-    private var filteredLines: [LogLine] = []
-
+    private var displayLines: [LogLine] = []
     private var selectedLevels = Set(LogLevel.allCases)
     private var selectedCategories: Set<String> = []
     private var allCategories: Set<String> = []
 
-    private var isSearching: Bool {
-        let text = searchController.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return searchController.isActive && !text.isEmpty
+    private var searchQuery: String {
+        searchController.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    private var displayLines: [LogLine] {
-        isSearching ? filteredLines : allLines
+    private var isSearching: Bool {
+        searchController.isActive && !searchQuery.isEmpty
     }
 
     init() {
@@ -80,62 +97,24 @@ final class LogViewerController: UIViewController, UITableViewDataSource, UITabl
         view.backgroundColor = .systemBackground
 
         setupSearchController()
-        setupMenuButton()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis.circle"),
+            menu: UIMenu(children: [
+                UIDeferredMenuElement.uncached { [weak self] completion in
+                    completion(self?.createMenuElements() ?? [])
+                },
+            ]),
+        )
         setupTableView()
-        reload()
+        applyFilters()
     }
 
     func updateSearchResults(for _: UISearchController) {
-        let query = searchController.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !query.isEmpty else {
-            filteredLines = []
-            updateBackgroundView()
-            tableView.reloadData()
-            return
-        }
-
-        filteredLines = allLines.filter {
-            $0.searchText.localizedCaseInsensitiveContains(query)
-                || $0.message.localizedCaseInsensitiveContains(query)
-                || $0.category.localizedCaseInsensitiveContains(query)
-        }
-        updateBackgroundView()
-        tableView.reloadData()
-        scrollToBottom()
-    }
-
-    func numberOfSections(in _: UITableView) -> Int {
-        1
-    }
-
-    func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int {
-        displayLines.count
-    }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let identifier = "LogCell"
-        let cell = tableView.dequeueReusableCell(withIdentifier: identifier) ?? UITableViewCell(
-            style: .subtitle,
-            reuseIdentifier: identifier,
-        )
-
-        let line = displayLines[indexPath.row]
-        cell.textLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        cell.textLabel?.numberOfLines = 0
-        cell.textLabel?.text = line.message
-        cell.textLabel?.textColor = color(for: line.level)
-
-        cell.detailTextLabel?.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
-        cell.detailTextLabel?.numberOfLines = 1
-        cell.detailTextLabel?.textColor = .secondaryLabel
-        cell.detailTextLabel?.text = [line.timestamp, line.category].joinedForDisplay
-        cell.backgroundColor = .systemBackground
-        cell.selectionStyle = .none
-        return cell
+        applySearchAndSnapshot()
     }
 }
 
-extension LogViewerController {
+private extension LogViewerController {
     func setupSearchController() {
         searchController.searchResultsUpdater = self
         searchController.obscuresBackgroundDuringPresentation = false
@@ -144,30 +123,19 @@ extension LogViewerController {
         navigationItem.hidesSearchBarWhenScrolling = true
     }
 
-    func setupMenuButton() {
-        let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
-        button.showsMenuAsPrimaryAction = true
-        button.menu = createMenu()
-        button.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
-        navigationItem.rightBarButtonItem = UIBarButtonItem(customView: button)
-    }
-
     func setupTableView() {
-        tableView.dataSource = self
-        tableView.delegate = self
+        tableView.register(LogCell.self, forCellReuseIdentifier: LogCell.reuseID)
         tableView.estimatedRowHeight = 60
         tableView.rowHeight = UITableView.automaticDimension
         tableView.separatorStyle = .singleLine
         tableView.backgroundColor = .systemBackground
         tableView.applySoftEdgeEffects()
         view.addSubview(tableView)
-        tableView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-        }
+        tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        tableView.dataSource = dataSource
     }
 
-    func createMenu() -> UIMenu {
+    func createMenuElements() -> [UIMenuElement] {
         let levelMenu = UIMenu(
             title: String(localized: "Filter by Level"),
             image: UIImage(systemName: "slider.horizontal.3"),
@@ -177,7 +145,7 @@ extension LogViewerController {
                     image: selectedLevels.contains(level) ? UIImage(systemName: "checkmark") : nil,
                 ) { [weak self] _ in
                     guard let self else { return }
-                    toggleLevel(level)
+                    toggle(level, in: &selectedLevels)
                 }
             },
         )
@@ -192,28 +160,20 @@ extension LogViewerController {
             title: String(localized: "Refresh"),
             image: UIImage(systemName: "arrow.clockwise"),
         ) { [weak self] _ in
-            guard let self else { return }
-            reload()
+            self?.applyFilters()
         }
 
-        let shareCurrentAction = UIAction(
-            title: String(localized: "Current Log"),
-            image: UIImage(systemName: "doc.text"),
-        ) { [weak self] _ in
-            guard let self else { return }
-            shareCurrentLog()
-        }
-        let shareAllAction = UIAction(
-            title: String(localized: "All Logs"),
-            image: UIImage(systemName: "doc.on.doc"),
-        ) { [weak self] _ in
-            guard let self else { return }
-            shareAllLogs()
-        }
         let shareMenu = UIMenu(
             title: String(localized: "Share"),
             image: UIImage(systemName: "square.and.arrow.up"),
-            children: [shareCurrentAction, shareAllAction],
+            children: [
+                UIAction(title: String(localized: "Current Log"), image: UIImage(systemName: "doc.text")) { [weak self] _ in
+                    self?.shareCurrentLog()
+                },
+                UIAction(title: String(localized: "All Logs"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                    self?.shareAllLogs()
+                },
+            ],
         )
 
         let clearAction = UIAction(
@@ -221,16 +181,15 @@ extension LogViewerController {
             image: UIImage(systemName: "trash"),
             attributes: .destructive,
         ) { [weak self] _ in
-            guard let self else { return }
-            confirmClearLog()
+            self?.confirmClearLog()
         }
 
-        return UIMenu(children: [
+        return [
             levelMenu,
             categoryMenu,
             UIMenu(options: .displayInline, children: [refreshAction]),
             UIMenu(options: .displayInline, children: [shareMenu, clearAction]),
-        ])
+        ]
     }
 
     func buildCategoryActions() -> [UIMenuElement] {
@@ -246,7 +205,6 @@ extension LogViewerController {
                 guard let self else { return }
                 selectedCategories.removeAll()
                 applyFilters()
-                updateMenu()
             },
         ]
 
@@ -256,69 +214,58 @@ extension LogViewerController {
                 image: selectedCategories.contains(category) ? UIImage(systemName: "checkmark") : nil,
             ) { [weak self] _ in
                 guard let self else { return }
-                toggleCategory(category)
+                toggle(category, in: &selectedCategories)
             }
         })
         return actions
     }
 
-    private func toggleLevel(_ level: LogLevel) {
-        if selectedLevels.contains(level) {
-            selectedLevels.remove(level)
-        } else {
-            selectedLevels.insert(level)
+    func toggle<T: Hashable>(_ value: T, in set: inout Set<T>) {
+        if set.remove(value) == nil {
+            set.insert(value)
         }
-        applyFilters()
-        updateMenu()
-    }
-
-    func toggleCategory(_ category: String) {
-        if selectedCategories.contains(category) {
-            selectedCategories.remove(category)
-        } else {
-            selectedCategories.insert(category)
-        }
-        applyFilters()
-        updateMenu()
-    }
-
-    func updateMenu() {
-        guard let button = navigationItem.rightBarButtonItem?.customView as? UIButton else { return }
-        button.menu = createMenu()
-    }
-
-    func reload() {
         applyFilters()
     }
 
     func applyFilters() {
         allLines = parseLogLines()
-        if isSearching {
-            updateSearchResults(for: searchController)
+        applySearchAndSnapshot()
+    }
+
+    func applySearchAndSnapshot() {
+        let query = searchQuery
+        if searchController.isActive, !query.isEmpty {
+            displayLines = allLines.filter { $0.searchText.localizedCaseInsensitiveContains(query) }
         } else {
-            filteredLines = []
+            displayLines = allLines
         }
-        updateBackgroundView()
-        tableView.reloadData()
+
+        if displayLines.isEmpty {
+            emptyLabel.text = isSearching ? String(localized: "No matching logs.") : String(localized: "No logs yet.")
+            tableView.backgroundView = emptyLabel
+        } else {
+            tableView.backgroundView = nil
+        }
+
+        var snapshot = NSDiffableDataSourceSnapshot<Int, LogLine>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(displayLines, toSection: 0)
+        dataSource.apply(snapshot, animatingDifferences: false)
         scrollToBottom()
     }
 
-    private func parseLogLines() -> [LogLine] {
-        let text = AppLog.currentLogContent()
-        let rawLines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-
+    func parseLogLines() -> [LogLine] {
+        let rawLines = AppLog.currentLogContent().split(separator: "\n", omittingEmptySubsequences: false)
         var parsed: [LogLine] = []
         var currentCategory = "App"
         var categories = Set<String>()
+        var nextID = 0
 
         for rawLine in rawLines {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
 
-            if line.hasPrefix("["),
-               line.hasSuffix("]"),
-               !line.contains("|")
-            {
+            if line.hasPrefix("["), line.hasSuffix("]"), !line.contains("|") {
                 let extracted = String(line.dropFirst().dropLast())
                 guard !extracted.isEmpty else { continue }
                 currentCategory = extracted
@@ -326,7 +273,8 @@ extension LogViewerController {
                 continue
             }
 
-            let parsedLine = parseDogLine(line, category: currentCategory)
+            let parsedLine = parseDogLine(line, category: currentCategory, id: nextID)
+            nextID += 1
             categories.insert(parsedLine.category)
 
             guard selectedLevels.contains(parsedLine.level) else { continue }
@@ -340,63 +288,37 @@ extension LogViewerController {
         return parsed
     }
 
-    private func parseDogLine(_ line: String, category: String) -> LogLine {
-        guard line.hasPrefix("* |") else {
-            return LogLine(
-                timestamp: "",
-                level: .info,
-                category: category,
-                message: line,
-            )
+    func parseDogLine(_ line: String, category: String, id: Int) -> LogLine {
+        if line.hasPrefix("* |") {
+            let parts = line.dropFirst(3).split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+            if parts.count == 3 {
+                return LogLine(
+                    id: id,
+                    timestamp: parts[1].trimmingCharacters(in: .whitespacesAndNewlines),
+                    level: LogLevel(rawValue: parts[0].trimmingCharacters(in: .whitespacesAndNewlines)) ?? .info,
+                    category: category,
+                    message: parts[2].trimmingCharacters(in: .whitespacesAndNewlines),
+                )
+            }
         }
-
-        let body = String(line.dropFirst(3))
-        let parts = body.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3 else {
-            return LogLine(
-                timestamp: "",
-                level: .info,
-                category: category,
-                message: line,
-            )
-        }
-
-        return LogLine(
-            timestamp: parts[1].trimmingCharacters(in: .whitespacesAndNewlines),
-            level: LogLevel(rawValue: parts[0].trimmingCharacters(in: .whitespacesAndNewlines)) ?? .info,
-            category: category,
-            message: parts[2].trimmingCharacters(in: .whitespacesAndNewlines),
-        )
-    }
-
-    func updateBackgroundView() {
-        guard displayLines.isEmpty else {
-            tableView.backgroundView = nil
-            return
-        }
-
-        let label = UILabel()
-        label.font = .preferredFont(forTextStyle: .body)
-        label.textAlignment = .center
-        label.textColor = .secondaryLabel
-        label.numberOfLines = 0
-        label.text = isSearching ? String(localized: "No matching logs.") : String(localized: "No logs yet.")
-        tableView.backgroundView = label
+        return LogLine(id: id, timestamp: "", level: .info, category: category, message: line)
     }
 
     func scrollToBottom() {
         guard !displayLines.isEmpty else { return }
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            let indexPath = IndexPath(row: displayLines.count - 1, section: 0)
-            tableView.scrollToRow(at: indexPath, at: .bottom, animated: false)
+            guard let self, !displayLines.isEmpty else { return }
+            tableView.scrollToRow(at: IndexPath(row: displayLines.count - 1, section: 0), at: .bottom, animated: false)
         }
     }
 
     func shareCurrentLog() {
         let currentLog = AppLog.currentLogContent().trimmingCharacters(in: .whitespacesAndNewlines)
-        let items: [Any] = [currentLog.isEmpty ? String(localized: "No logs yet.") : currentLog]
-        presentShareSheet(items: items)
+        ActivitySheetPresenter.present(
+            on: self,
+            items: [currentLog.isEmpty ? String(localized: "No logs yet.") : currentLog],
+            barButtonItem: navigationItem.rightBarButtonItem,
+        )
     }
 
     func shareAllLogs() {
@@ -405,36 +327,7 @@ extension LogViewerController {
             shareCurrentLog()
             return
         }
-        presentShareSheet(items: files)
-    }
-
-    private func presentShareSheet(items: [Any]) {
-        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        if let popover = controller.popoverPresentationController {
-            if let sourceView = navigationItem.rightBarButtonItem?.customView,
-               sourceView.window != nil
-            {
-                popover.sourceView = sourceView
-                popover.sourceRect = sourceView.bounds
-            } else if let navigationBar = navigationController?.navigationBar {
-                popover.sourceView = navigationBar
-                popover.sourceRect = CGRect(
-                    x: navigationBar.bounds.midX,
-                    y: navigationBar.bounds.maxY - 1,
-                    width: 1,
-                    height: 1,
-                )
-            } else {
-                popover.sourceView = view
-                popover.sourceRect = CGRect(
-                    x: view.bounds.midX,
-                    y: view.bounds.midY,
-                    width: 1,
-                    height: 1,
-                )
-            }
-        }
-        present(controller, animated: true)
+        ActivitySheetPresenter.present(on: self, items: files, barButtonItem: navigationItem.rightBarButtonItem)
     }
 
     func confirmClearLog() {
@@ -451,33 +344,25 @@ extension LogViewerController {
     func clearLog() {
         do {
             try AppLog.clearLogs()
-            reload()
+            applyFilters()
         } catch {
             AppLog.error(self, "clearLog - failed: \(error.localizedDescription)")
-            let alert = AlertViewController(
-                title: "Clear Failed",
-                message: .init(error.localizedDescription),
-            ) { context in
-                context.addAction(title: "OK", attribute: .accent) {
-                    context.dispose()
-                }
-            }
-            present(alert, animated: true)
+            ConfirmationAlertPresenter.presentNotice(
+                on: self,
+                title: String(localized: "Clear Failed"),
+                message: error.localizedDescription,
+            )
         }
     }
 
-    private func color(for level: LogLevel) -> UIColor {
+    static func color(for level: LogLevel) -> UIColor {
         switch level {
-        case .verbose:
-            .tertiaryLabel
-        case .info:
-            .label
-        case .warning:
-            .systemOrange
-        case .error:
-            .systemRed
-        case .critical:
-            .systemRed
+        case .verbose: .tertiaryLabel
+        case .info: .label
+        case .warning: .systemOrange
+        case .error, .critical: .systemRed
         }
     }
 }
+
+private final class LogCell: TableBaseCell {}

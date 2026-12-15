@@ -1,5 +1,10 @@
 import Foundation
 
+nonisolated struct LyricLine: Sendable, Equatable {
+    let time: TimeInterval
+    let text: String
+}
+
 nonisolated struct LyricTimeline: Sendable, Equatable {
     let lines: [LyricLine]
 
@@ -23,22 +28,6 @@ nonisolated struct LyricTimeline: Sendable, Equatable {
             }
         }
         return false
-    }
-
-    func progress(at currentTime: TimeInterval) -> LyricProgress? {
-        guard let range = activeLineRange(at: currentTime) else { return nil }
-
-        let index = range.lowerBound
-        let line = lines[index]
-        let elapsed = max(0, currentTime - line.time)
-
-        guard range.upperBound < lines.count else {
-            return LyricProgress(line: line, index: index, elapsed: elapsed, duration: nil, progress: 1)
-        }
-
-        let duration = max(lines[range.upperBound].time - line.time, 0)
-        let progress = duration > 0 ? min(max(elapsed / duration, 0), 1) : 1
-        return LyricProgress(line: line, index: index, elapsed: elapsed, duration: duration, progress: progress)
     }
 
     /// The lines active at `currentTime`: every line sharing the latest

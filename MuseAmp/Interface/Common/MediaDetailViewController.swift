@@ -15,7 +15,7 @@ class MediaDetailViewController: UIViewController {
         fatalError()
     }
 
-    func configureDetailTableView(backgroundColor: UIColor = PlatformInterfacePalette.primaryBackground) {
+    func configureDetailTableView(backgroundColor: UIColor = .systemBackground) {
         tableView.separatorStyle = .none
         tableView.backgroundColor = backgroundColor
         tableView.applySoftEdgeEffects()

@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/12.
 //
 
-import AlertController
 import MuseAmpDatabaseKit
 import UIKit
 
@@ -53,15 +52,11 @@ enum TrackArtworkRepairPresenter {
         on viewController: UIViewController,
         trackTitle: String,
     ) {
-        let alert = AlertViewController(
-            title: "Artwork Repair Complete",
-            message: "Refreshed album artwork for \"\(trackTitle)\" and updated the local audio file.",
-        ) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
-        }
-        viewController.present(alert, animated: true)
+        ConfirmationAlertPresenter.presentNotice(
+            on: viewController,
+            title: String(localized: "Artwork Repair Complete"),
+            message: String(localized: "Refreshed album artwork for \"\(trackTitle)\" and updated the local audio file."),
+        )
     }
 
     @MainActor
@@ -70,14 +65,10 @@ enum TrackArtworkRepairPresenter {
         trackTitle: String,
         error: Error,
     ) {
-        let alert = AlertViewController(
-            title: "Artwork Repair Failed",
-            message: "Couldn't repair artwork for \"\(trackTitle)\".\n\n\(error.localizedDescription)",
-        ) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
-        }
-        viewController.present(alert, animated: true)
+        ConfirmationAlertPresenter.presentNotice(
+            on: viewController,
+            title: String(localized: "Artwork Repair Failed"),
+            message: String(localized: "Couldn't repair artwork for \"\(trackTitle)\".\n\n\(error.localizedDescription)"),
+        )
     }
 }

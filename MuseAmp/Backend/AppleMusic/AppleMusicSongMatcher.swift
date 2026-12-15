@@ -9,7 +9,13 @@ import Foundation
 import MuseAmpDatabaseKit
 import SubsonicClientKit
 
-nonisolated struct AppleMusicMatchCandidate {
+nonisolated struct AppleMusicPlaylistSummary: Hashable, Identifiable {
+    let id: String
+    let name: String
+    let curatorName: String?
+}
+
+nonisolated struct AppleMusicSongSummary: Hashable {
     let title: String
     let artistName: String
     let albumTitle: String?
@@ -23,7 +29,7 @@ nonisolated enum AppleMusicSongMatchScorer {
     /// Returns nil when the candidate title has no overlap with the target
     /// title; otherwise a score that must reach `acceptanceThreshold`.
     static func score(
-        _ candidate: AppleMusicMatchCandidate,
+        _ candidate: AppleMusicSongSummary,
         against target: AppleMusicSongSummary,
     ) -> Double? {
         let candidateTitle = normalize(candidate.title)
@@ -120,7 +126,7 @@ final nonisolated class AppleMusicSongMatcher: Sendable {
 
         var best: (song: CatalogSong, score: Double)?
         for candidate in candidates {
-            let fields = AppleMusicMatchCandidate(
+            let fields = AppleMusicSongSummary(
                 title: candidate.attributes.name,
                 artistName: candidate.attributes.artistName,
                 albumTitle: candidate.attributes.albumName,

@@ -27,54 +27,25 @@ final class PlaybackMenuProvider {
                 }
 
                 let isLiked = playbackController.isLiked(trackID: track.id)
-                let playTitle = String(localized: "Play")
                 let likeTitle = isLiked ? String(localized: "Unlike") : String(localized: "Like")
                 let likeImage = UIImage(systemName: isLiked ? "heart.slash" : "heart")
-                let playNextAction = UIAction(
-                    title: String(localized: "Play Next"),
-                    image: UIImage(systemName: "text.insert"),
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        let result = await self.playbackController.playNext([track])
-                        PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: [track])
-                    }
-                }
-                let addToQueueAction = UIAction(
-                    title: String(localized: "Add to Queue"),
-                    image: UIImage(systemName: "text.append"),
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        let count = await self.playbackController.addToQueue([track])
-                        PlaybackFeedbackPresenter.presentAddToQueueSuccess(count: count, tracks: [track])
-                    }
-                }
 
                 completion([
-                    UIAction(
-                        title: playTitle,
-                        image: UIImage(systemName: "play.fill"),
-                    ) { [weak self] _ in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            let didPlay = await self.playbackController.play(
-                                track: track,
-                                in: queueProvider(),
-                                source: sourceProvider(),
-                            )
-                            if didPlay {
-                                PlaybackFeedbackPresenter.presentPlaySuccess(tracks: [track], startIndex: 0)
-                            } else {
-                                PlaybackFeedbackPresenter.presentFailure(title: playTitle)
-                            }
-                        }
-                    },
-                    Self.makePlayAtMenu(children: [playNextAction, addToQueueAction]),
-                    UIAction(
-                        title: likeTitle,
-                        image: likeImage,
-                    ) { [weak self] _ in
+                    makePlayAction(
+                        title: String(localized: "Play"),
+                        symbol: "play.fill",
+                        perform: { controller in
+                            await controller.play(track: track, in: queueProvider(), source: sourceProvider())
+                        },
+                        onSuccess: {
+                            PlaybackFeedbackPresenter.presentPlaySuccess(tracks: [track], startIndex: 0)
+                        },
+                    ),
+                    Self.makePlayAtMenu(children: [
+                        makePlayNextAction(tracks: [track]),
+                        makeAddToQueueAction(tracks: [track]),
+                    ]),
+                    UIAction(title: likeTitle, image: likeImage) { [weak self] _ in
                         _ = self?.playbackController.toggleLiked(track)
                     },
                 ])
@@ -97,71 +68,75 @@ final class PlaybackMenuProvider {
                     completion([])
                     return
                 }
-                let shufflePlayAction = UIAction(
-                    title: String(localized: "Shuffle Play"),
-                    image: UIImage(systemName: "shuffle"),
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        let didPlay = await self.playbackController.play(
-                            tracks: tracks,
-                            source: sourceProvider(),
-                            shuffle: true,
-                        )
-                        if didPlay {
-                            PlaybackFeedbackPresenter.presentPlaySuccess(tracks: tracks, shuffle: true)
-                        } else {
-                            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Shuffle Play"))
-                        }
-                    }
-                }
-                let playNextAction = UIAction(
-                    title: String(localized: "Play Next"),
-                    image: UIImage(systemName: "text.insert"),
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        let result = await self.playbackController.playNext(tracks)
-                        PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: tracks)
-                    }
-                }
-                let addToQueueAction = UIAction(
-                    title: String(localized: "Add to Queue"),
-                    image: UIImage(systemName: "text.append"),
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        let count = await self.playbackController.addToQueue(tracks)
-                        PlaybackFeedbackPresenter.presentAddToQueueSuccess(count: count, tracks: tracks)
-                    }
-                }
 
                 completion([
-                    UIAction(
+                    makePlayAction(
                         title: String(localized: "Play"),
-                        image: UIImage(systemName: "play.fill"),
-                    ) { [weak self] _ in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            let didPlay = await self.playbackController.play(
-                                tracks: tracks,
-                                source: sourceProvider(),
-                            )
-                            if didPlay {
-                                PlaybackFeedbackPresenter.presentPlaySuccess(tracks: tracks, startIndex: 0)
-                            } else {
-                                PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Play"))
-                            }
-                        }
-                    },
-                    Self.makePlayAtMenu(children: [shufflePlayAction, playNextAction, addToQueueAction]),
+                        symbol: "play.fill",
+                        perform: { controller in
+                            await controller.play(tracks: tracks, source: sourceProvider())
+                        },
+                        onSuccess: {
+                            PlaybackFeedbackPresenter.presentPlaySuccess(tracks: tracks, startIndex: 0)
+                        },
+                    ),
+                    Self.makePlayAtMenu(children: [
+                        makePlayAction(
+                            title: String(localized: "Shuffle Play"),
+                            symbol: "shuffle",
+                            perform: { controller in
+                                await controller.play(tracks: tracks, source: sourceProvider(), shuffle: true)
+                            },
+                            onSuccess: {
+                                PlaybackFeedbackPresenter.presentPlaySuccess(tracks: tracks, shuffle: true)
+                            },
+                        ),
+                        makePlayNextAction(tracks: tracks),
+                        makeAddToQueueAction(tracks: tracks),
+                    ]),
                 ])
             },
         ]
     }
-}
 
-extension PlaybackMenuProvider {
+    func makePlayNextAction(tracks: [PlaybackTrack]) -> UIAction {
+        UIAction(title: String(localized: "Play Next"), image: UIImage(systemName: "text.insert")) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                let result = await self.playbackController.playNext(tracks)
+                PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: tracks)
+            }
+        }
+    }
+
+    func makeAddToQueueAction(tracks: [PlaybackTrack]) -> UIAction {
+        UIAction(title: String(localized: "Add to Queue"), image: UIImage(systemName: "text.append")) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                let count = await self.playbackController.addToQueue(tracks)
+                PlaybackFeedbackPresenter.presentAddToQueueSuccess(count: count, tracks: tracks)
+            }
+        }
+    }
+
+    func makePlayAction(
+        title: String,
+        symbol: String,
+        perform: @escaping (PlaybackController) async -> Bool,
+        onSuccess: @escaping () -> Void,
+    ) -> UIAction {
+        UIAction(title: title, image: UIImage(systemName: symbol)) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                if await perform(self.playbackController) {
+                    onSuccess()
+                } else {
+                    PlaybackFeedbackPresenter.presentFailure(title: title)
+                }
+            }
+        }
+    }
+
     static func makePlayAtMenu(children: [UIMenuElement]) -> UIMenu {
         UIMenu(
             title: String(localized: "Play At..."),

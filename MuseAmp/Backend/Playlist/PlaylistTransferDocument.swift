@@ -4,7 +4,6 @@ import MuseAmpDatabaseKit
 nonisolated enum PlaylistTransferFileType {
     static let identifier = "wiki.qaq.museamp.musiclist"
     static let fileExtension = ".musiclist"
-    static let mimeType = "application/vnd.museamp.musiclist+json"
 }
 
 nonisolated struct PlaylistTransferDocument: Codable, Equatable {

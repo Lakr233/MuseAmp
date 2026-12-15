@@ -5,7 +5,7 @@
 //  Created by Hwang on 2026/07/20.
 //
 
-import AlertController
+import MusicKit
 import SnapKit
 import Then
 import UIKit
@@ -74,9 +74,7 @@ final class AppleMusicImportViewController: UIViewController {
         configureTableView()
         configureStateViews()
 
-        var snapshot = NSDiffableDataSourceSnapshot<Section, String>()
-        snapshot.appendSections([.playlists])
-        dataSource.apply(snapshot, animatingDifferences: false)
+        applySnapshot()
         hasAppliedInitialSnapshot = true
 
         reload()
@@ -90,11 +88,11 @@ final class AppleMusicImportViewController: UIViewController {
 
     private func connectAndLoad() async {
         setDisplayState(.loading)
-        var state = importer.authorizationState
-        if state == .notDetermined {
-            state = await importer.requestAuthorization()
+        var status = MusicAuthorization.currentStatus
+        if status == .notDetermined {
+            status = await importer.libraryService.requestAuthorization()
         }
-        guard state == .authorized else {
+        guard status == .authorized else {
             setDisplayState(.denied)
             return
         }
@@ -103,7 +101,7 @@ final class AppleMusicImportViewController: UIViewController {
 
     private func loadPlaylists() async {
         do {
-            playlists = try await importer.fetchLibraryPlaylists()
+            playlists = try await importer.libraryService.fetchLibraryPlaylists()
             applySnapshot()
             setDisplayState(playlists.isEmpty ? .empty : .loaded)
         } catch {
@@ -111,7 +109,8 @@ final class AppleMusicImportViewController: UIViewController {
             playlists = []
             applySnapshot()
             setDisplayState(.empty)
-            presentErrorAlert(
+            ConfirmationAlertPresenter.presentNotice(
+                on: self,
                 title: String(localized: "Could Not Load Playlists"),
                 message: error.localizedDescription,
             )
@@ -201,15 +200,6 @@ private extension AppleMusicImportViewController {
         snapshot.appendItems(playlists.map(\.id), toSection: .playlists)
         dataSource.apply(snapshot, animatingDifferences: hasAppliedInitialSnapshot)
     }
-
-    func presentErrorAlert(title: String, message: String) {
-        let alert = AlertViewController(title: .init(title), message: .init(message)) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
-        }
-        present(alert, animated: true)
-    }
 }
 
 @available(iOS 16.0, macCatalyst 17.0, *)
@@ -240,36 +230,31 @@ private extension AppleMusicImportViewController {
     }
 
     func performImport(of playlist: AppleMusicPlaylistSummary) {
-        let progressAlert = AlertProgressIndicatorViewController(
-            title: "Importing Playlist",
-            message: "Fetching songs from Apple Music...",
-        )
-        present(progressAlert, animated: true)
-
-        Task { @MainActor [weak self, weak progressAlert] in
-            guard let self else { return }
-            do {
-                let result = try await importer.importPlaylist(playlist) { processed, total in
-                    progressAlert?.progressContext.purpose(
-                        message: String(
-                            format: String(localized: "Matching songs %d/%d..."),
-                            processed, total,
-                        ),
-                    )
+        ProgressActionPresenter.runWithProgress(
+            on: self,
+            title: String(localized: "Importing Playlist"),
+            message: String(localized: "Fetching songs from Apple Music..."),
+            action: { [importer] updateMessage in
+                try await importer.importPlaylist(playlist) { processed, total in
+                    updateMessage(String(
+                        format: String(localized: "Matching songs %d/%d..."),
+                        processed, total,
+                    ))
                 }
-                progressAlert?.dismiss(animated: true) { [weak self] in
-                    self?.presentImportResult(result)
-                }
-            } catch {
+            },
+            onSuccess: { [weak self] result in
+                self?.presentImportResult(result)
+            },
+            onFailure: { [weak self] error in
+                guard let self else { return }
                 AppLog.error(self, "performImport failed name=\(playlist.name) error=\(error)")
-                progressAlert?.dismiss(animated: true) { [weak self] in
-                    self?.presentErrorAlert(
-                        title: String(localized: "Import Failed"),
-                        message: error.localizedDescription,
-                    )
-                }
-            }
-        }
+                ConfirmationAlertPresenter.presentNotice(
+                    on: self,
+                    title: String(localized: "Import Failed"),
+                    message: error.localizedDescription,
+                )
+            },
+        )
     }
 
     func presentImportResult(_ result: AppleMusicPlaylistImporter.ImportResult) {
@@ -281,10 +266,10 @@ private extension AppleMusicImportViewController {
                 format: String(localized: "Imported %1$d of %2$d songs into “%3$@”."),
                 result.importedCount, result.totalSongCount, result.playlistName,
             )
-            if !result.unmatchedSongs.isEmpty {
+            if result.unmatchedCount > 0 {
                 message += "\n" + String(
                     format: String(localized: "%d songs were not found in your library."),
-                    result.unmatchedSongs.count,
+                    result.unmatchedCount,
                 )
             }
         } else if result.totalSongCount == 0 {
@@ -297,7 +282,7 @@ private extension AppleMusicImportViewController {
                 result.totalSongCount, result.playlistName,
             )
         }
-        presentErrorAlert(title: title, message: message)
+        ConfirmationAlertPresenter.presentNotice(on: self, title: title, message: message)
     }
 }
 

@@ -60,46 +60,48 @@ extension PlaybackController {
         return 0
     }
 
-    func resolvePlayableItems(for tracks: [PlaybackTrack]) async -> [ResolvedPlaybackItem] {
-        let cachedItems = queueState.itemCache
-        let audioDirectory = paths.audioDirectory
+    func resolvePlayableItems(for tracks: [PlaybackTrack]) -> [ResolvedPlaybackItem] {
         let localDownloadPaths = completedDownloadPathsByTrackID()
-
-        let resolved: [ResolvedPlaybackItem] = await withTaskGroup(of: ResolvedPlaybackItem?.self) { group in
-            for (index, track) in tracks.enumerated() {
-                group.addTask {
-                    do {
-                        let templateItem = try await Self.resolvePlayerItem(
-                            for: track,
-                            cachedItem: cachedItems[track.id],
-                            localDownloadPath: localDownloadPaths[track.id],
-                            audioDirectory: audioDirectory,
-                        )
-                        let item = Self.makeQueuedPlayerItem(for: track, template: templateItem)
-                        return ResolvedPlaybackItem(originalIndex: index, track: track, item: item)
-                    } catch {
-                        AppLog.error(
-                            "PlaybackController",
-                            "resolvePlayableItems failed trackID=\(track.id) error=\(error.localizedDescription)",
-                        )
-                        return nil
-                    }
-                }
+        let resolved: [ResolvedPlaybackItem] = tracks.enumerated().compactMap { index, track in
+            guard let templateItem = resolveTemplateItem(for: track, localDownloadPath: localDownloadPaths[track.id]) else {
+                AppLog.error(
+                    "PlaybackController",
+                    "resolvePlayableItems failed trackID=\(track.id) error=Local playback file unavailable for trackID=\(track.id)",
+                )
+                return nil
             }
-
-            var collected: [ResolvedPlaybackItem] = []
-            for await item in group {
-                if let item {
-                    collected.append(item)
-                }
-            }
-            return collected.sorted { $0.originalIndex < $1.originalIndex }
+            let item = Self.makeQueuedPlayerItem(for: track, template: templateItem)
+            return ResolvedPlaybackItem(originalIndex: index, track: track, item: item)
         }
 
         for item in resolved {
             queueState.itemCache[item.track.id] = Self.makePlayerItem(for: item.track, url: item.item.url)
         }
         return resolved
+    }
+
+    private func resolveTemplateItem(for track: PlaybackTrack, localDownloadPath: String?) -> PlayerItem? {
+        if let localFileURL = track.localFileURL,
+           FileManager.default.fileExists(atPath: localFileURL.path)
+        {
+            return Self.makePlayerItem(for: track, url: localFileURL)
+        }
+
+        if let localDownloadPath {
+            let fileURL = paths.audioDirectory.appendingPathComponent(localDownloadPath, isDirectory: false)
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                return Self.makePlayerItem(for: track, url: fileURL)
+            }
+        }
+
+        if let cachedItem = queueState.itemCache[track.id],
+           cachedItem.url.isFileURL,
+           FileManager.default.fileExists(atPath: cachedItem.url.path)
+        {
+            return cachedItem
+        }
+
+        return nil
     }
 
     nonisolated static func makeQueuedPlayerItem(
@@ -141,35 +143,6 @@ extension PlaybackController {
             AppLog.error("PlaybackController", "completedDownloadPathsByTrackID failed: \(error)")
             return [:]
         }
-    }
-
-    static func resolvePlayerItem(
-        for track: PlaybackTrack,
-        cachedItem: PlayerItem?,
-        localDownloadPath: String?,
-        audioDirectory: URL,
-    ) async throws -> PlayerItem {
-        if let localFileURL = track.localFileURL,
-           FileManager.default.fileExists(atPath: localFileURL.path)
-        {
-            return makePlayerItem(for: track, url: localFileURL)
-        }
-
-        if let localDownloadPath {
-            let fileURL = audioDirectory.appendingPathComponent(localDownloadPath, isDirectory: false)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                return makePlayerItem(for: track, url: fileURL)
-            }
-        }
-
-        if let cachedItem,
-           cachedItem.url.isFileURL,
-           FileManager.default.fileExists(atPath: cachedItem.url.path)
-        {
-            return cachedItem
-        }
-
-        throw PlaybackResolutionError.localFileUnavailable(track.id)
     }
 
     static func makePlayerItem(
@@ -332,16 +305,5 @@ extension PlaybackController {
             return nil
         }
         return paths.relativeAudioPath(for: fileURL)
-    }
-}
-
-private enum PlaybackResolutionError: LocalizedError {
-    case localFileUnavailable(String)
-
-    var errorDescription: String? {
-        switch self {
-        case let .localFileUnavailable(trackID):
-            "Local playback file unavailable for trackID=\(trackID)"
-        }
     }
 }

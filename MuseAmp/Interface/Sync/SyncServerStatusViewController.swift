@@ -11,7 +11,38 @@ import MuseAmpDatabaseKit
 import SnapKit
 import UIKit
 
-final class SyncServerStatusViewController: SafeAreaStackScrollController {
+final class SyncServerStatusViewController: SyncStackViewController {
+    enum Mode {
+        case peerToPeer
+        case appleTV(receiverInfo: SyncReceiverHandshakeInfo)
+
+        var isAppleTV: Bool {
+            if case .appleTV = self {
+                return true
+            }
+            return false
+        }
+
+        var pairingCode: String? {
+            if case let .appleTV(receiverInfo) = self {
+                return receiverInfo.pairingCode
+            }
+            return nil
+        }
+
+        var screenTitle: String {
+            isAppleTV ? String(localized: "Send to Apple TV") : String(localized: "Sending")
+        }
+
+        var failureAlertTitle: String.LocalizationValue {
+            isAppleTV ? "Unable to Share Playlist" : "Transfer Failed"
+        }
+
+        var transferCopy: TransferCopy {
+            isAppleTV ? .appleTV : .peerToPeer
+        }
+    }
+
     enum State {
         case preparing(current: Int, total: Int)
         case ready(
@@ -24,6 +55,7 @@ final class SyncServerStatusViewController: SafeAreaStackScrollController {
 
     let environment: AppEnvironment
     let tracks: [AudioTrackRecord]
+    let mode: Mode
     let session: SyncTransferSession
 
     private var state: State
@@ -36,14 +68,16 @@ final class SyncServerStatusViewController: SafeAreaStackScrollController {
 
     init(
         tracks: [AudioTrackRecord],
+        mode: Mode = .peerToPeer,
         environment: AppEnvironment,
     ) {
         self.tracks = tracks
+        self.mode = mode
         self.environment = environment
         session = environment.makeSyncTransferSession()
         state = .preparing(current: 0, total: tracks.count)
         super.init(nibName: nil, bundle: nil)
-        title = String(localized: "Sending")
+        title = mode.screenTitle
     }
 
     @available(*, unavailable)
@@ -54,15 +88,23 @@ final class SyncServerStatusViewController: SafeAreaStackScrollController {
     deinit {
         let session = self.session
         startupTask?.cancel()
-        Task {
+        Task { @MainActor in
             await session.stopSender()
         }
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-        scrollView.applySoftEdgeEffects()
+        if mode.isAppleTV {
+            let doneButton = UIBarButtonItem(
+                image: UIImage(systemName: "checkmark"),
+                style: .done,
+                target: self,
+                action: #selector(dismissFormSheet),
+            )
+            doneButton.tintColor = .accent
+            navigationItem.rightBarButtonItem = doneButton
+        }
         session.onSenderProgressChanged = { [weak self] progress in
             self?.applySenderProgress(progress)
         }
@@ -93,6 +135,115 @@ final class SyncServerStatusViewController: SafeAreaStackScrollController {
 
         switch state {
         case let .preparing(current, total):
+            setupPreparingSection(current: current, total: total)
+
+        case let .ready(connectionInfo, songsReady, progress):
+            setupReadySections(
+                connectionInfo: connectionInfo,
+                songsReady: songsReady,
+                progress: progress,
+            )
+
+        case let .interrupted(message):
+            setupInterruptedSection(message: message)
+        }
+    }
+
+    @objc func dismissFormSheet() {
+        navigationController?.dismiss(animated: true)
+    }
+}
+
+extension SyncServerStatusViewController {
+    convenience init(
+        tracks: [AudioTrackRecord],
+        receiverInfo: SyncReceiverHandshakeInfo,
+        environment: AppEnvironment,
+    ) {
+        self.init(
+            tracks: tracks,
+            mode: .appleTV(receiverInfo: receiverInfo),
+            environment: environment,
+        )
+    }
+
+    struct TransferCopy {
+        let waitingValue: String
+        let waitingDescription: String
+        let connectedValue: String
+        let connectedDescription: String
+        let manifestValue: String
+        let manifestDescription: String
+        let sendingValue: String
+        let sendingDescription: String
+        let sendingProgressDescription: String
+        let currentTitle: String.LocalizationValue
+        let currentDescription: String
+        let completedValue: String
+        let completedMissingDescription: String
+        let completedAllDescription: String
+        let completedProgressDescription: String
+        let receiverDescription: String
+
+        static var peerToPeer: Self {
+            Self(
+                waitingValue: String(localized: "Waiting for Receiver..."),
+                waitingDescription: String(localized: "The sender is ready and waiting for another device to authenticate."),
+                connectedValue: String(localized: "Receiver Connected"),
+                connectedDescription: String(localized: "The receiving device authenticated successfully and is about to request metadata."),
+                manifestValue: String(localized: "Sending Metadata..."),
+                manifestDescription: String(localized: "The receiving device is loading the transfer manifest and preparing its download queue."),
+                sendingValue: String(localized: "Sending Songs..."),
+                sendingDescription: String(localized: "The receiving device is actively downloading prepared songs from this sender."),
+                sendingProgressDescription: String(localized: "Prepared tracks served to the receiving device so far."),
+                currentTitle: "Current",
+                currentDescription: String(localized: "The song file currently being transferred."),
+                completedValue: String(localized: "Sender Complete"),
+                completedMissingDescription: String(localized: "The receiving device finished, but some songs were not delivered."),
+                completedAllDescription: String(localized: "All prepared tracks were served successfully to the receiving device."),
+                completedProgressDescription: String(localized: "Prepared tracks delivered from this sender."),
+                receiverDescription: String(localized: "The device currently pulling this transfer."),
+            )
+        }
+
+        static var appleTV: Self {
+            Self(
+                waitingValue: String(localized: "Waiting for Apple TV..."),
+                waitingDescription: String(localized: "Open the receive screen on Apple TV, choose this iPhone, and enter the temporary password there."),
+                connectedValue: String(localized: "Apple TV Connected"),
+                connectedDescription: String(localized: "Apple TV authenticated successfully and is about to request the playlist manifest."),
+                manifestValue: String(localized: "Sending Playlist Info..."),
+                manifestDescription: String(localized: "Apple TV is loading the playlist metadata and preparing to pull audio files."),
+                sendingValue: String(localized: "Sending Playlist..."),
+                sendingDescription: String(localized: "Apple TV is actively downloading the transferable tracks for this playlist."),
+                sendingProgressDescription: String(localized: "Unique audio files served from this iPhone to Apple TV so far."),
+                currentTitle: "Current Song",
+                currentDescription: String(localized: "The track Apple TV is pulling right now."),
+                completedValue: String(localized: "iPhone Transfer Complete"),
+                completedMissingDescription: String(localized: "Apple TV finished, but some audio files were not delivered."),
+                completedAllDescription: String(localized: "All transferable audio files were served to Apple TV. It may still be importing them locally."),
+                completedProgressDescription: String(localized: "Unique playlist files delivered from this iPhone to Apple TV."),
+                receiverDescription: String(localized: "The Apple TV currently receiving this playlist session."),
+            )
+        }
+    }
+}
+
+private extension SyncServerStatusViewController {
+    func setupPreparingSection(current: Int, total: Int) {
+        if mode.isAppleTV {
+            addSectionHeader("Playlist")
+            addInfoView(
+                title: "Status",
+                value: String(localized: "Preparing playlist..."),
+                description: String(localized: "Packaging the current playlist and its local tracks for one Apple TV session."),
+            )
+            addInfoView(
+                title: "Progress",
+                value: "\(current) / \(max(total, 1))",
+                description: String(localized: "Tracks prepared successfully for transfer."),
+            )
+        } else {
             addSectionHeader("Preparing")
             addInfoView(
                 title: "Status",
@@ -104,64 +255,114 @@ final class SyncServerStatusViewController: SafeAreaStackScrollController {
                 value: "\(current) / \(max(total, 1))",
                 description: String(localized: "This counts how many tracks are ready to be shared on your local network."),
             )
+        }
+    }
 
-        case let .ready(connectionInfo, songsReady, progress):
-            addSectionHeader("Server")
-            addInfoView(
-                title: "Status",
-                value: String(localized: "Ready"),
-                description: String(localized: "Nearby devices can find this sender right now."),
-            )
-            addInfoView(
-                title: "Service Name",
-                value: connectionInfo.serviceName,
-                description: String(localized: "The receiver sees this name while browsing for devices."),
-            )
-            addEndpointView(connectionInfo: connectionInfo)
-            addInfoView(
-                title: "Password",
-                value: connectionInfo.password,
-                description: String(localized: "Enter this temporary code on the receiving device to begin the transfer."),
-            )
+    func setupReadySections(
+        connectionInfo: SyncConnectionInfo,
+        songsReady: Int,
+        progress: SyncSenderTransferProgress,
+    ) {
+        let skippedItems = session.preparedSkippedItems
+        let skippedDescription = skippedItems.areAllSourcesUnreadable
+            ? String(localized: "These songs could not be read from local storage and were left out.")
+            : String(localized: "These songs could not be prepared and were left out.")
 
-            addSectionHeader("QR Code")
-            if let qrImageView = makeQRCodeView(connectionInfo: connectionInfo) {
-                stackView.addArrangedSubview(qrImageView)
-            }
-            stackView.addArrangedSubview(SeparatorView())
-
-            addSectionHeader("Statistics")
+        if mode.isAppleTV {
+            addSectionHeader("Playlist")
             addInfoView(
-                title: "Songs Ready",
-                value: "\(songsReady)",
-                description: String(localized: "Tracks prepared successfully and waiting for download."),
+                title: "Name",
+                value: String(localized: "Apple TV Session"),
+                description: String(localized: "The playlist that will replace the current Apple TV session."),
             )
-            if !session.preparedSkippedItems.isEmpty {
+            addInfoView(
+                title: "Transferable Tracks",
+                value: "\(tracks.count)",
+                description: String(localized: "Only tracks that already resolve to local files on this iPhone are sent."),
+            )
+            if !skippedItems.isEmpty {
                 addInfoView(
-                    title: "Skipped",
-                    value: "\(session.preparedSkippedItems.count)",
-                    description: session.preparedSkippedItems.areAllSourcesUnreadable
-                        ? String(localized: "These songs could not be read from local storage and were left out.")
-                        : String(localized: "These songs could not be prepared and were left out."),
+                    title: skippedItems.areAllSourcesUnreadable ? "Unreadable" : "Not Prepared",
+                    value: "\(skippedItems.count)",
+                    description: skippedDescription,
                 )
+                addViewSkippedActionRow()
             }
 
             addSenderTransferSection(progress: progress)
+            addFooter("Keep both apps active. Apple TV pulls the playlist from this iPhone, so sending stops if either app leaves the foreground.")
+            return
+        }
 
+        addSectionHeader("Server")
+        addInfoView(
+            title: "Status",
+            value: String(localized: "Ready"),
+            description: String(localized: "Nearby devices can find this sender right now."),
+        )
+        addInfoView(
+            title: "Service Name",
+            value: connectionInfo.serviceName,
+            description: String(localized: "The receiver sees this name while browsing for devices."),
+        )
+        addEndpointView(connectionInfo: connectionInfo)
+        addInfoView(
+            title: "Password",
+            value: connectionInfo.password,
+            description: String(localized: "Enter this temporary code on the receiving device to begin the transfer."),
+        )
+
+        addSectionHeader("QR Code")
+        if let qrImageView = makeQRCodeView(connectionInfo: connectionInfo) {
+            stackView.addArrangedSubview(qrImageView)
+        }
+        stackView.addArrangedSubview(SeparatorView())
+
+        addSectionHeader("Statistics")
+        addInfoView(
+            title: "Songs Ready",
+            value: "\(songsReady)",
+            description: String(localized: "Tracks prepared successfully and waiting for download."),
+        )
+        if !skippedItems.isEmpty {
+            addInfoView(
+                title: "Skipped",
+                value: "\(skippedItems.count)",
+                description: skippedDescription,
+            )
+        }
+
+        addSenderTransferSection(progress: progress)
+
+        addSectionHeader("Actions")
+        if !skippedItems.isEmpty {
+            addViewSkippedActionRow()
+        }
+        addActionRow(
+            icon: "stop.circle",
+            title: "Stop Server",
+            explain: "Stop sharing songs with other devices.",
+        ) { [weak self] in
+            guard let self else { return }
+            await session.stopSender()
+            navigationController?.popViewController(animated: true)
+        }
+        addFooter("Keep the app active on both devices. Transfers stop if either app moves to the background.")
+    }
+
+    func setupInterruptedSection(message: String) {
+        if mode.isAppleTV {
+            addSectionHeader("Status")
+            addInfoView(
+                title: "Interrupted",
+                value: message,
+                description: String(localized: "The Apple TV sender stopped before the playlist finished transferring."),
+            )
             addSectionHeader("Actions")
-            if !session.preparedSkippedItems.isEmpty {
-                stackView.addArrangedSubviewWithMargin(makeViewSkippedObject().createView())
-                stackView.addArrangedSubview(SeparatorView())
+            addDoneActionRow(explain: "Return to the playlist.") { [weak self] in
+                self?.navigationController?.popViewController(animated: true)
             }
-            stackView.addArrangedSubviewWithMargin(makeStopServerObject().createView())
-            stackView.addArrangedSubview(SeparatorView())
-            stackView.addArrangedSubviewWithMargin(
-                ConfigurableSectionFooterView().with(
-                    footer: String(localized: "Keep the app active on both devices. Transfers stop if either app moves to the background."),
-                ),
-            ) { $0.top /= 2 }
-
-        case let .interrupted(message):
+        } else {
             addSectionHeader("Server")
             addInfoView(
                 title: "Status",
@@ -173,24 +374,29 @@ final class SyncServerStatusViewController: SafeAreaStackScrollController {
                 value: message,
                 description: String(localized: "A little more detail about why sharing was interrupted."),
             )
-
             addSectionHeader("Actions")
-            stackView.addArrangedSubviewWithMargin(makeDoneObject().createView())
-            stackView.addArrangedSubview(SeparatorView())
+            addDoneActionRow()
         }
     }
-}
 
-private extension SyncServerStatusViewController {
     func startSession() {
         startupTask = Task { @MainActor [weak self] in
             guard let self else {
                 return
             }
 
+            let playlistSession = mode.isAppleTV
+                ? SyncPlaylistSession(
+                    playlistName: String(localized: "Apple TV Session"),
+                    orderedTrackIDs: tracks.map(\.trackID),
+                )
+                : nil
             do {
                 try await session.prepareSender(
                     tracks: tracks,
+                    session: playlistSession,
+                    password: mode.pairingCode,
+                    includeLyrics: mode.isAppleTV,
                     progress: { [weak self] current, total in
                         guard let self, case .preparing = state else {
                             return
@@ -202,18 +408,12 @@ private extension SyncServerStatusViewController {
                 // A cancel that lands after the last song, or while the
                 // listener starts, must not leave a server advertising.
                 try Task.checkCancellation()
-                _ = try await session.startSender()
+                let connectionInfo = try await session.startSender()
                 try Task.checkCancellation()
-                guard let connectionInfo = session.currentConnectionInfo else {
-                    throw SyncTransferError.invalidServerResponse
-                }
                 state = .ready(
                     connectionInfo: connectionInfo,
                     songsReady: session.preparedSongCount,
-                    progress: session.senderProgress ?? .waiting(
-                        playlistName: nil,
-                        totalTrackCount: session.preparedSongCount,
-                    ),
+                    progress: session.senderProgress ?? .waiting(totalTrackCount: session.preparedSongCount),
                 )
                 refreshUI()
                 presentSkippedNoticeIfNeeded()
@@ -224,7 +424,9 @@ private extension SyncServerStatusViewController {
                     return
                 }
                 AppLog.error(self, "startSession failed: \(error.localizedDescription)")
-                presentFailureAndPop(message: error.localizedDescription)
+                presentOKAlert(title: mode.failureAlertTitle, message: error.localizedDescription) { [weak self] in
+                    self?.navigationController?.popViewController(animated: true)
+                }
             }
         }
     }
@@ -259,22 +461,21 @@ private extension SyncServerStatusViewController {
     func presentSkippedSongsList() {
         let listController = SkippedSongsViewController(
             items: session.preparedSkippedItems,
-            trackRemovalService: environment.musicLibraryTrackRemovalService,
+            libraryDatabase: environment.libraryDatabase,
         )
         let navigationController = UINavigationController(rootViewController: listController)
         navigationController.modalPresentationStyle = .formSheet
         present(navigationController, animated: true)
     }
 
-    func makeViewSkippedObject() -> ConfigurableObject {
-        ConfigurableObject(
+    func addViewSkippedActionRow() {
+        addActionRow(
             icon: "exclamationmark.triangle",
             title: "View Skipped Songs",
             explain: "Songs that were left out of this transfer.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                await MainActor.run { self?.presentSkippedSongsList() }
-            },
-        )
+        ) { [weak self] in
+            self?.presentSkippedSongsList()
+        }
     }
 
     func handleBackgroundInterruption() {
@@ -284,11 +485,6 @@ private extension SyncServerStatusViewController {
         }
         state = .interrupted(String(localized: "Sending was interrupted because the app moved to the background."))
         refreshUI()
-    }
-
-    func refreshUI() {
-        stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        setupContentViews()
     }
 
     func applySenderProgress(_ progress: SyncSenderTransferProgress) {
@@ -303,69 +499,45 @@ private extension SyncServerStatusViewController {
         refreshUI()
     }
 
-    func addSectionHeader(_ title: String.LocalizationValue) {
-        stackView.addArrangedSubviewWithMargin(
-            ConfigurableSectionHeaderView().with(header: String(localized: title)),
-        ) { $0.bottom /= 2 }
-        stackView.addArrangedSubview(SeparatorView())
-    }
-
     func addSenderTransferSection(progress: SyncSenderTransferProgress) {
+        let copy = mode.transferCopy
         addSectionHeader("Transfer")
 
         switch progress.phase {
         case .waitingForReceiver:
-            addInfoView(
-                title: "Status",
-                value: String(localized: "Waiting for Receiver..."),
-                description: String(localized: "The sender is ready and waiting for another device to authenticate."),
-            )
+            addInfoView(title: "Status", value: copy.waitingValue, description: copy.waitingDescription)
 
         case .receiverConnected:
-            addInfoView(
-                title: "Status",
-                value: String(localized: "Receiver Connected"),
-                description: String(localized: "The receiving device authenticated successfully and is about to request metadata."),
-            )
+            addInfoView(title: "Status", value: copy.connectedValue, description: copy.connectedDescription)
 
         case .manifestServed:
-            addInfoView(
-                title: "Status",
-                value: String(localized: "Sending Metadata..."),
-                description: String(localized: "The receiving device is loading the transfer manifest and preparing its download queue."),
-            )
+            addInfoView(title: "Status", value: copy.manifestValue, description: copy.manifestDescription)
 
         case .sendingTrack:
-            addInfoView(
-                title: "Status",
-                value: String(localized: "Sending Songs..."),
-                description: String(localized: "The receiving device is actively downloading prepared songs from this sender."),
-            )
+            addInfoView(title: "Status", value: copy.sendingValue, description: copy.sendingDescription)
             addInfoView(
                 title: "Progress",
                 value: "\(progress.currentTrackCount) / \(max(progress.totalTrackCount, 1))",
-                description: String(localized: "Prepared tracks served to the receiving device so far."),
+                description: copy.sendingProgressDescription,
             )
             if let currentTrackTitle = progress.currentTrackTitle {
                 addInfoView(
-                    title: "Current",
+                    title: copy.currentTitle,
                     value: currentTrackTitle,
-                    description: String(localized: "The song file currently being transferred."),
+                    description: copy.currentDescription,
                 )
             }
 
         case .completed:
             addInfoView(
                 title: "Status",
-                value: String(localized: "Sender Complete"),
-                description: progress.isMissingTracks
-                    ? String(localized: "The receiving device finished, but some songs were not delivered.")
-                    : String(localized: "All prepared tracks were served successfully to the receiving device."),
+                value: copy.completedValue,
+                description: progress.isMissingTracks ? copy.completedMissingDescription : copy.completedAllDescription,
             )
             addInfoView(
                 title: "Progress",
                 value: "\(progress.currentTrackCount) / \(max(progress.totalTrackCount, 1))",
-                description: String(localized: "Prepared tracks delivered from this sender."),
+                description: copy.completedProgressDescription,
             )
         }
 
@@ -373,29 +545,9 @@ private extension SyncServerStatusViewController {
             addInfoView(
                 title: "Receiver",
                 value: receiverDeviceName,
-                description: String(localized: "The device currently pulling this transfer."),
+                description: copy.receiverDescription,
             )
         }
-    }
-
-    func addInfoView(
-        title: String.LocalizationValue,
-        value: String,
-        description: String? = nil,
-        menuBuilder: (() -> [UIMenuElement])? = nil,
-    ) {
-        let view = ConfigurableInfoView()
-        view.configure(icon: UIImage(systemName: "info.circle"))
-        view.configure(title: String(localized: title))
-        if let description {
-            view.configure(description: description)
-        }
-        view.configure(value: value)
-        if let menuBuilder {
-            view.use(menu: menuBuilder)
-        }
-        stackView.addArrangedSubviewWithMargin(view)
-        stackView.addArrangedSubview(SeparatorView())
     }
 
     func addEndpointView(connectionInfo: SyncConnectionInfo) {
@@ -453,61 +605,5 @@ private extension SyncServerStatusViewController {
 
         let transform = CGAffineTransform(scaleX: 8, y: 8)
         return UIImage(ciImage: outputImage.transformed(by: transform))
-    }
-
-    func makeStopServerObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "stop.circle",
-            title: "Stop Server",
-            explain: "Stop sharing songs with other devices.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                guard let self else {
-                    return
-                }
-                Task { @MainActor [weak self] in
-                    guard let self else {
-                        return
-                    }
-                    await session.stopSender()
-                    navigationController?.popViewController(animated: true)
-                }
-            },
-        )
-    }
-
-    func makeDoneObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "checkmark.circle",
-            title: "Done",
-            explain: "Return to transfer options.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                await MainActor.run { self?.popToRoleSelection() }
-            },
-        )
-    }
-
-    func popToRoleSelection() {
-        guard let navigationController else {
-            return
-        }
-        if let target = navigationController.viewControllers.first(where: { $0 is SyncRoleSelectionViewController }) {
-            navigationController.popToViewController(target, animated: true)
-        } else {
-            navigationController.popToRootViewController(animated: true)
-        }
-    }
-
-    func presentFailureAndPop(message: String) {
-        let alert = AlertViewController(
-            title: "Transfer Failed",
-            message: .init(message),
-        ) { [weak self] context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose {
-                    self?.navigationController?.popViewController(animated: true)
-                }
-            }
-        }
-        present(alert, animated: true)
     }
 }

@@ -10,6 +10,15 @@ import Digger
 import Foundation
 import MuseAmpDatabaseKit
 
+nonisolated struct SongDownloadRequest {
+    let trackID: String
+    let albumID: String
+    let title: String
+    let artistName: String
+    let albumName: String?
+    let artworkURL: URL?
+}
+
 nonisolated struct ActiveDownloadTask: Identifiable, Equatable {
     let id: String
     let trackID: String
@@ -42,18 +51,6 @@ nonisolated struct ActiveDownloadTask: Identifiable, Equatable {
         case finalizing
         case paused
         case failed
-
-        var sortOrder: Int {
-            switch self {
-            case .downloading: 0
-            case .finalizing: 1
-            case .resolving: 2
-            case .waitingForNetwork: 3
-            case .paused: 4
-            case .waiting: 5
-            case .failed: 6
-            }
-        }
     }
 }
 
@@ -82,7 +79,6 @@ final class DownloadManager {
     var hasMarkedDownloading: Set<URL> = []
     var diggerStartedURLs: Set<URL> = []
 
-    var intentionallyPaused: Set<String> = []
     var cellularAllowedTrackIDs: Set<String> = []
     var cancellables: Set<AnyCancellable> = []
     var isKeepingScreenAwake = false
@@ -112,7 +108,6 @@ final class DownloadManager {
             AppLog.verbose("Digger", message)
         }
         DiggerManager.shared.maxConcurrentTasksCount = maxConcurrent
-        syncDiggerHTTPHeadersIfNeeded()
 
         observeNetworkChanges()
         observeConcurrencyChanges()
@@ -124,38 +119,26 @@ final class DownloadManager {
             AppLog.info(self, "Reconciling active downloads on launch count=\(active.count)")
         }
         for record in active {
-            if record.status == .downloading || record.status == .resolving {
+            switch record.status {
+            case .downloading, .resolving:
                 AppLog.info(
                     self,
                     "Record \(record.trackID) was in status \(record.status), rehydrating as waiting (interrupted)",
                 )
-                let queuedRecord = DownloadJob(
-                    jobID: record.jobID,
-                    trackID: record.trackID,
-                    albumID: record.albumID,
-                    targetRelativePath: record.targetRelativePath,
-                    title: record.title,
-                    artistName: record.artistName,
-                    albumTitle: record.albumTitle,
-                    artworkURL: record.artworkURL,
-                    status: .queued,
-                    progress: record.progress,
-                    retryCount: record.retryCount,
-                    errorMessage: record.errorMessage,
-                    createdAt: record.createdAt,
-                    updatedAt: Date(),
-                )
+                let queuedRecord = record.updating(clearSourceURL: true, status: .queued)
                 downloadStore.upsert(queuedRecord)
                 rehydrateQueuedRecord(queuedRecord)
-            } else if record.status == .waitingForNetwork {
+            case .waitingForNetwork:
                 AppLog.info(self, "Record \(record.trackID) was waiting for network, rehydrating")
                 rehydrateQueuedRecord(record)
-            } else if record.status == .finalizing {
+            case .finalizing:
                 AppLog.info(self, "Record \(record.trackID) was finalizing, resuming finalization")
                 rehydrateFinalizingRecord(record)
-            } else if record.status == .queued {
+            case .queued:
                 AppLog.info(self, "Record \(record.trackID) was queued, rehydrating to waiting")
                 rehydrateQueuedRecord(record)
+            case .failed:
+                break
             }
         }
 
@@ -201,9 +184,7 @@ final class DownloadManager {
                 }
             }
 
-            let albumFolder = sanitizePathComponent(request.albumID)
-            let filename = sanitizePathComponent(request.trackID) + ".m4a"
-            let destPath = "\(albumFolder)/\(filename)"
+            let destPath = paths.inferredRelativePath(for: request.trackID, albumID: request.albumID)
 
             let job = DownloadJob(
                 jobID: UUID().uuidString,
@@ -219,22 +200,12 @@ final class DownloadManager {
             )
             downloadStore.upsert(job)
 
-            let task = ActiveDownloadTask(
-                id: job.jobID,
-                trackID: request.trackID,
+            tasks[request.trackID] = makeTask(
+                from: job,
                 albumID: request.albumID,
-                title: request.title,
-                artistName: request.artistName,
-                albumName: request.albumName,
                 artworkURL: request.artworkURL,
-                destinationRelativePath: destPath,
-                progress: 0,
-                speed: 0,
-                retryCount: 0,
                 state: .waiting,
-                queueOrder: allocateQueueOrder(),
             )
-            tasks[request.trackID] = task
             updateDeferredState(for: request.trackID)
             result.queued += 1
         }
@@ -248,14 +219,10 @@ final class DownloadManager {
     func pauseAll() {
         isPausedAll = true
         var affectedCount = 0
-        for key in tasks.keys {
-            guard let state = tasks[key]?.state else { continue }
-            if state == .downloading {
-                intentionallyPaused.insert(key)
-                tasks[key]?.state = .paused
-                tasks[key]?.speed = 0
-                affectedCount += 1
-            }
+        for key in tasks.keys where tasks[key]?.state == .downloading {
+            tasks[key]?.state = .paused
+            tasks[key]?.speed = 0
+            affectedCount += 1
         }
         AppLog.info(self, "Paused \(affectedCount) downloading tasks")
         DiggerManager.shared.stopAllTasks()
@@ -265,12 +232,9 @@ final class DownloadManager {
     func resumeAll() {
         isPausedAll = false
         var resumedCount = 0
-        for key in tasks.keys {
-            if tasks[key]?.state == .paused {
-                intentionallyPaused.remove(key)
-                tasks[key]?.state = .waiting
-                resumedCount += 1
-            }
+        for key in tasks.keys where tasks[key]?.state == .paused {
+            tasks[key]?.state = .waiting
+            resumedCount += 1
         }
         AppLog.info(self, "Resumed \(resumedCount) paused tasks")
         publishSnapshot()
@@ -281,10 +245,7 @@ final class DownloadManager {
         guard var task = tasks[trackID], task.state == .failed else { return }
         AppLog.info(self, "retryFailed trackID=\(trackID)")
         cleanupLocalAudioArtifacts(for: task)
-        if let url = task.url {
-            hasMarkedDownloading.remove(url)
-            diggerStartedURLs.remove(url)
-        }
+        clearDiggerTracking(for: task.url)
         task.state = .waiting
         task.url = nil
         task.progress = 0
@@ -296,17 +257,6 @@ final class DownloadManager {
         processNextIfNeeded()
     }
 
-    func removeFailed(trackID: String) {
-        guard let task = tasks[trackID], task.state == .failed else { return }
-        AppLog.info(self, "removeFailed trackID=\(trackID)")
-        cleanupLocalAudioArtifacts(for: task)
-        intentionallyPaused.remove(trackID)
-        cellularAllowedTrackIDs.remove(trackID)
-        tasks.removeValue(forKey: trackID)
-        downloadStore.deleteRecords(trackIDs: [trackID])
-        publishSnapshot()
-    }
-
     func cancelTask(trackID: String) {
         guard let task = tasks[trackID] else { return }
         AppLog.info(self, "cancelTask trackID=\(trackID) state=\(task.state)")
@@ -315,11 +265,9 @@ final class DownloadManager {
             // seed would wedge a later re-download of the same URL. Cancel for
             // real so the seed is torn down.
             DiggerManager.shared.cancelTask(for: url)
-            hasMarkedDownloading.remove(url)
-            diggerStartedURLs.remove(url)
+            clearDiggerTracking(for: url)
         }
         cleanupLocalAudioArtifacts(for: task)
-        intentionallyPaused.remove(trackID)
         cellularAllowedTrackIDs.remove(trackID)
         tasks.removeValue(forKey: trackID)
         downloadStore.deleteRecords(trackIDs: [trackID])
@@ -347,5 +295,66 @@ final class DownloadManager {
         }
         publishSnapshot()
         processNextIfNeeded()
+    }
+
+    func makeTask(
+        from record: DownloadJob,
+        destPath: String? = nil,
+        albumID: String? = nil,
+        artworkURL: URL?,
+        state: ActiveDownloadTask.State,
+        progress: Double = 0,
+        lastError: String? = nil,
+    ) -> ActiveDownloadTask {
+        let resolvedDestPath = destPath ?? record.targetRelativePath
+        return ActiveDownloadTask(
+            id: record.jobID,
+            trackID: record.trackID,
+            albumID: albumID ?? (resolvedDestPath as NSString).deletingLastPathComponent,
+            title: record.title,
+            artistName: record.artistName,
+            albumName: record.albumTitle,
+            artworkURL: artworkURL,
+            destinationRelativePath: resolvedDestPath,
+            progress: progress,
+            speed: 0,
+            retryCount: record.retryCount,
+            state: state,
+            lastError: lastError,
+            queueOrder: allocateQueueOrder(),
+        )
+    }
+
+    func clearDiggerTracking(for url: URL?) {
+        guard let url else { return }
+        hasMarkedDownloading.remove(url)
+        diggerStartedURLs.remove(url)
+    }
+}
+
+extension DownloadJob {
+    nonisolated func updating(
+        targetRelativePath: String? = nil,
+        clearSourceURL: Bool = false,
+        status: DownloadJobStatus? = nil,
+        progress: Double? = nil,
+    ) -> DownloadJob {
+        DownloadJob(
+            jobID: jobID,
+            trackID: trackID,
+            albumID: albumID,
+            targetRelativePath: targetRelativePath ?? self.targetRelativePath,
+            sourceURL: clearSourceURL ? nil : sourceURL,
+            title: title,
+            artistName: artistName,
+            albumTitle: albumTitle,
+            artworkURL: artworkURL,
+            status: status ?? self.status,
+            progress: progress ?? self.progress,
+            retryCount: retryCount,
+            errorMessage: errorMessage,
+            createdAt: createdAt,
+            updatedAt: Date(),
+        )
     }
 }

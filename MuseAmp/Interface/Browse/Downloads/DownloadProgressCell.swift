@@ -1,10 +1,9 @@
+import MuseAmpDatabaseKit
 import SnapKit
 import UIKit
 
 @MainActor
 final class DownloadProgressCell: TableBaseCell {
-    static let reuseID = "DownloadProgressCell"
-
     private let artworkView: MuseAmpImageView = {
         let view = MuseAmpImageView()
         view.configure(placeholder: "music.note", cornerRadius: 6)
@@ -58,15 +57,46 @@ final class DownloadProgressCell: TableBaseCell {
         currentProgress = 0
     }
 
-    func update(with content: AMDownloadProgressContent, animated: Bool = false) {
-        titleLabel.text = content.title
-        subtitleLabel.text = content.subtitle
-        subtitleLabel.textColor = content.isFailed ? .systemRed : .secondaryLabel
-        progressLabel.text = content.progressText
-        progressLabel.textColor = content.isFailed ? .systemRed : .tintColor
-        artworkView.loadImage(url: content.artworkURL)
+    func update(with task: ActiveDownloadTask, animated: Bool = false) {
+        let status: String? = switch task.state {
+        case .waiting:
+            String(localized: "Waiting…")
+        case .waitingForNetwork:
+            String(localized: "Waiting for Network…")
+        case .resolving:
+            String(localized: "Preparing…")
+        case .finalizing:
+            String(localized: "Finalizing…")
+        case .paused:
+            String(localized: "Paused")
+        case .failed:
+            task.lastError?.nilIfEmpty ?? String(localized: "Failed")
+        case .downloading:
+            task.speed > 0
+                ? "\(ByteCountFormatter.string(fromByteCount: task.speed, countStyle: .file))/s"
+                : nil
+        }
 
-        currentProgress = content.progress
+        let progressText: String = switch task.state {
+        case .waiting, .waitingForNetwork:
+            ""
+        case .resolving, .finalizing:
+            "…"
+        case .failed:
+            "!"
+        case .downloading, .paused:
+            task.progress >= 0 ? "\(Int(task.progress * 100))%" : ""
+        }
+
+        let isFailed = task.state == .failed
+        titleLabel.text = task.title.sanitizedTrackTitle
+        subtitleLabel.text = [task.artistName, status].compactMap(\.self).joinedForDisplay
+        subtitleLabel.textColor = isFailed ? .systemRed : .secondaryLabel
+        progressLabel.text = progressText
+        progressLabel.textColor = isFailed ? .systemRed : .tintColor
+        artworkView.loadImage(url: task.artworkURL)
+
+        currentProgress = task.progress
         setNeedsLayout()
         if animated {
             Interface.smoothSpringAnimate { self.layoutIfNeeded() }

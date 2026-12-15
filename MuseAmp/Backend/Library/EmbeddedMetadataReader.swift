@@ -5,7 +5,7 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AVFoundation
+@preconcurrency import AVFoundation
 import Foundation
 import MuseAmpDatabaseKit
 
@@ -16,8 +16,7 @@ final nonisolated class EmbeddedMetadataReader: @unchecked Sendable {
             AppLog.warning(self, "extractArtwork unable to load commonMetadata for '\(fileURL.path)'")
             return nil
         }
-        for item in items {
-            guard AVMetadataHelper.matches(item, tokens: ["artwork", "coverart"]) else { continue }
+        for item in items where AVMetadataHelper.isArtwork(item) {
             if let data = try? await item.load(.dataValue), !data.isEmpty {
                 return data
             }
@@ -50,8 +49,7 @@ final nonisolated class EmbeddedMetadataReader: @unchecked Sendable {
     }
 
     func extractLyrics(from metadataItems: [AVMetadataItem]) async -> String? {
-        nonisolated(unsafe) let items = metadataItems
-        return await lyricsStringValue(in: items)
+        await AVMetadataHelper.firstString(in: metadataItems, where: AVMetadataHelper.isLyrics)
     }
 
     func makeTrackRecord(
@@ -61,24 +59,54 @@ final nonisolated class EmbeddedMetadataReader: @unchecked Sendable {
         albumID: String?,
         fileSize: Int64,
         modifiedAt: Date,
+        asset: AVURLAsset? = nil,
+        metadataItems: [AVMetadataItem]? = nil,
     ) async throws -> AudioTrackRecord {
         try validateFileIsReadable(at: fileURL)
-        let asset = AVURLAsset(url: fileURL)
-        let durationSeconds = try await validatePlayability(of: asset, fileURL: fileURL)
-        let metadataItems = try await AVMetadataHelper.collectMetadataItems(from: asset)
+        let resolvedAsset = asset ?? AVURLAsset(url: fileURL)
+        let durationSeconds = try await validatePlayability(of: resolvedAsset, fileURL: fileURL)
+        let resolvedMetadataItems: [AVMetadataItem] = if let metadataItems {
+            metadataItems
+        } else {
+            try await AVMetadataHelper.collectMetadataItems(from: resolvedAsset)
+        }
         let fileName = fileURL.deletingPathExtension().lastPathComponent
-        let title = await stringValue(in: metadataItems, matching: ["title", "songName"]) ?? fileName
-        let artist = await stringValue(in: metadataItems, matching: ["artist"]) ?? String(localized: "Unknown Artist")
-        let album = await stringValue(in: metadataItems, matching: ["albumName", "album"]) ?? String(localized: "Unknown Album")
+        let title = await AVMetadataHelper.firstString(
+            in: resolvedMetadataItems,
+            matching: ["title", "songName"],
+            includeRawStringValue: true,
+        ) ?? fileName
+        let artist = await AVMetadataHelper.firstString(
+            in: resolvedMetadataItems,
+            matching: ["artist"],
+            includeRawStringValue: true,
+        ) ?? String(localized: "Unknown Artist")
+        let album = await AVMetadataHelper.firstString(
+            in: resolvedMetadataItems,
+            matching: ["albumName", "album"],
+            includeRawStringValue: true,
+        ) ?? String(localized: "Unknown Album")
 
-        let albumArtist = await AVMetadataHelper.albumArtistName(in: metadataItems)
-        let trackNumber = await AVMetadataHelper.trackNumber(in: metadataItems)
-        let discNumber = await AVMetadataHelper.discNumber(in: metadataItems)
-        let genre = await stringValue(in: metadataItems, matching: ["genre"])
-        let composer = await stringValue(in: metadataItems, matching: ["composer", "creator"])
-        let releaseDate = await releaseDate(in: metadataItems)
-        let hasEmbeddedLyrics = await hasStringMetadata(in: metadataItems, matching: ["lyrics"])
-        let hasEmbeddedArtwork = await hasArtwork(in: metadataItems)
+        let albumArtist = await AVMetadataHelper.albumArtistName(in: resolvedMetadataItems)
+        let trackNumber = await AVMetadataHelper.trackNumber(in: resolvedMetadataItems)
+        let discNumber = await AVMetadataHelper.discNumber(in: resolvedMetadataItems)
+        let genre = await AVMetadataHelper.firstString(
+            in: resolvedMetadataItems,
+            matching: ["genre"],
+            includeRawStringValue: true,
+        )
+        let composer = await AVMetadataHelper.firstString(
+            in: resolvedMetadataItems,
+            matching: ["composer", "creator"],
+            includeRawStringValue: true,
+        )
+        let releaseDate = await releaseDate(in: resolvedMetadataItems)
+        let hasEmbeddedLyrics = await AVMetadataHelper.firstString(
+            in: resolvedMetadataItems,
+            matching: ["lyrics"],
+            includeRawStringValue: true,
+        ) != nil
+        let hasEmbeddedArtwork = await AVMetadataHelper.containsArtwork(in: resolvedMetadataItems)
 
         return AudioTrackRecord(
             trackID: trackID,
@@ -143,66 +171,20 @@ private nonisolated extension EmbeddedMetadataReader {
         return durationSeconds
     }
 
-    func stringValue(in items: [AVMetadataItem], matching tokens: [String]) async -> String? {
-        let loweredTokens = tokens.map { $0.lowercased() }
-        for item in items {
-            guard AVMetadataHelper.matches(item, tokens: loweredTokens) else { continue }
-            if let value = try? await item.load(.stringValue)?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !value.isEmpty
-            {
-                return value
-            }
-            if let value = try? await item.load(.value) as? String {
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    return trimmed
-                }
-            }
-        }
-        return nil
-    }
-
     func releaseDate(in items: [AVMetadataItem]) async -> String? {
-        if let value = await stringValue(in: items, matching: ["releaseDate", "creationDate", "date"]) {
+        if let value = await AVMetadataHelper.firstString(
+            in: items,
+            matching: ["releaseDate", "creationDate", "date"],
+            includeRawStringValue: true,
+        ) {
             return value
         }
 
-        for item in items {
-            guard AVMetadataHelper.matches(item, tokens: ["creationdate", "releasedate", "date"]) else { continue }
+        for item in items where AVMetadataHelper.matches(item, tokens: ["creationdate", "releasedate", "date"]) {
             if let date = try? await item.load(.dateValue) {
                 return ISO8601DateFormatter().string(from: date)
             }
         }
         return nil
-    }
-
-    func hasStringMetadata(in items: [AVMetadataItem], matching tokens: [String]) async -> Bool {
-        await stringValue(in: items, matching: tokens) != nil
-    }
-
-    func lyricsStringValue(in items: [AVMetadataItem]) async -> String? {
-        for item in items {
-            guard AVMetadataHelper.isLyrics(item) else { continue }
-            if let value = try? await item.load(.stringValue)?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !value.isEmpty
-            {
-                return value
-            }
-        }
-        return nil
-    }
-
-    func hasArtwork(in items: [AVMetadataItem]) async -> Bool {
-        for item in items {
-            if AVMetadataHelper.matches(item, tokens: ["artwork", "coverart"]) {
-                let hasData = await (try? item.load(.dataValue)) != nil
-                let hasValue = await (try? item.load(.value)) != nil
-                if hasData || hasValue {
-                    return true
-                }
-            }
-        }
-        return false
     }
 }

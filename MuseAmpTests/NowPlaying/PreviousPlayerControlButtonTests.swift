@@ -70,11 +70,8 @@ struct PreviousPlayerControlButtonTests {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
-        let apiClient = try APIClient(baseURL: #require(URL(string: "https://example.com")))
         let controller = PlaybackController(
-            apiClient: apiClient,
             database: database,
-            downloadStore: DownloadStore(database: database, paths: locations),
             metadataReader: EmbeddedMetadataReader(),
             paths: locations,
             playlistStore: PlaylistStore(database: database),

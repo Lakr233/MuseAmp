@@ -5,24 +5,15 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import SubsonicClientKit
-#if canImport(ConfigurableKit)
-    import ConfigurableKit
-#endif
 import Foundation
-
-private struct APIClientConfiguration {
-    let baseURL: URL
-    let username: String
-    let password: String
-}
+import SubsonicClientKit
 
 final class APIClient: @unchecked Sendable {
     private let defaultBaseURL: URL
     private let session: URLSession
     private let stateLock = NSLock()
 
-    private nonisolated(unsafe) var configuration: APIClientConfiguration
+    private nonisolated(unsafe) var configuration: SubsonicConfiguration
     private nonisolated(unsafe) var service: SubsonicMusicService
 
     nonisolated var baseURL: URL {
@@ -44,12 +35,7 @@ final class APIClient: @unchecked Sendable {
 
         let configuration = Self.resolveConfiguration(defaultBaseURL: baseURL)
         self.configuration = configuration
-        service = SubsonicMusicService(
-            baseURL: configuration.baseURL,
-            username: configuration.username,
-            password: configuration.password,
-            session: session,
-        )
+        service = Self.makeService(for: configuration, session: session)
     }
 
     nonisolated func performRequest(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -57,119 +43,66 @@ final class APIClient: @unchecked Sendable {
     }
 
     nonisolated func ping() async throws {
-        AppLog.verbose(self, "ping baseURL=\(baseURL.absoluteString)")
-        do {
+        try await performLogged("ping", details: "baseURL=\(baseURL.absoluteString)", success: { _ in "succeeded" }) {
             try await synchronizedState().service.ping()
-            AppLog.info(self, "ping succeeded")
-        } catch {
-            AppLog.error(self, "ping failed error=\(error)")
-            throw error
         }
     }
 
     nonisolated func searchSongs(query: String, limit: Int, offset: Int) async throws -> [CatalogSong] {
-        AppLog.verbose(self, "searchSongs query=\(query) limit=\(limit) offset=\(offset)")
-        let service = synchronizedState().service
-        do {
-            let response = try await service.search(
-                query: query,
-                type: .song,
-                limit: limit,
-                offset: offset,
-                cacheSearchResponses: true,
-                prefetchSongMetadata: false,
-            )
-            let songs = response.results.songs?.data ?? []
-            AppLog.info(self, "searchSongs returned \(songs.count) results")
-            return songs
-        } catch {
-            AppLog.error(self, "searchSongs failed query=\(query) error=\(error)")
-            throw error
+        try await search("searchSongs", type: .song, query: query, limit: limit, offset: offset) {
+            $0.results.songs?.data ?? []
         }
     }
 
     nonisolated func searchAlbums(query: String, limit: Int, offset: Int) async throws -> [CatalogAlbum] {
-        AppLog.verbose(self, "searchAlbums query=\(query) limit=\(limit) offset=\(offset)")
-        let service = synchronizedState().service
-        do {
-            let response = try await service.search(
-                query: query,
-                type: .album,
-                limit: limit,
-                offset: offset,
-                cacheSearchResponses: true,
-                prefetchSongMetadata: false,
-            )
-            let albums = response.results.albums?.data ?? []
-            AppLog.info(self, "searchAlbums returned \(albums.count) results")
-            return albums
-        } catch {
-            AppLog.error(self, "searchAlbums failed query=\(query) error=\(error)")
-            throw error
+        try await search("searchAlbums", type: .album, query: query, limit: limit, offset: offset) {
+            $0.results.albums?.data ?? []
         }
     }
 
     nonisolated func album(id: String) async throws -> CatalogAlbum? {
-        AppLog.verbose(self, "album id=\(id)")
-        do {
-            let response = try await synchronizedState().service.album(id: id)
-            AppLog.info(self, "album id=\(id) found=\(response.firstAlbum != nil)")
-            return response.firstAlbum
-        } catch {
-            AppLog.error(self, "album failed id=\(id) error=\(error)")
-            throw error
+        try await performLogged(
+            "album",
+            details: "id=\(id)",
+            errorDetails: "id=\(id)",
+            success: { "id=\(id) found=\($0 != nil)" },
+        ) {
+            try await synchronizedState().service.album(id: id).firstAlbum
         }
     }
 
     nonisolated func song(id: String) async throws -> CatalogSong? {
-        AppLog.verbose(self, "song id=\(id)")
-        do {
-            let response = try await synchronizedState().service.song(id: id)
-            AppLog.info(self, "song id=\(id) found=\(response.firstSong != nil)")
-            return response.firstSong
-        } catch {
-            AppLog.error(self, "song failed id=\(id) error=\(error)")
-            throw error
+        try await performLogged(
+            "song",
+            details: "id=\(id)",
+            errorDetails: "id=\(id)",
+            success: { "id=\(id) found=\($0 != nil)" },
+        ) {
+            try await synchronizedState().service.song(id: id).firstSong
         }
     }
 
     /// Pass `bypassCache` to ask the server again instead of returning the
     /// lyrics response cached earlier in this session (Reload, Rebuild).
     nonisolated func lyrics(id: String, bypassCache: Bool = false) async throws -> String {
-        AppLog.verbose(self, "lyrics id=\(id) bypassCache=\(bypassCache)")
-        do {
-            let response = try await synchronizedState().service.lyrics(id: id, bypassCache: bypassCache)
-            AppLog.info(self, "lyrics id=\(id) length=\(response.lyrics.count)")
-            return response.lyrics
-        } catch {
-            AppLog.error(self, "lyrics failed id=\(id) error=\(error)")
-            throw error
+        try await performLogged(
+            "lyrics",
+            details: "id=\(id) bypassCache=\(bypassCache)",
+            errorDetails: "id=\(id)",
+            success: { "id=\(id) length=\($0.count)" },
+        ) {
+            try await synchronizedState().service.lyrics(id: id, bypassCache: bypassCache).lyrics
         }
     }
 
     nonisolated func playback(id: String) async throws -> PlaybackInfo {
-        AppLog.verbose(self, "playback id=\(id)")
-        let state = synchronizedState()
-        do {
-            var info = try await state.service.playback(id: id)
-            if !info.playbackURL.hasPrefix("http") {
-                let resolved = state.baseURL.appendingPathComponent(info.playbackURL)
-                info = PlaybackInfo(
-                    playbackURL: resolved.absoluteString,
-                    size: info.size,
-                    title: info.title,
-                    artist: info.artist,
-                    artistID: info.artistID,
-                    album: info.album,
-                    albumID: info.albumID,
-                    codec: info.codec,
-                )
-            }
-            AppLog.info(self, "playback id=\(id) codec=\(info.codec)")
-            return info
-        } catch {
-            AppLog.error(self, "playback failed id=\(id) error=\(error)")
-            throw error
+        try await performLogged(
+            "playback",
+            details: "id=\(id)",
+            errorDetails: "id=\(id)",
+            success: { "id=\(id) codec=\($0.codec)" },
+        ) {
+            try await synchronizedState().service.playback(id: id)
         }
     }
 
@@ -206,6 +139,51 @@ final class APIClient: @unchecked Sendable {
 }
 
 private extension APIClient {
+    nonisolated func performLogged<T>(
+        _ operation: String,
+        details: String? = nil,
+        errorDetails: String? = nil,
+        success: (T) -> String,
+        work: () async throws -> T,
+    ) async throws -> T {
+        let entrySuffix = details.map { " \($0)" } ?? ""
+        AppLog.verbose(self, "\(operation)\(entrySuffix)")
+        do {
+            let result = try await work()
+            AppLog.info(self, "\(operation) \(success(result))")
+            return result
+        } catch {
+            let failureSuffix = errorDetails.map { " \($0)" } ?? ""
+            AppLog.error(self, "\(operation) failed\(failureSuffix) error=\(error)")
+            throw error
+        }
+    }
+
+    nonisolated func search<T>(
+        _ operation: String,
+        type: SearchType,
+        query: String,
+        limit: Int,
+        offset: Int,
+        extract: (SearchResponse) -> [T],
+    ) async throws -> [T] {
+        try await performLogged(
+            operation,
+            details: "query=\(query) limit=\(limit) offset=\(offset)",
+            errorDetails: "query=\(query)",
+            success: { "returned \($0.count) results" },
+        ) {
+            let response = try await synchronizedState().service.search(
+                query: query,
+                type: type,
+                limit: limit,
+                offset: offset,
+                cacheSearchResponses: true,
+            )
+            return extract(response)
+        }
+    }
+
     nonisolated func synchronizedState() -> (baseURL: URL, service: SubsonicMusicService) {
         stateLock.withLock {
             refreshConfigurationIfNeededLocked()
@@ -215,19 +193,19 @@ private extension APIClient {
 
     nonisolated func refreshConfigurationIfNeededLocked() {
         let latestConfiguration = Self.resolveConfiguration(defaultBaseURL: defaultBaseURL)
-        guard latestConfiguration.baseURL != configuration.baseURL
-            || latestConfiguration.username != configuration.username
-            || latestConfiguration.password != configuration.password
-        else {
+        guard latestConfiguration != configuration else {
             return
         }
 
         configuration = latestConfiguration
-        rebuildServiceLocked()
+        service = Self.makeService(for: latestConfiguration, session: session)
     }
 
-    nonisolated func rebuildServiceLocked() {
-        service = SubsonicMusicService(
+    nonisolated static func makeService(
+        for configuration: SubsonicConfiguration,
+        session: URLSession,
+    ) -> SubsonicMusicService {
+        SubsonicMusicService(
             baseURL: configuration.baseURL,
             username: configuration.username,
             password: configuration.password,
@@ -235,12 +213,8 @@ private extension APIClient {
         )
     }
 
-    nonisolated static func resolveConfiguration(defaultBaseURL: URL) -> APIClientConfiguration {
-        let configured = AppPreferences.currentSubsonicConfiguration
-        return APIClientConfiguration(
-            baseURL: configured?.baseURL ?? defaultBaseURL,
-            username: configured?.username ?? "",
-            password: configured?.password ?? "",
-        )
+    nonisolated static func resolveConfiguration(defaultBaseURL: URL) -> SubsonicConfiguration {
+        AppPreferences.currentSubsonicConfiguration
+            ?? SubsonicConfiguration(baseURL: defaultBaseURL, username: "", password: "")
     }
 }
