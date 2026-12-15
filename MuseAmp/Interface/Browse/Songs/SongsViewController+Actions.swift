@@ -8,7 +8,9 @@ import UIKit
 
 extension SongsViewController {
     func selectedTracks() -> [AudioTrackRecord] {
-        selectedPrimaryIdentifiers().compactMap { tracksByID[$0] }
+        (tableView.indexPathsForSelectedRows ?? []).compactMap {
+            dataSource.itemIdentifier(for: $0).flatMap(track(for:))
+        }
     }
 
     func selectedPlaylistEntries() -> [PlaylistEntry] {

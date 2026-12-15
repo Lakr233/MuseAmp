@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+import LNPopupController
 @testable import MuseAmp
 import MuseAmpDatabaseKit
 @testable import MuseAmpPlayerKit
@@ -384,6 +385,128 @@ struct RepoInvariantsTests {
 
         #expect(registered.contains("com.apple.m4a-audio"))
         #expect(registered.subtracting(allowed).isEmpty)
+    }
+
+    // MARK: - Search Multi-Select & Popup Dismissal
+
+    @Test
+    func `SongsViewController selectedTracks includes selected search result rows`() throws {
+        try withEnvironment { _, environment in
+            let controller = SongsViewController(environment: environment)
+            controller.loadViewIfNeeded()
+
+            let primary = makeMockTrack(trackID: "primary-1", title: "Primary")
+            let searchOnly = makeMockTrack(trackID: "search-1", title: "Search Only")
+            controller.allTracks = [primary]
+            controller.tracksByID = [primary.trackID: primary]
+            controller.searchTracksByID = [searchOnly.trackID: searchOnly]
+
+            controller.applyListSnapshot(
+                section: .searchResults,
+                items: [.primary(primary.trackID), .searchResult(searchOnly.trackID)],
+                animatingDifferences: false,
+            )
+            controller.setEditing(true, animated: false)
+            controller.tableView.selectRow(at: IndexPath(row: 0, section: 0), animated: false, scrollPosition: .none)
+            controller.tableView.selectRow(at: IndexPath(row: 1, section: 0), animated: false, scrollPosition: .none)
+
+            #expect(Set(controller.selectedTracks().map(\.trackID)) == Set(["primary-1", "search-1"]))
+        }
+    }
+
+    @Test
+    func `PlaybackPopupCoordinator dismisses bar during paging cooldown and honors dismissesWhenOpen`() async throws {
+        try await withAsyncEnvironment { _, environment in
+            let scene = try #require(
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            )
+
+            @MainActor
+            func makeHostedCoordinator(
+                dismissesWhenOpen: Bool,
+                onOpenStateChanged: @escaping (_ isOpen: Bool, _ isFinished: Bool) -> Void = { _, _ in },
+            ) -> (UIWindow, UIViewController, PlaybackPopupCoordinator<UIViewController>) {
+                let window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+                let container = UIViewController()
+                window.rootViewController = container
+                window.isHidden = false
+                let coordinator = PlaybackPopupCoordinator<UIViewController>(
+                    environment: environment,
+                    container: container,
+                    presenter: container,
+                    dismissesWhenOpen: dismissesWhenOpen,
+                    isActive: { true },
+                    makeContent: { UIViewController() },
+                    prepareContentForOpen: { _ in },
+                    activeNavigationController: { nil },
+                    onOpenStateChanged: onOpenStateChanged,
+                )
+                container.popupPresentationDelegate = coordinator
+                return (window, container, coordinator)
+            }
+
+            // Clearing the track during the 500 ms paging cooldown still dismisses the bar.
+            do {
+                let (window, container, coordinator) = makeHostedCoordinator(dismissesWhenOpen: false)
+                defer {
+                    coordinator.unbind()
+                    window.isHidden = true
+                    window.rootViewController = nil
+                }
+                coordinator.present(openFullscreen: false, animated: false)
+                try #require(container.popupPresentationState == .barPresented)
+
+                let previous = LNPopupItem()
+                previous.userInfo = ["queueIndex": 0]
+                let next = LNPopupItem()
+                next.userInfo = ["queueIndex": 1]
+                coordinator.popupBar(container.popupBar, didDisplay: next, previous: previous)
+
+                coordinator.syncPresentation(with: .empty)
+                var attempts = 0
+                while container.popupPresentationState != .barHidden, attempts < 80 {
+                    attempts += 1
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(container.popupPresentationState == .barHidden)
+            }
+
+            // Compact (`dismissesWhenOpen: false`) keeps an open popup open; relaxed (`true`) dismisses it.
+            for dismissesWhenOpen in [false, true] {
+                var openStateEvents: [(isOpen: Bool, isFinished: Bool)] = []
+                let (window, container, coordinator) = makeHostedCoordinator(
+                    dismissesWhenOpen: dismissesWhenOpen,
+                ) { isOpen, isFinished in
+                    openStateEvents.append((isOpen, isFinished))
+                }
+                defer {
+                    coordinator.unbind()
+                    window.isHidden = true
+                    window.rootViewController = nil
+                }
+                coordinator.present(openFullscreen: true, animated: false)
+                try #require(container.popupPresentationState == .open)
+                openStateEvents.removeAll()
+
+                coordinator.syncPresentation(with: .empty)
+                if dismissesWhenOpen {
+                    var attempts = 0
+                    while container.popupPresentationState != .barHidden, attempts < 80 {
+                        attempts += 1
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    #expect(container.popupPresentationState == .barHidden)
+                    #expect(!coordinator.isOpen)
+                } else {
+                    // Wait past LNPopupController's 0.5 s close transition so an erroneous
+                    // animated dismiss cannot hide behind a stale public presentation state.
+                    try await Task.sleep(for: .milliseconds(750))
+                    #expect(container.popupPresentationState == .open)
+                    #expect(!openStateEvents.contains { !$0.isOpen })
+                }
+            }
+        }
     }
 
     // MARK: - Helpers

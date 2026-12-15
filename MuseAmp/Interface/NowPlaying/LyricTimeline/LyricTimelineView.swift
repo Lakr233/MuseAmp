@@ -74,7 +74,8 @@ final class LyricTimelineView: UIView {
     }()
 
     var cancellables: Set<AnyCancellable> = []
-    let lyricsPhaseSubject = CurrentValueSubject<LyricsPhase, Never>(.pending)
+    let lyricsPhaseSubject = CurrentValueSubject<(trackID: String?, phase: LyricsPhase), Never>((nil, .pending))
+    let playbackTimeResetSubject = PassthroughSubject<TimeInterval, Never>()
     let focusSubject = PassthroughSubject<Void, Never>()
     let interactionSubject = PassthroughSubject<Void, Never>()
     var lyricsLoadTask: Task<Void, Never>?

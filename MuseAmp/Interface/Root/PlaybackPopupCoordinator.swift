@@ -41,6 +41,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
     private let extraLyricsActions: () -> [UIMenuElement]
     private let onOpenStateChanged: (_ isOpen: Bool, _ isFinished: Bool) -> Void
     private let animatesInitialPresentation: Bool
+    private let dismissesWhenOpen: Bool
 
     private(set) var contentViewController: Content?
     private(set) var isOpen = false
@@ -75,6 +76,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
         container: UIViewController,
         presenter: UIViewController,
         animatesInitialPresentation: Bool = true,
+        dismissesWhenOpen: Bool = false,
         isActive: @escaping () -> Bool,
         makeContent: @escaping () -> Content,
         prepareContentForOpen: @escaping (Content) -> Void,
@@ -86,6 +88,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
         self.container = container
         self.presenter = presenter
         self.animatesInitialPresentation = animatesInitialPresentation
+        self.dismissesWhenOpen = dismissesWhenOpen
         self.isActive = isActive
         self.makeContent = makeContent
         self.prepareContentForOpen = prepareContentForOpen
@@ -180,19 +183,27 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
 
     func syncPresentation(with snapshot: PlaybackSnapshot) {
         guard isActive(), let container else { return }
+
+        guard snapshot.currentTrack != nil else {
+            pagingCooldownTask?.cancel()
+            pagingCooldownTask = nil
+            if !dismissesWhenOpen {
+                updateItem(using: snapshot)
+            }
+            let state = container.popupPresentationState
+            let shouldDismiss = dismissesWhenOpen ? state != .barHidden : state == .barPresented
+            if shouldDismiss {
+                container.dismissPopupBar(animated: true)
+            }
+            return
+        }
+
         guard pagingCooldownTask == nil else {
             updateProgress(using: snapshot)
             return
         }
 
         updateItem(using: snapshot)
-
-        guard snapshot.currentTrack != nil else {
-            if container.popupPresentationState == .barPresented {
-                container.dismissPopupBar(animated: true)
-            }
-            return
-        }
 
         let animated = animatesInitialPresentation || container.popupPresentationState != .barHidden
         present(openFullscreen: false, animated: animated)
@@ -318,9 +329,9 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
             } catch {
                 return
             }
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             pagingCooldownTask = nil
-            updateItem(using: environment.playbackController.snapshot)
+            syncPresentation(with: environment.playbackController.snapshot)
         }
         environment.playbackController.skipToQueueTrack(at: newIndex)
     }

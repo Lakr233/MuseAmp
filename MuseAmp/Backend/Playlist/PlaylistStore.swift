@@ -30,7 +30,7 @@ nonisolated enum LikedToggleResult: Equatable {
 }
 
 extension Notification.Name {
-    static let playlistsDidChange = Notification.Name("amusic.playlistsDidChange")
+    nonisolated static let playlistsDidChange = Notification.Name("amusic.playlistsDidChange")
 }
 
 final class PlaylistStore {

@@ -145,6 +145,7 @@ class MainController: UIViewController {
             container: popupContainerController,
             presenter: self,
             animatesInitialPresentation: false,
+            dismissesWhenOpen: true,
             isActive: { [weak self] in
                 guard let self else { return false }
                 return currentLayoutMode != .compact

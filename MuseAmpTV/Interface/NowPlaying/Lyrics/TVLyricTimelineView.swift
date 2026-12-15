@@ -136,7 +136,9 @@ final class TVLyricTimelineView: UIView {
         interactionSubject
             .delay(for: .seconds(Layout.userInteractionCooldown + 0.1), scheduler: DispatchQueue.main)
             .sink { [weak self] in
-                guard let self, Date() >= userInteractionDeadline else { return }
+                // Date's >= and <= are back-deployed in the tvOS 27.2 SDK and resolve to a
+                // missing symbol on tvOS 27.2 betas; compare the interval instead.
+                guard let self, userInteractionDeadline.timeIntervalSinceNow <= 0 else { return }
                 setFadeAlpha(1, duration: 1.0)
             }
             .store(in: &cancellables)
@@ -266,7 +268,9 @@ final class TVLyricTimelineView: UIView {
     // MARK: - Scroll Helpers
 
     private func focusCurrentLine() {
-        guard Date() >= userInteractionDeadline,
+        // Date's >= and <= are back-deployed in the tvOS 27.2 SDK and resolve to a
+        // missing symbol on tvOS 27.2 betas; compare the interval instead.
+        guard userInteractionDeadline.timeIntervalSinceNow <= 0,
               tableView.bounds.height > 0,
               let activeRow = items.firstIndex(where: {
                   if case let .line(_, _, isActive) = $0 {

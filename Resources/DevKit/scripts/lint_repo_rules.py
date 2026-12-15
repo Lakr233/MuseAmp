@@ -8,7 +8,6 @@ interpolations (`\\(...)` / `\\#(...)`) stays visible to identifier checks.
 
 Usage:
   python3 ./Resources/DevKit/scripts/lint_repo_rules.py
-  python3 ./Resources/DevKit/scripts/lint_repo_rules.py --include-docs
   python3 ./Resources/DevKit/scripts/lint_repo_rules.py --rule no-swiftui
   python3 ./Resources/DevKit/scripts/lint_repo_rules.py --list-rules
   python3 ./Resources/DevKit/scripts/lint_repo_rules.py --self-test
@@ -423,9 +422,8 @@ def parse_static_swift_string(text: str, start: int) -> tuple[str, int] | None:
 
 
 class RepoContext:
-    def __init__(self, root: Path, include_docs: bool = False) -> None:
+    def __init__(self, root: Path) -> None:
         self.root = root.resolve()
-        self.include_docs = include_docs
         self._swift_cache: dict[str, SwiftText] = {}
         self._swift_dir_cache: dict[str, list[str]] = {}
         self._tv_symlink_targets: frozenset[str] | None = None
@@ -800,14 +798,8 @@ def rule_info_plist_document_types(ctx: RepoContext) -> list[Violation]:
 
 
 def rule_no_phantom_interfacekit(ctx: RepoContext) -> list[Violation]:
-    # AGENTS.md (and CLAUDE.md symlink) still reference the removed package name
-    # until Workflow 4 prunes AGENTS.md. Pass --include-docs to check them too.
-    scan_paths: list[str] = list(PHANTOM_SCAN_PATHS)
-    skip = frozenset({SELF_REL_PATH})
-    if ctx.include_docs:
-        scan_paths.append("AGENTS.md")
-    else:
-        skip = frozenset({SELF_REL_PATH, "AGENTS.md", "CLAUDE.md"})
+    scan_paths: list[str] = [*PHANTOM_SCAN_PATHS, "AGENTS.md"]
+    skip = frozenset({SELF_REL_PATH, "CLAUDE.md"})
 
     violations: list[Violation] = []
     for rel_p in ctx.iter_text_files(scan_paths, skip_rel_files=skip):
@@ -1189,6 +1181,64 @@ def rule_notification_namespace(ctx: RepoContext) -> list[Violation]:
                         f'Notification.Name("{value}") must start with `"amusic."`.',
                     )
                 )
+    return violations
+
+
+def rule_notification_name_nonisolated(ctx: RepoContext) -> list[Violation]:
+    # Under Swift 6 default @MainActor isolation, `Notification.Name` constants
+    # referenced from `deinit` (e.g. `removeObserver`) must be `nonisolated`.
+    pat = re.compile(
+        r"(?:^|[;{}])(?P<prefix>[^\n;{}]*)\bstatic\s+let\s+(?P<name>\w+)\s*"
+        r"(?:"
+        r"(?::\s*(?:Foundation\.)?Notification\.Name\s*)?=\s*(?:Foundation\.)?Notification\.Name(?:\.init)?\s*\("
+        r"|:\s*(?:Foundation\.)?Notification\.Name\s*=\s*\.init\s*\("
+        r")",
+        re.M,
+    )
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files(*APP_TARGETS):
+        st = ctx.swift(rel_path)
+        for m in pat.finditer(st.code_only):
+            prefix = m.group("prefix")
+            if re.search(r"\bnonisolated\b", prefix):
+                continue
+            violations.append(
+                Violation(
+                    "notification-name-nonisolated",
+                    rel_path,
+                    st.line_of(m.start("name")),
+                    f"Mark `Notification.Name.{m.group('name')}` as `nonisolated static let` so `deinit` and nonisolated callers can reference it.",
+                )
+            )
+    return violations
+
+
+def rule_table_cell_inherits_tablebasecell(ctx: RepoContext) -> list[Violation]:
+    pat = re.compile(r"\bclass\s+(?P<name>\w+)\s*(?:<[^>]*>\s*)?:\s*(?:UIKit\.)?UITableViewCell\b")
+    exempt = frozenset({"MuseAmp/Interface/Common/TableBaseCell.swift"})
+    # Pre-existing multi-select editing cell left on UITableViewCell pending
+    # visual check of editing checkmark tint on TableBaseCell.
+    caps = {
+        "MuseAmp/Interface/NowPlaying/LyricSheet/LyricSelectionSheetViewController.swift": 1,
+    }
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmp/Interface"):
+        if rel_path in exempt:
+            continue
+        st = ctx.swift(rel_path)
+        matches = list(pat.finditer(st.code_only))
+        cap = caps.get(rel_path, 0)
+        if len(matches) <= cap:
+            continue
+        for m in matches[cap:]:
+            violations.append(
+                Violation(
+                    "table-cell-inherits-tablebasecell",
+                    rel_path,
+                    st.line_of(m.start("name")),
+                    f"Cell `{m.group('name')}` should subclass `TableBaseCell` instead of `UITableViewCell` directly.",
+                )
+            )
     return violations
 
 
@@ -1763,6 +1813,27 @@ def rule_no_optional_cooldown_date(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_no_date_ge_le(ctx: RepoContext) -> list[Violation]:
+    # Xcode 27.2 marks Foundation.Date's `>=` and `<=` as @backDeployed(before: 27.2),
+    # which branches to a NULL weak import on iOS/tvOS 27.2 betas (commit d5d95e3).
+    # Compare `.timeIntervalSinceNow` / `.timeIntervalSince(...)` or `<` / `>` instead.
+    date_expr = (
+        r"(?:\b(?:Foundation\.)?Date\s*\([^)]*\)(?!\.)"
+        r"|\b(?:Foundation\.)?Date\.(?:now|distantPast|distantFuture)\b(?!\s*[(.])"
+        r"|(?<![\w.])\.(?:now|distantPast|distantFuture)\b(?!\s*[(.])"
+        r"|\b[A-Za-z_]\w*(?:Deadline|SuppressedUntil|CooldownUntil|BlockedUntil)\b(?!\.)"
+        r"|\bdeadline\b(?!\.))"
+    )
+    pat = re.compile(rf"(?:{date_expr}\s*(?:>=|<=)|(?:>=|<=)\s*{date_expr})")
+    return check_regex_on_swift(
+        ctx,
+        "no-date-ge-le",
+        ctx.swift_files(*SWIFT_TARGETS_ALL),
+        pat,
+        "Avoid `Date` `>=`/`<=` (crashes on iOS/tvOS 27.2 betas); compare `.timeIntervalSinceNow` or `.timeIntervalSince(...)` instead.",
+    )
+
+
 def rule_no_sensitive_applog(ctx: RepoContext) -> list[Violation]:
     log_re = re.compile(r"\bAppLog\.(?:verbose|info|warning|error)\s*\(")
     interp_re = re.compile(r"\\#*\(([^)]*)\)")
@@ -1829,7 +1900,7 @@ def rule_uiaction_task_mainactor(ctx: RepoContext) -> list[Violation]:
 
 
 def rule_no_hardcoded_personal_paths(ctx: RepoContext) -> list[Violation]:
-    skip = frozenset({SELF_REL_PATH, "AGENTS.md", "CLAUDE.md"})
+    skip = frozenset({SELF_REL_PATH, "CLAUDE.md"})
     violations: list[Violation] = []
     for rel_p in ctx.iter_text_files((".",), skip_rel_files=skip):
         content = read_text_if_nonbinary(ctx.root / rel_p)
@@ -1902,6 +1973,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-reload-items", rule_no_reload_items),
     ("no-deferred-menu-cached", rule_no_deferred_menu_cached),
     ("notification-namespace", rule_notification_namespace),
+    ("notification-name-nonisolated", rule_notification_name_nonisolated),
     ("notification-userinfo-keys", rule_notification_userinfo_keys),
     ("package-localized-bundle", rule_package_localized_bundle),
     ("xcstrings-parity", rule_xcstrings_parity),
@@ -1910,6 +1982,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-uialertcontroller-ios", rule_no_uialertcontroller_ios),
     ("alert-accent-action", rule_alert_accent_action),
     ("haptic-generator-stored", rule_haptic_generator_stored),
+    ("table-cell-inherits-tablebasecell", rule_table_cell_inherits_tablebasecell),
     ("no-new-manual-datasource", rule_no_new_manual_datasource),
     ("no-new-direct-userdefaults", rule_no_new_direct_userdefaults),
     ("no-raw-urlsession-in-ui", rule_no_raw_urlsession_in_ui),
@@ -1920,6 +1993,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-visual-state-in-viewwillappear", rule_no_visual_state_in_viewwillappear),
     ("no-adhoc-concurrency-boxes", rule_no_adhoc_concurrency_boxes),
     ("no-optional-cooldown-date", rule_no_optional_cooldown_date),
+    ("no-date-ge-le", rule_no_date_ge_le),
     ("no-sensitive-applog", rule_no_sensitive_applog),
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),
@@ -1932,9 +2006,8 @@ RULE_MAP = dict(RULES)
 def run_rules(
     root: Path,
     selected: list[str] | None = None,
-    include_docs: bool = False,
 ) -> list[Violation]:
-    ctx = RepoContext(root, include_docs=include_docs)
+    ctx = RepoContext(root)
     rules_to_run = (
         [(name, RULE_MAP[name]) for name in selected] if selected else list(RULES)
     )
@@ -1988,7 +2061,6 @@ def run_self_test() -> int:
         *,
         symlinks: dict[str, str] | None = None,
         dirs: tuple[str, ...] = (),
-        include_docs: bool = False,
     ) -> None:
         nonlocal cases
         cases += 1
@@ -2001,7 +2073,7 @@ def run_self_test() -> int:
                 lp = root / link_rel
                 lp.parent.mkdir(parents=True, exist_ok=True)
                 os.symlink(target, lp)
-            got = run_rules(root, [rule], include_docs=include_docs)
+            got = run_rules(root, [rule])
             ok = bool(got) == expect_fail
             if not ok:
                 expected = "FAIL" if expect_fail else "PASS"
@@ -2105,8 +2177,7 @@ def run_self_test() -> int:
     )
 
     check("phantom-bad", "no-phantom-interfacekit", {"README.md": f"Uses {PHANTOM_PACKAGE_NAME}\n"}, True)
-    check("phantom-agents-default-ok", "no-phantom-interfacekit", {"AGENTS.md": f"{PHANTOM_PACKAGE_NAME}\n"}, False)
-    check("phantom-agents-flag-bad", "no-phantom-interfacekit", {"AGENTS.md": f"{PHANTOM_PACKAGE_NAME}\n"}, True, include_docs=True)
+    check("phantom-agents-default-bad", "no-phantom-interfacekit", {"AGENTS.md": f"{PHANTOM_PACKAGE_NAME}\n"}, True)
     check("phantom-self-ok", "no-phantom-interfacekit", {SELF_REL_PATH: f"{PHANTOM_PACKAGE_NAME}\n"}, False)
 
     check(
@@ -2166,6 +2237,19 @@ def run_self_test() -> int:
 
     check("notif-ns-ok", "notification-namespace", {"MuseAmp/A.swift": 'Notification.Name("amusic.didSync")\n'}, False)
     check("notif-ns-bad", "notification-namespace", {"MuseAmp/A.swift": 'Notification.Name("other.didSync")\n'}, True)
+    check("notif-noniso-ok", "notification-name-nonisolated", {"MuseAmp/A.swift": 'extension Notification.Name { nonisolated static let x = Notification.Name("amusic.x") }\n'}, False)
+    check("notif-noniso-bad", "notification-name-nonisolated", {"MuseAmp/A.swift": 'extension Notification.Name { static let x = Notification.Name("amusic.x") }\n'}, True)
+    check("notif-noniso-string-ok", "notification-name-nonisolated", {"MuseAmp/A.swift": 'let s = "static let x = Notification.Name(\\"amusic.x\\")"\n'}, False)
+    check("notif-noniso-multiline-string-ok", "notification-name-nonisolated", {"MuseAmp/A.swift": 'let s = """\nstatic let x = Notification.Name("amusic.x")\n"""\n'}, False)
+    check("notif-noniso-semicolon-bad", "notification-name-nonisolated", {"MuseAmp/A.swift": 'nonisolated static let a = Notification.Name("amusic.a"); static let b = Notification.Name("amusic.b")\n'}, True)
+    check("notif-noniso-brace-bad", "notification-name-nonisolated", {"MuseAmp/A.swift": 'nonisolated func f() {} extension Notification.Name { static let x = Notification.Name("amusic.x") }\n'}, True)
+    check("notif-noniso-dotinit-bad", "notification-name-nonisolated", {"MuseAmp/A.swift": 'extension Notification.Name { static let x: Foundation.Notification.Name = .init("amusic.x") }\n'}, True)
+    check("cell-base-ok", "table-cell-inherits-tablebasecell", {"MuseAmp/Interface/FooCell.swift": "final class FooCell: TableBaseCell {}\n"}, False)
+    check("cell-base-def-ok", "table-cell-inherits-tablebasecell", {"MuseAmp/Interface/Common/TableBaseCell.swift": "class TableBaseCell: UITableViewCell {}\n"}, False)
+    check("cell-base-bad", "table-cell-inherits-tablebasecell", {"MuseAmp/Interface/FooCell.swift": "final class FooCell: UITableViewCell {}\n"}, True)
+    check("cell-base-cap-ok", "table-cell-inherits-tablebasecell", {"MuseAmp/Interface/NowPlaying/LyricSheet/LyricSelectionSheetViewController.swift": "final class OneCell: UITableViewCell {}\n"}, False)
+    check("cell-base-cap-bad", "table-cell-inherits-tablebasecell", {"MuseAmp/Interface/NowPlaying/LyricSheet/LyricSelectionSheetViewController.swift": "final class OneCell: UITableViewCell {}\nfinal class TwoCell: UITableViewCell {}\n"}, True)
+    check("cell-base-tv-ok", "table-cell-inherits-tablebasecell", {"MuseAmpTV/Interface/FooCell.swift": "final class FooCell: UITableViewCell {}\n"}, False)
     check("notif-userinfo-bad", "notification-userinfo-keys", {"MuseAmp/A.swift": 'NotificationCenter.default.post(name: .x, object: nil, userInfo: ["id": 1])\n'}, True)
 
     check("pkg-loc-ok", "package-localized-bundle", {"SubsonicClientKit/Sources/A.swift": 'String(localized: "Hi)", bundle: .module)\n'}, False)
@@ -2249,6 +2333,13 @@ def run_self_test() -> int:
 
     check("box-bad", "no-adhoc-concurrency-boxes", {"MuseAmp/A.swift": "final class MyBox: @unchecked Sendable {}\n"}, True)
     check("cooldown-bad", "no-optional-cooldown-date", {"MuseAmp/A.swift": "var lastTapDate: Date?\n"}, True)
+    check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
+    check("date-le-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = blockedUntil <= Date()\n"}, True)
+    check("date-now-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = Date.now >= other\n"}, True)
+    check("date-interval-ok", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = userInteractionDeadline.timeIntervalSinceNow <= 0\n"}, False)
+    check("date-dispatch-now-ok", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = t >= .now()\n"}, False)
+    check("date-now-interval-ok", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = 0 >= Date.now.timeIntervalSinceNow\n"}, False)
+    check("date-clock-now-ok", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = ContinuousClock.now >= t\n"}, False)
     check("applog-secret-bad", "no-sensitive-applog", {"MuseAmp/A.swift": 'AppLog.info(self, "pw=\\(password)")\n'}, True)
     check("applog-secret-prefix-bad", "no-sensitive-applog", {"MuseAmp/A.swift": 'AppLog.info(self, "pw=\\(password.prefix(4))")\n'}, True)
     check("applog-secret-meta-ok", "no-sensitive-applog", {"MuseAmp/A.swift": 'AppLog.info(self, "has=\\(password != nil) len=\\(password.count)")\n'}, False)
@@ -2256,6 +2347,7 @@ def run_self_test() -> int:
     check("uiaction-task-ok", "uiaction-task-mainactor", {"MuseAmp/A.swift": 'UIAction(title: "x") { _ in Task { @MainActor in await go() } }\n'}, False)
 
     check("personal-path-bad", "no-hardcoded-personal-paths", {"MuseAmp/A.swift": f'let p = "{PERSONAL_PATH_PREFIX}alice/repo"\n'}, True)
+    check("personal-path-agents-bad", "no-hardcoded-personal-paths", {"AGENTS.md": f"see {PERSONAL_PATH_PREFIX}alice/repo\n"}, True)
     check("personal-path-gitfile-ok", "no-hardcoded-personal-paths", {".git": f"gitdir: {PERSONAL_PATH_PREFIX}alice/repo/.git/worktrees/x\n"}, False)
     check("legacy-wf-bad", "no-legacy-agent-dumps", {".claude/workflows/old.js": ""}, True)
     check("legacy-reviews-bad", "no-legacy-agent-dumps", {}, True, dirs=("Resources/DevKit/reviews",))
@@ -2273,11 +2365,6 @@ def main(argv: list[str] | None = None) -> int:
     default_root = Path(__file__).resolve().parents[3]
     parser = argparse.ArgumentParser(description="Lint MuseAmp repository rules.")
     parser.add_argument("--root", type=Path, default=default_root, help="Repository root path.")
-    parser.add_argument(
-        "--include-docs",
-        action="store_true",
-        help="Also scan AGENTS.md in no-phantom-interfacekit.",
-    )
     parser.add_argument(
         "--rule",
         action="append",
@@ -2302,7 +2389,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[!] repository root does not exist: {root}", file=sys.stderr)
         return 1
 
-    violations = run_rules(root, selected=args.rules, include_docs=args.include_docs)
+    violations = run_rules(root, selected=args.rules)
     if violations:
         print(f"[!] {len(violations)} repo-rule violation(s):", file=sys.stderr)
         for v in violations:
