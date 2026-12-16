@@ -60,6 +60,12 @@ final class SettingsViewController: SafeAreaStackScrollController {
         observeServerConfiguration()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        // The version row has space below its text.
+        scrollView.updateSoftEdgeClearance(in: self, contentMargin: 40)
+    }
+
     deinit {
         if let serverConfigurationObserver {
             NotificationCenter.default.removeObserver(serverConfigurationObserver)

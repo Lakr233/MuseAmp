@@ -32,7 +32,6 @@ class TextViewerController: UIViewController {
         textView.backgroundColor = .clear
         textView.textContainer.lineFragmentPadding = .zero
         textView.applySoftEdgeEffects()
-        textView.applySoftEdgeClearance()
 
         view.addSubview(textView)
         textView.snp.makeConstraints { make in
@@ -49,6 +48,11 @@ class TextViewerController: UIViewController {
                 UIPasteboard.general.string = self?.text
             },
         )
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        textView.updateSoftEdgeClearance(in: self)
     }
 
     override func viewDidLayoutSubviews() {

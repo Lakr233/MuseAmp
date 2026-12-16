@@ -18,15 +18,26 @@ extension UIScrollView {
         }
     }
 
-    /// Lets the end of the content scroll clear of the bottom edge effect.
-    ///
-    /// The effect fades and blurs content some way above the bar it belongs
-    /// to, and the safe area ends at the bar, so without this the last row
-    /// comes to rest inside the blur.
-    func applySoftEdgeClearance() {
+    /// Lets the end of the content scroll clear of the bottom edge effect,
+    /// which blurs the last row otherwise. Call it from
+    /// `viewSafeAreaInsetsDidChange` of the view controller the scroll view
+    /// fills. `contentMargin` is the space the content itself ends with.
+    func updateSoftEdgeClearance(in viewController: UIViewController, contentMargin: CGFloat = 0) {
         guard #available(iOS 26.0, tvOS 26.0, *) else { return }
-        contentInset.bottom = Self.softEdgeClearance
+        let clearance = max(0, Self.softEdgeClearance(
+            safeAreaBottom: viewController.view.safeAreaInsets.bottom,
+            isInTabBarController: viewController.tabBarController != nil,
+        ) - contentMargin)
+        if contentInset.bottom != clearance {
+            contentInset.bottom = clearance
+        }
     }
 
-    static let softEdgeClearance: CGFloat = 40
+    /// The effect reaches some way above the bar at which the safe area ends.
+    /// In a tab bar controller it is about 100 points tall even without a bar
+    /// at the bottom: the Duo's outer display has its tabs at the side.
+    static func softEdgeClearance(safeAreaBottom: CGFloat, isInTabBarController: Bool) -> CGFloat {
+        let reachAboveBar: CGFloat = 40
+        return isInTabBarController ? max(reachAboveBar, 112 - safeAreaBottom) : reachAboveBar
+    }
 }

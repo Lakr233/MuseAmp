@@ -15,6 +15,12 @@ class MediaDetailViewController: UIViewController {
         fatalError()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        // The footer row has space below its text.
+        tableView.updateSoftEdgeClearance(in: self, contentMargin: 40)
+    }
+
     func configureDetailTableView(backgroundColor: UIColor = .systemBackground) {
         tableView.separatorStyle = .none
         tableView.backgroundColor = backgroundColor

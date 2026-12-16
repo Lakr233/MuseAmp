@@ -70,6 +70,11 @@ final class DownloadsViewController: UIViewController {
             LibraryUI.reconfigureAllItems(in: self?.diffableDataSource)
         }
     }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        tableView.updateSoftEdgeClearance(in: self)
+    }
 }
 
 private extension DownloadsViewController {
@@ -78,7 +83,6 @@ private extension DownloadsViewController {
         tableView.rowHeight = 60
         tableView.separatorStyle = .none
         tableView.applySoftEdgeEffects()
-        tableView.applySoftEdgeClearance()
         tableView.register(DownloadProgressCell.self, forCellReuseIdentifier: DownloadProgressCell.reuseID)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }

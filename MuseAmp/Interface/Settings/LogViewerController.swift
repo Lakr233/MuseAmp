@@ -109,6 +109,11 @@ final class LogViewerController: UIViewController, UISearchResultsUpdating {
         applyFilters()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        tableView.updateSoftEdgeClearance(in: self)
+    }
+
     func updateSearchResults(for _: UISearchController) {
         applySearchAndSnapshot()
     }
@@ -130,7 +135,6 @@ private extension LogViewerController {
         tableView.separatorStyle = .singleLine
         tableView.backgroundColor = .systemBackground
         tableView.applySoftEdgeEffects()
-        tableView.applySoftEdgeClearance()
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
         tableView.dataSource = dataSource

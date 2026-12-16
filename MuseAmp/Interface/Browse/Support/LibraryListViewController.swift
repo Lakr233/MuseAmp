@@ -139,6 +139,11 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         reloadContent(animatingDifferences: false)
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        tableView.updateSoftEdgeClearance(in: self)
+    }
+
     override func setEditing(_ editing: Bool, animated: Bool) {
         super.setEditing(editing, animated: animated)
         tableView.setEditing(editing, animated: animated)
@@ -398,7 +403,6 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         tableView.separatorStyle = .none
         tableView.allowsMultipleSelectionDuringEditing = true
         tableView.applySoftEdgeEffects()
-        tableView.applySoftEdgeClearance()
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
 
