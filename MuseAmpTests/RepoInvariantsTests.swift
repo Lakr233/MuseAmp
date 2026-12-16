@@ -74,6 +74,29 @@ struct RepoInvariantsTests {
     }
 
     @Test
+    func `AlbumDetailViewController finds the downloaded songs of a partly downloaded album in album order`() async throws {
+        try await withAsyncEnvironment { sandbox, environment in
+            let songs = (1 ... 3).map { makeCatalogSong(id: "track-\($0)", name: "Track \($0)") }
+            let controller = makeAlbumDetailController(environment: environment, tracks: songs)
+            #expect(controller.downloadedAlbumPlaybackTracks().isEmpty)
+
+            for song in [songs[2], songs[1]] {
+                _ = try await sandbox.ingestTrack(
+                    makeMockTrack(
+                        trackID: song.id,
+                        relativePath: "Artist/Album/\(song.attributes.name).m4a",
+                        title: song.attributes.name,
+                    ),
+                    into: environment.libraryDatabase,
+                )
+            }
+
+            // One query (downloadedTrackIDs(among:)), album order kept.
+            #expect(controller.downloadedAlbumPlaybackTracks().map(\.id) == ["track-2", "track-3"])
+        }
+    }
+
+    @Test
     func `CopyMenuProvider album menu exposes album, artist, and all song names`() {
         let menu = CopyMenuProvider.albumMenu(
             albumName: "Album",

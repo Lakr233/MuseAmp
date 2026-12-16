@@ -10,9 +10,12 @@ import MuseAmpDatabaseKit
 import SubsonicClientKit
 import UIKit
 
-nonisolated enum AlbumSection: Int, Hashable {
+nonisolated enum AlbumSection: Hashable {
     case header
+    /// The songs of a one-disc album, or placeholders and messages.
     case tracks
+    /// One disc of an album with two or more (UI 7.1).
+    case disc(Int)
     case footer
 }
 
@@ -53,6 +56,17 @@ class AlbumDetailViewController: MediaDetailViewController {
     /// the songs or the library change. The footer shows it above zero.
     private var localStorageBytes: Int64 = 0
     private var localStorageReadToken = 0
+    /// Queued, running and failed downloads of this album's songs.
+    private(set) var downloadTasks: [String: ActiveDownloadTask] = [:]
+    /// The last header content applied, so equal content skips the cell.
+    private var shownHeader: MediaHeaderContent?
+    private var shownAvailability: CatalogAvailability?
+    private lazy var pullToRefresh: UIRefreshControl = {
+        let control = UIRefreshControl()
+        control.addAction(UIAction { [weak self] _ in self?.model.refresh() }, for: .valueChanged)
+        return control
+    }()
+
     private var cancellables: Set<AnyCancellable> = []
 
     var dataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem>!
@@ -91,8 +105,21 @@ class AlbumDetailViewController: MediaDetailViewController {
         model.onStateChange = { [weak self] state in
             self?.apply(state)
         }
+        model.onDownloadedSongsChange = { [weak self] in
+            self?.refreshDownloadMarks()
+        }
+        model.onUpdateEnded = { [weak self] in
+            self?.pullToRefresh.endRefreshing()
+        }
         apply(model.state)
         model.start()
+        observeDownloadTasks()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAccessibilityFocus(_:)),
+            name: UIAccessibility.elementFocusedNotification,
+            object: nil,
+        )
 
         NotificationCenter.default.addObserver(
             self,
@@ -122,6 +149,7 @@ class AlbumDetailViewController: MediaDetailViewController {
     @MainActor deinit {
         NotificationCenter.default.removeObserver(self, name: .libraryDidSync, object: nil)
         NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: UIAccessibility.elementFocusedNotification, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -148,10 +176,84 @@ class AlbumDetailViewController: MediaDetailViewController {
         model.appDidBecomeActive()
     }
 
+    /// VoiceOver inside the rows holds updates, so the focused row does not
+    /// move or change under the listener (UI 8, rule 3).
+    @objc private func handleAccessibilityFocus(_ notification: Notification) {
+        let focused = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? UIView
+        let isInRows = focused.map { view in
+            var current: UIView? = view
+            while let candidate = current, candidate !== tableView {
+                if candidate is AlbumTrackCell {
+                    return true
+                }
+                current = candidate.superview
+            }
+            return false
+        } ?? false
+        if isInRows {
+            model.beginHolding(.accessibilityFocus)
+        } else {
+            model.endHolding(.accessibilityFocus)
+        }
+    }
+
     func refreshDownloadStateUI() {
-        LibraryUI.reconfigureAllItems(in: dataSource)
+        refreshDownloadMarks()
         refreshNavBarMenu()
         refreshLocalStorageSize()
+    }
+
+    /// Marks and header buttons from the newest download state; row order
+    /// and contents stay as published.
+    private func refreshDownloadMarks() {
+        reconfigureTrackCells()
+        reloadHeader()
+    }
+
+    /// Keeps the tasks of this album's songs; returns the songs whose task
+    /// changed.
+    @discardableResult
+    private func updateDownloadTasks(from tasks: [ActiveDownloadTask]) -> Set<String> {
+        let songIDs = Set(rows.map(\.songID))
+        var relevant: [String: ActiveDownloadTask] = [:]
+        for task in tasks where songIDs.contains(task.trackID) {
+            relevant[task.trackID] = task
+        }
+        guard relevant != downloadTasks else {
+            return []
+        }
+        let changedIDs = Set(relevant.keys).union(downloadTasks.keys).filter { relevant[$0] != downloadTasks[$0] }
+        downloadTasks = relevant
+        return changedIDs
+    }
+
+    private func observeDownloadTasks() {
+        environment.downloadManager.tasksPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] tasks in
+                self?.downloadTasksDidChange(tasks)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func downloadTasksDidChange(_ tasks: [ActiveDownloadTask]) {
+        let changedIDs = updateDownloadTasks(from: tasks)
+        guard !changedIDs.isEmpty, hasAppliedInitialData, let dataSource else {
+            return
+        }
+        var snapshot = dataSource.snapshot()
+        let items = rows.filter { changedIDs.contains($0.songID) }
+            .map { AlbumItem.track(id: $0.id) }
+            .filter { snapshot.indexOfItem($0) != nil }
+        var reconfigure = items
+        if snapshot.indexOfItem(.header) != nil, headerContent(for: model.state) != shownHeader {
+            reconfigure.append(.header)
+        }
+        guard !reconfigure.isEmpty else {
+            return
+        }
+        snapshot.reconfigureItems(reconfigure)
+        dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     /// Whether this page shows the album `reference` names, so opening it
@@ -197,18 +299,24 @@ class AlbumDetailViewController: MediaDetailViewController {
         album = Self.catalogAlbum(for: state.album, environment: environment)
         title = album.attributes.name
         refreshNavBarMenu()
+        let changedDownloads = updateDownloadTasks(from: environment.downloadManager.tasksPublisher.value)
+        updatePullToRefresh(state)
+        let previousAvailability = shownAvailability
+        shownAvailability = state.album.availability
 
         guard dataSource != nil else {
             return
         }
-        let previousByID = Dictionary(previousRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var changedItems: [AlbumItem] = rows.compactMap { row in
-            guard let previous = previousByID[row.id], previous != row else {
-                return nil
-            }
-            return .track(id: row.id)
-        }
-        if previousAlbum.attributes != album.attributes || previousArtwork != shownArtwork {
+        var changedItems: [AlbumItem] = AlbumPagePresentation.rowsToReconfigure(
+            previous: previousRows,
+            current: rows,
+            previousAvailability: previousAvailability,
+            availability: state.album.availability,
+            changedSongIDs: changedDownloads,
+        ).map { .track(id: $0) }
+        if previousAlbum.attributes != album.attributes || previousArtwork != shownArtwork
+            || headerContent(for: state) != shownHeader
+        {
             changedItems.append(.header)
         }
         applySnapshot(state: state, reconfiguring: changedItems)
@@ -274,58 +382,108 @@ class AlbumDetailViewController: MediaDetailViewController {
 
     private func configureTableView() {
         tableView.delegate = self
-        tableView.register(AlbumHeaderCell.self, forCellReuseIdentifier: AlbumHeaderCell.reuseID)
+        tableView.register(MediaHeaderCell.self, forCellReuseIdentifier: MediaHeaderCell.reuseID)
         tableView.register(AlbumTrackCell.self, forCellReuseIdentifier: AlbumTrackCell.reuseID)
         tableView.register(
             AlbumTrackSkeletonCell.self, forCellReuseIdentifier: AlbumTrackSkeletonCell.reuseID,
         )
         tableView.register(AlbumMessageCell.self, forCellReuseIdentifier: AlbumMessageCell.reuseID)
         tableView.register(DetailFooterCell.self, forCellReuseIdentifier: DetailFooterCell.reuseID)
+        tableView.estimatedRowHeight = 48
+        tableView.sectionHeaderTopPadding = 0
         configureDetailTableView(backgroundColor: .systemBackground)
     }
 
-    private static let releaseDateParser: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
+    /// Pull to refresh exists on pages with a server album (UI 8, rule 8).
+    private func updatePullToRefresh(_ state: AlbumPageModel.State) {
+        let album = state.album
+        let hasServerAlbum = !album.reference.isLocalOnly
+            && (album.albumID.map(\.isKnownAlbumID) ?? (album.reference.songID != nil))
+            && album.availability != .notConfigured
+        if hasServerAlbum, tableView.refreshControl == nil {
+            tableView.refreshControl = pullToRefresh
+        } else if !hasServerAlbum, tableView.refreshControl != nil, !pullToRefresh.isRefreshing {
+            tableView.refreshControl = nil
+        }
+    }
 
-    private static let releaseDateDisplay: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .long
-        formatter.timeStyle = .none
-        return formatter
-    }()
+    // MARK: - Header and footer
 
-    /// Count and minutes describe the rows on the page (UI 7.6).
+    func headerContent(for state: AlbumPageModel.State) -> MediaHeaderContent {
+        let resolved = state.album
+        return MediaHeaderContent(
+            title: album.attributes.name,
+            subtitle: album.attributes.artistName,
+            detail: AlbumPagePresentation.headerDetail(year: resolved.year, rows: resolved.tracks),
+            artworkURL: resolved.artwork?.displayURL(
+                paths: environment.paths,
+                apiClient: environment.apiClient,
+                size: 600,
+            ),
+            placeholderSymbol: "square.stack.fill",
+            buttons: headerActions(for: resolved).map(Self.headerButton),
+        )
+    }
+
+    func headerActions(for resolved: ResolvedAlbum) -> [AlbumHeaderAction] {
+        AlbumPagePresentation.headerActions(
+            songIDs: resolved.tracks.map(\.songID),
+            downloaded: model.downloadedSongIDs,
+            activeDownloads: Set(downloadTasks.values.filter { $0.state != .failed }.map(\.trackID)),
+        )
+    }
+
+    private static func headerButton(for action: AlbumHeaderAction) -> MediaHeaderButton {
+        switch action {
+        case let .play(isEnabled):
+            MediaHeaderButton(id: "play", title: String(localized: "Play"), systemImage: "play.fill", isEnabled: isEnabled)
+        case let .shuffle(isEnabled):
+            MediaHeaderButton(id: "shuffle", title: String(localized: "Shuffle"), systemImage: "shuffle", isEnabled: isEnabled)
+        case .download:
+            MediaHeaderButton(id: "download", title: String(localized: "Download"), systemImage: "arrow.down.circle", style: .prominent)
+        case let .downloadMore(count):
+            MediaHeaderButton(
+                id: "download",
+                title: String(localized: "Download \(count) More"),
+                systemImage: "arrow.down.circle",
+                isSecondary: true,
+            )
+        case let .downloading(downloaded, total):
+            MediaHeaderButton(
+                id: "downloads",
+                title: String(format: String(localized: "%1$lld of %2$lld downloaded"), downloaded, total),
+                systemImage: "arrow.down.circle.dotted",
+                isSecondary: true,
+            )
+        }
+    }
+
+    private func handleHeaderButton(_ id: String) {
+        switch id {
+        case "play":
+            playAlbum()
+        case "shuffle":
+            playAlbum(shuffle: true)
+        case "download":
+            saveToLibrary()
+        case "downloads":
+            openDownloads()
+        default:
+            break
+        }
+    }
+
+    func openDownloads() {
+        navigationController?.pushViewController(DownloadsViewController(environment: environment), animated: true)
+    }
+
+    /// Count and minutes describe the rows on the page (UI 7.6); the stored
+    /// size appears once it has been read off the main thread.
     private func albumFooterText() -> String? {
-        let attrs = album.attributes
         var lines: [String] = []
-
-        if let date = attrs.releaseDate,
-           let parsed = Self.releaseDateParser.date(from: date)
-        {
-            lines.append(Self.releaseDateDisplay.string(from: parsed))
-        } else if let date = attrs.releaseDate {
-            lines.append(date)
+        if let summary = AlbumPagePresentation.footerSummary(rows: rows) {
+            lines.append(summary)
         }
-
-        var detailParts: [String] = []
-        let totalSeconds = rows.reduce(0) { $0 + ($1.durationSeconds ?? 0) }
-        if !rows.isEmpty, totalSeconds > 0 {
-            let minutes = Int(totalSeconds) / 60
-            detailParts.append(String(localized: "\(rows.count) songs, \(minutes) minutes"))
-        }
-        if let copyright = attrs.copyright {
-            detailParts.append(copyright)
-        }
-        if let label = attrs.recordLabel {
-            detailParts.append(label)
-        }
-        if !detailParts.isEmpty {
-            lines.append(detailParts.joined(separator: " "))
-        }
-
         if localStorageBytes > 0 {
             lines.append(
                 String(
@@ -337,7 +495,6 @@ class AlbumDetailViewController: MediaDetailViewController {
                 ),
             )
         }
-
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
@@ -354,20 +511,14 @@ class AlbumDetailViewController: MediaDetailViewController {
             switch item {
             case .header:
                 guard let cell = tableView.dequeueReusableCell(
-                    withIdentifier: AlbumHeaderCell.reuseID, for: indexPath,
-                ) as? AlbumHeaderCell else {
+                    withIdentifier: MediaHeaderCell.reuseID, for: indexPath,
+                ) as? MediaHeaderCell else {
                     return UITableViewCell()
                 }
-                let artworkURL = model.state.album.artwork?.displayURL(
-                    paths: environment.paths,
-                    apiClient: environment.apiClient,
-                    size: 600,
-                )
-                cell.configure(album: album, artworkURL: artworkURL)
-                cell.setButtonsEnabled(!tracks.isEmpty)
-                cell.onPlayTapped = { [weak self] in self?.playAlbum() }
-                cell.onShuffleTapped = { [weak self] in self?.playAlbum(shuffle: true) }
-                cell.isUserInteractionEnabled = true
+                let content = headerContent(for: model.state)
+                shownHeader = content
+                cell.configure(content)
+                cell.onButtonTap = { [weak self] id in self?.handleHeaderButton(id) }
                 return cell
 
             case .skeleton:
@@ -399,15 +550,9 @@ class AlbumDetailViewController: MediaDetailViewController {
                     return UITableViewCell()
                 }
                 if let index = rowIndexByID[id], tracks.indices.contains(index) {
-                    let row = rows[index]
-                    let nowPlayingID = environment.playbackController.latestSnapshot.currentTrack?.id
-                    cell.configure(
-                        number: row.trackNumber ?? (index + 1),
-                        song: tracks[index],
-                        isHighlighted: highlightSongIDs.contains(row.songID),
-                        isDownloaded: environment.downloadStore.isDownloaded(trackID: row.songID),
-                        isPlaying: row.songID == nowPlayingID,
-                    )
+                    cell.configure(trackContent(for: rows[index], at: index))
+                    let song = tracks[index]
+                    cell.onDownload = { [weak self] in self?.saveTrackToLibrary(song) }
                 }
                 return cell
 
@@ -426,23 +571,55 @@ class AlbumDetailViewController: MediaDetailViewController {
         dataSource.defaultRowAnimation = .fade
     }
 
+    /// The mark comes from the newest download state, even while the row
+    /// list itself is held back.
+    func trackMark(for row: ResolvedAlbumTrack) -> AlbumTrackMark {
+        let task = downloadTasks[row.songID]
+        return AlbumPagePresentation.mark(
+            isDownloaded: model.downloadedSongIDs.contains(row.songID),
+            downloadState: task?.state,
+            progress: task?.progress ?? 0,
+            availability: model.state.album.availability,
+        )
+    }
+
+    private func trackContent(for row: ResolvedAlbumTrack, at index: Int) -> AlbumTrackCell.Content {
+        let nowPlayingID = environment.playbackController.latestSnapshot.currentTrack?.id
+        let resolved = model.state.album
+        return AlbumTrackCell.Content(
+            number: row.trackNumber ?? (index + 1),
+            title: tracks.indices.contains(index) ? tracks[index].attributes.name : row.title,
+            artistName: AlbumPagePresentation.showsArtist(of: row, in: resolved) ? row.artistName : nil,
+            durationSeconds: row.durationSeconds,
+            isExplicit: row.isExplicit,
+            mark: trackMark(for: row),
+            isHighlighted: highlightSongIDs.contains(row.songID),
+            isPlaying: row.songID == nowPlayingID,
+        )
+    }
+
     private func applySnapshot(state: AlbumPageModel.State, reconfiguring changedItems: [AlbumItem]) {
         var snapshot = NSDiffableDataSourceSnapshot<AlbumSection, AlbumItem>()
 
         snapshot.appendSections([.header])
         snapshot.appendItems([.header], toSection: .header)
 
-        snapshot.appendSections([.tracks])
         switch state.content {
         case .tracks:
-            snapshot.appendItems(rows.map { AlbumItem.track(id: $0.id) }, toSection: .tracks)
+            for disc in AlbumPagePresentation.discs(of: rows) {
+                let section: AlbumSection = disc.number.map { .disc($0) } ?? .tracks
+                snapshot.appendSections([section])
+                snapshot.appendItems(disc.rows.map { AlbumItem.track(id: $0.id) }, toSection: section)
+            }
         case let .loading(placeholders):
+            snapshot.appendSections([.tracks])
             let count = placeholders ?? 0
             snapshot.appendItems((0 ..< count).map { AlbumItem.skeleton(index: $0) }, toSection: .tracks)
         case .message:
+            snapshot.appendSections([.tracks])
             snapshot.appendItems([.message], toSection: .tracks)
         case .empty:
-            break
+            snapshot.appendSections([.tracks])
         }
 
         let showsFooter = state.content == .tracks || state.content == .empty
@@ -452,23 +629,32 @@ class AlbumDetailViewController: MediaDetailViewController {
         }
 
         let current = dataSource.snapshot()
+        let wasShowingMessage = current.indexOfItem(.message) != nil
         var reconfigure = changedItems.filter { current.indexOfItem($0) != nil && snapshot.indexOfItem($0) != nil }
         if showsFooter, current.indexOfItem(.footer) != nil {
             reconfigure.append(.footer)
         }
-        if snapshot.indexOfItem(.message) != nil, current.indexOfItem(.message) != nil {
+        if snapshot.indexOfItem(.message) != nil, wasShowingMessage {
             reconfigure.append(.message)
         }
         snapshot.reconfigureItems(reconfigure)
 
-        // Later updates land in place without animation, so rows on screen
-        // do not move under the user.
-        dataSource.apply(snapshot, animatingDifferences: false)
+        // Later updates land in place without animation and keep the first
+        // visible row where it is, so rows on screen do not move under the
+        // user.
+        AnchoredSnapshotApplier.apply(snapshot, to: dataSource, in: tableView, topItem: .header)
         hasAppliedInitialData = true
+        if wasShowingMessage, state.content == .tracks {
+            // Only the change from message to content moves VoiceOver.
+            UIAccessibility.post(notification: .layoutChanged, argument: nil)
+        }
     }
 
     func reloadHeader() {
-        guard var snapshot = dataSource?.snapshot() else { return }
+        guard hasAppliedInitialData, var snapshot = dataSource?.snapshot(),
+              snapshot.indexOfItem(.header) != nil,
+              headerContent(for: model.state) != shownHeader
+        else { return }
         snapshot.reconfigureItems([.header])
         dataSource.apply(snapshot, animatingDifferences: false)
     }
@@ -476,7 +662,7 @@ class AlbumDetailViewController: MediaDetailViewController {
     private func reconfigureTrackCells() {
         guard hasAppliedInitialData, let dataSource else { return }
         var snapshot = dataSource.snapshot()
-        let trackItems = snapshot.itemIdentifiers(inSection: .tracks).filter {
+        let trackItems = snapshot.itemIdentifiers.filter {
             if case .track = $0 {
                 return true
             }
@@ -501,10 +687,10 @@ class AlbumDetailViewController: MediaDetailViewController {
     private func scrollToHighlightedSongIfNeeded() {
         guard !hasScrolledToHighlight, !highlightSongIDs.isEmpty, let dataSource else { return }
         let snapshot = dataSource.snapshot()
-        guard snapshot.indexOfSection(.tracks) != nil else { return }
-        for item in snapshot.itemIdentifiers(inSection: .tracks) {
+        for item in snapshot.itemIdentifiers {
             guard case let .track(id) = item,
                   let index = rowIndexByID[id],
+                  rows.indices.contains(index),
                   highlightSongIDs.contains(rows[index].songID),
                   let indexPath = dataSource.indexPath(for: item)
             else { continue }
@@ -514,6 +700,15 @@ class AlbumDetailViewController: MediaDetailViewController {
             }
             return
         }
+    }
+
+    /// "Disc 2" over each disc of an album with two or more.
+    func discNumber(forSection section: Int) -> Int? {
+        let sections = dataSource?.snapshot().sectionIdentifiers ?? []
+        guard sections.indices.contains(section), case let .disc(number) = sections[section] else {
+            return nil
+        }
+        return number
     }
 
     /// The row's song, as the menus, playback and download code read it.
