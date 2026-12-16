@@ -49,6 +49,8 @@ public struct CatalogAlbumAttributes: Hashable, Sendable {
     public let contentRating: String?
     public let audioTraits: [String]?
     public let artwork: Artwork?
+    /// OpenSubsonic `sortName`; nil when the server does not send one.
+    public let sortName: String?
 
     public init(
         artistName: String,
@@ -61,6 +63,7 @@ public struct CatalogAlbumAttributes: Hashable, Sendable {
         audioTraits: [String]? = nil,
         contentRating: String? = nil,
         artwork: Artwork? = nil,
+        sortName: String? = nil,
     ) {
         self.artistName = artistName
         self.name = name
@@ -72,6 +75,7 @@ public struct CatalogAlbumAttributes: Hashable, Sendable {
         self.audioTraits = audioTraits
         self.contentRating = contentRating
         self.artwork = artwork
+        self.sortName = sortName
     }
 }
 
@@ -131,6 +135,7 @@ public struct CatalogSongAttributes: Hashable, Sendable {
     public let contentRating: String?
     public let hasLyrics: Bool?
     public let artwork: Artwork?
+    public let genreNames: [String]?
 
     public init(
         name: String,
@@ -144,6 +149,7 @@ public struct CatalogSongAttributes: Hashable, Sendable {
         contentRating: String? = nil,
         hasLyrics: Bool? = nil,
         artwork: Artwork? = nil,
+        genreNames: [String]? = nil,
     ) {
         self.name = name
         self.artistName = artistName
@@ -156,12 +162,27 @@ public struct CatalogSongAttributes: Hashable, Sendable {
         self.contentRating = contentRating
         self.hasLyrics = hasLyrics
         self.artwork = artwork
+        self.genreNames = genreNames
     }
 }
 
 public struct CatalogSongRelationships: Sendable {
+    /// Every credited artist. With OpenSubsonic this is the server's
+    /// `artists` list in order, otherwise the single `artistId`/`artist`.
     public let artists: ResourceList<CatalogArtist>?
     public let albums: ResourceList<CatalogAlbum>?
+    /// OpenSubsonic `albumArtists`; nil when the server does not send them.
+    public let albumArtists: ResourceList<CatalogArtist>?
+
+    public init(
+        artists: ResourceList<CatalogArtist>? = nil,
+        albums: ResourceList<CatalogAlbum>? = nil,
+        albumArtists: ResourceList<CatalogArtist>? = nil,
+    ) {
+        self.artists = artists
+        self.albums = albums
+        self.albumArtists = albumArtists
+    }
 }
 
 public struct CatalogArtist: Hashable, Sendable {
@@ -169,6 +190,22 @@ public struct CatalogArtist: Hashable, Sendable {
     public let type: String
     public let href: String?
     public let attributes: CatalogArtistAttributes
+    /// The artist's albums, present only in a `getArtist` answer.
+    public let relationships: CatalogArtistRelationships?
+
+    public init(
+        id: String,
+        type: String = "artists",
+        href: String? = nil,
+        attributes: CatalogArtistAttributes,
+        relationships: CatalogArtistRelationships? = nil,
+    ) {
+        self.id = id
+        self.type = type
+        self.href = href
+        self.attributes = attributes
+        self.relationships = relationships
+    }
 
     public static func == (lhs: CatalogArtist, rhs: CatalogArtist) -> Bool {
         lhs.id == rhs.id && lhs.type == rhs.type
@@ -183,17 +220,46 @@ public struct CatalogArtist: Hashable, Sendable {
 public struct CatalogArtistAttributes: Hashable, Sendable {
     public let name: String
     public let artwork: Artwork?
+    public let albumCount: Int?
+    /// OpenSubsonic `sortName`; nil when the server does not send one.
+    public let sortName: String?
+
+    public init(
+        name: String,
+        artwork: Artwork? = nil,
+        albumCount: Int? = nil,
+        sortName: String? = nil,
+    ) {
+        self.name = name
+        self.artwork = artwork
+        self.albumCount = albumCount
+        self.sortName = sortName
+    }
+}
+
+public struct CatalogArtistRelationships: Sendable {
+    public let albums: ResourceList<CatalogAlbum>?
+
+    public init(albums: ResourceList<CatalogAlbum>? = nil) {
+        self.albums = albums
+    }
 }
 
 public struct Artwork: Hashable, Sendable {
     public let width: Int?
     public let height: Int?
+    /// A ready URL. For a Subsonic cover it carries the user name and a
+    /// token, so it must never be stored; store `coverArtID` instead.
     public let url: String?
+    /// The server's cover art ID, when the cover is the entity's own.
+    /// `APIClient` builds a URL from it at display time.
+    public let coverArtID: String?
 
-    public init(width: Int?, height: Int?, url: String?) {
+    public init(width: Int?, height: Int?, url: String?, coverArtID: String? = nil) {
         self.width = width
         self.height = height
         self.url = url
+        self.coverArtID = coverArtID
     }
 
     public static func resolvedURLString(

@@ -15,6 +15,19 @@ public enum APIError: LocalizedError, Sendable {
     case decodingFailed(message: String)
     case transportFailed(message: String)
 
+    /// Subsonic error 70 ("The requested data was not found"), read from a
+    /// decoded `subsonic-response`. Only this means the item does not
+    /// exist: an HTTP 404 usually comes from a proxy or a wrong base path,
+    /// and every other failure says nothing about the item.
+    public var isNotFound: Bool {
+        if case let .subsonicRequestFailed(code, _) = self {
+            return code == Self.subsonicNotFoundCode
+        }
+        return false
+    }
+
+    static let subsonicNotFoundCode = 70
+
     public var errorDescription: String? {
         switch self {
         case .invalidRequest:
