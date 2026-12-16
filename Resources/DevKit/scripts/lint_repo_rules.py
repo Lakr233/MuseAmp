@@ -2024,6 +2024,18 @@ def rule_playerkit_single_start_site(ctx: RepoContext) -> list[Violation]:
     return violations
 
 
+def rule_no_dictionary_order_pick(ctx: RepoContext) -> list[Violation]:
+    # A Dictionary's `.values` and `.keys` have no stable order, so `.first`
+    # picks an arbitrary element (downloads once started in random order).
+    return check_regex_on_swift(
+        ctx,
+        "no-dictionary-order-pick",
+        ctx.swift_files(*SWIFT_TARGETS_ALL),
+        re.compile(r"\.(?:values|keys)\s*\.\s*(?:first|last|randomElement)\b"),
+        "Dictionary `.values`/`.keys` have no order; pick with `min(by:)`/`max(by:)` on an explicit key instead of `.first`/`.last`.",
+    )
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -2078,6 +2090,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),
     ("no-legacy-agent-dumps", rule_no_legacy_agent_dumps),
     ("playerkit-single-start-site", rule_playerkit_single_start_site),
+    ("no-dictionary-order-pick", rule_no_dictionary_order_pick),
 )
 
 RULE_MAP = dict(RULES)
@@ -2458,6 +2471,20 @@ def run_self_test() -> int:
         "start-site-comment-ok",
         "playerkit-single-start-site",
         {"MuseAmpPlayerKit/Sources/A.swift": "// engine.play() is called from startEngine()\n"},
+        False,
+    )
+
+    check(
+        "dictionary-pick-bad",
+        "no-dictionary-order-pick",
+        {"MuseAmp/A.swift": "let t = tasks.values\n    .first(where: { $0.isWaiting })\n"},
+        True,
+    )
+    check("dictionary-pick-keys-bad", "no-dictionary-order-pick", {"MuseAmpTV/A.swift": "let k = map.keys.first\n"}, True)
+    check(
+        "dictionary-pick-min-ok",
+        "no-dictionary-order-pick",
+        {"MuseAmp/A.swift": "let t = tasks.values.min { $0.order < $1.order }\nlet a = items.first\n"},
         False,
     )
     check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
