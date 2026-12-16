@@ -81,7 +81,7 @@ extension LyricTimelineView {
         if let sheet = nav.sheetPresentationController {
             sheet.prefersGrabberVisible = true
         }
-        viewController.present(nav, animated: true)
+        viewController.presentOnTop(nav, animated: true)
     }
 
     private struct LyricSelectionContext {

@@ -12,7 +12,7 @@ class NowPlayingTransportView: UIView {
         static let progressSpacing: CGFloat = 10
         static let transportSpacing: CGFloat = 12
         static let buttonSize: CGFloat = 44
-        static let unavailableTransportButtonAlpha: CGFloat = 0.1
+        static let unavailableTransportButtonAlpha: CGFloat = 0.3
     }
 
     nonisolated enum Palette {

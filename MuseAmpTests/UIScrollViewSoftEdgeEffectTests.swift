@@ -34,6 +34,45 @@ struct UIScrollViewSoftEdgeEffectTests {
         #expect(scrollView.rightEdgeEffect.style == .soft)
     }
 
+    @Test
+    func `long lists and documents can scroll their end clear of the bottom effect`() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let controllers: [UIViewController] = [
+            SongLibraryViewController(environment: environment),
+            SongsViewController(environment: environment),
+            PlaylistViewController(environment: environment),
+            DownloadsViewController(environment: environment),
+            SettingsViewController(environment: environment),
+            LogViewerController(),
+            TextViewerController(title: "Document", text: "Text"),
+        ]
+        for controller in controllers {
+            try await withWindow(showing: UINavigationController(rootViewController: controller)) { window in
+                let scrollView = try #require(controller.view.subviews.compactMap { $0 as? UIScrollView }.first)
+                #expect(scrollView.frame.maxY == controller.view.bounds.maxY, "\(type(of: controller))")
+                for bottomBarHeight: CGFloat in [0, 80] {
+                    controller.additionalSafeAreaInsets.bottom = bottomBarHeight
+                    window.layoutIfNeeded()
+                    let safeAreaBottom = controller.view.safeAreaInsets.bottom
+                    #expect(scrollView.adjustedContentInset.bottom == safeAreaBottom + 40, "\(type(of: controller))")
+                }
+            }
+        }
+    }
+
+    @Test
+    func `the end clears the tall effect of a tab bar controller without a bottom bar`() {
+        func contentEnd(safeAreaBottom: CGFloat) -> CGFloat {
+            safeAreaBottom + UIScrollView.softEdgeClearance(safeAreaBottom: safeAreaBottom, isInTabBarController: true)
+        }
+        // The home indicator alone, a tab bar, and a tab bar with a mini player.
+        #expect(contentEnd(safeAreaBottom: 34) == 112)
+        #expect(contentEnd(safeAreaBottom: 83) == 123)
+        #expect(contentEnd(safeAreaBottom: 147) == 187)
+    }
+
     #if targetEnvironment(macCatalyst)
         @Test
         func `relaxed now playing keeps its titlebar edge effects hidden`() {

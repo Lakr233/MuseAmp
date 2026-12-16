@@ -255,12 +255,17 @@ extension SettingsViewController {
         }
     }
 
-    private static func aboutDocumentText(named resourceName: String) -> String {
+    /// The text without its first heading, which the page shows as its title.
+    static func aboutDocumentText(named resourceName: String) -> String {
         guard let url = Bundle.main.url(forResource: resourceName, withExtension: "md"),
               let content = try? String(contentsOf: url, encoding: .utf8)
         else {
             return String(localized: "Resource not found, please check your installation.")
         }
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("# "), let titleEnd = text.firstIndex(of: "\n") else {
+            return text
+        }
+        return text[titleEnd...].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

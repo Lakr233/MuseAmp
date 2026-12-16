@@ -51,6 +51,50 @@ struct MainControllerTests {
         let rebuiltNowPlaying = try #require(tabShell.nowPlayingPopupContentViewController)
         #expect(rebuiltNowPlaying.isViewLoaded)
     }
+
+    @Test
+    func `The open Now Playing page survives folding and unfolding`() throws {
+        let sandbox = TestLibrarySandbox()
+        let mainController = MainController(environment: sandbox.makeEnvironment())
+        mainController.loadViewIfNeeded()
+
+        mainController.transitionToMode(.compact)
+        let tabShell = try #require(mainController.compactTabBarControllerIfLoaded)
+        try #require(tabShell.nowPlayingPopupContentViewController)
+            .controlIslandViewModel.setContentSelector(.queue)
+
+        mainController.transitionToMode(.relaxed)
+        let relaxed = try #require(mainController.nowPlayingPopupContentViewController)
+        #expect(relaxed.currentRightPanel == .queue)
+        let panelPicker = relaxed.relaxedTransportView.segmentedControl
+        #expect(panelPicker.selectedSegmentIndex == 1)
+
+        panelPicker.selectedSegmentIndex = 0
+        panelPicker.sendActions(for: .valueChanged)
+        #expect(relaxed.currentRightPanel == .lyrics)
+
+        mainController.transitionToMode(.compact)
+        let compact = try #require(tabShell.nowPlayingPopupContentViewController)
+        #expect(compact.pageViewController.pagingSectionView.currentPage == .lyrics)
+    }
+
+    @Test
+    func `Returning to the artwork page leaves the unfolded panel as it was`() {
+        let sandbox = TestLibrarySandbox()
+        let page = NowPlayingControlIslandViewModel()
+        page.setContentSelector(.queue)
+        let relaxed = NowPlayingRelaxedController(
+            environment: sandbox.makeEnvironment(),
+            controlIslandViewModel: page,
+        )
+        relaxed.loadViewIfNeeded()
+        #expect(relaxed.currentRightPanel == .queue)
+
+        page.setContentSelector(.artwork)
+        relaxed.handleContentSelectorChange(.artwork)
+
+        #expect(relaxed.currentRightPanel == .queue)
+    }
 }
 
 #if targetEnvironment(macCatalyst)
@@ -183,14 +227,13 @@ struct SidebarHeaderModeTests {
 
 struct SidebarFallbackDestinationTests {
     @Test
-    func `Emptied Downloads falls back to Songs`() {
+    func `An open Downloads page stays when the queue empties`() {
         let fallback = SidebarViewController.fallbackDestination(
             for: .downloads,
             isPlaylistSelected: false,
             isSearchAvailable: true,
-            isDownloadsAvailable: false,
         )
-        #expect(fallback == .songs)
+        #expect(fallback == nil)
     }
 
     @Test
@@ -199,7 +242,6 @@ struct SidebarFallbackDestinationTests {
             for: .search,
             isPlaylistSelected: false,
             isSearchAvailable: false,
-            isDownloadsAvailable: true,
         )
         #expect(fallback == .albums)
     }
@@ -207,20 +249,19 @@ struct SidebarFallbackDestinationTests {
     @Test
     func `Available or unaffected selections stay put`() {
         #expect(SidebarViewController.fallbackDestination(
-            for: .downloads, isPlaylistSelected: false, isSearchAvailable: true, isDownloadsAvailable: true,
+            for: .search, isPlaylistSelected: false, isSearchAvailable: true,
         ) == nil)
         #expect(SidebarViewController.fallbackDestination(
-            for: .albums, isPlaylistSelected: false, isSearchAvailable: false, isDownloadsAvailable: false,
+            for: .albums, isPlaylistSelected: false, isSearchAvailable: false,
         ) == nil)
     }
 
     @Test
-    func `A selected playlist is kept when Downloads empties`() {
+    func `A selected playlist is kept when Search goes away`() {
         let fallback = SidebarViewController.fallbackDestination(
-            for: .downloads,
+            for: .search,
             isPlaylistSelected: true,
-            isSearchAvailable: true,
-            isDownloadsAvailable: false,
+            isSearchAvailable: false,
         )
         #expect(fallback == nil)
     }

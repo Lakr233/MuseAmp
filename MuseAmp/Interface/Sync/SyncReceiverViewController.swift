@@ -40,10 +40,30 @@ final class SyncReceiverViewController: SyncStackViewController {
         refreshUI()
     }
 
+    /// Opens receiving in its own sheet, as sending does. The sheet belongs
+    /// to the window's root, so a fold or a size-class change, which
+    /// rebuilds the Settings pages, leaves a running transfer on screen.
+    func presentAsFormSheet(from presenter: UIViewController) {
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .cancel,
+            primaryAction: UIAction { [weak self] _ in
+                self?.navigationController?.dismiss(animated: true)
+            },
+        )
+        let navigationController = UINavigationController(rootViewController: self)
+        navigationController.navigationBar.prefersLargeTitles = false
+        navigationController.modalPresentationStyle = .formSheet
+        presenter.presentOnTop(navigationController, animated: true)
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         session.stopBrowsing()
-        if isMovingFromParent {
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isLeavingNavigationStack {
             session.stopReceiver()
         }
     }

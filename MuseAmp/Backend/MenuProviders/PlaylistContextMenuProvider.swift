@@ -175,7 +175,7 @@ final class PlaylistContextMenuProvider {
             }
             onDidChange?()
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 
     private func presentDeleteAlert(

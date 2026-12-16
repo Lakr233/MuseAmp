@@ -53,7 +53,9 @@ class NowPlayingRelaxedShellView: UIView {
         backgroundColor = .clear
         setupViewHierarchy()
         setupLayout()
-        installHingeObserver()
+        observeHinge { [weak self] in
+            self?.setNeedsLayout()
+        }
     }
 
     @available(*, unavailable)
@@ -99,60 +101,10 @@ class NowPlayingRelaxedShellView: UIView {
     /// view's coordinates.
     private func columnSplit() -> (leftColumnMaxX: CGFloat, rightColumnMinX: CGFloat) {
         let gutter = Layout.columnInset
-        if let fold = activeVerticalDivision() {
+        if let fold = activeVerticalFold() {
             return (fold.minX - gutter, fold.maxX + gutter)
         }
         return (bounds.midX - gutter, bounds.midX + gutter)
-    }
-
-    /// The fold of a partly opened iPhone Duo when it runs down this view.
-    /// Ignored unless it lies in the middle third, so neither column can
-    /// collapse.
-    private func activeVerticalDivision() -> CGRect? {
-        #if MUSEAMP_HAS_RESERVED_REGIONS && !targetEnvironment(macCatalyst)
-            // Regions describe the window's display; a view being removed
-            // from it (folding closed) has none to ask about.
-            if #available(iOS 27.1, *), window != nil {
-                let content = bounds
-                let middleThird = content.insetBy(dx: content.width / 3, dy: 0)
-                for region in reservedRegions(kind: .division) {
-                    let regionFrame: CGRect = region.frame
-                    // Compared by edges: a fold reported as a zero-width
-                    // line is an empty rect, which `intersects` rejects.
-                    guard region.isActive,
-                          regionFrame.height >= regionFrame.width,
-                          regionFrame.maxY > content.minY,
-                          regionFrame.minY < content.maxY,
-                          regionFrame.midX > middleThird.minX,
-                          regionFrame.midX < middleThird.maxX
-                    else { continue }
-                    return regionFrame
-                }
-            }
-        #endif
-        return nil
-    }
-
-    private func installHingeObserver() {
-        #if MUSEAMP_HAS_RESERVED_REGIONS && !targetEnvironment(macCatalyst)
-            if #available(iOS 27.1, *) {
-                // Half open and flat open have the same bounds, so a fold
-                // change alone would not lay the columns out again.
-                //
-                // The handler's isolation is not documented, and it also
-                // runs when this view leaves the window (folding closed
-                // tears the split layout down mid-update). So it asserts
-                // nothing about its thread and only schedules a layout on
-                // the main actor, which the view skips once it is off screen.
-                let interaction = UIHingeInteraction { @Sendable [weak self] _, _ in
-                    Task { @MainActor [weak self] in
-                        guard let self, window != nil else { return }
-                        setNeedsLayout()
-                    }
-                }
-                addInteraction(interaction)
-            }
-        #endif
     }
 
     func switchRightPanel(to panel: NowPlayingRelaxedPanel, animated: Bool) {

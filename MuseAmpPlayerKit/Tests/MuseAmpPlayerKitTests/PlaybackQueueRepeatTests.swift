@@ -81,6 +81,21 @@ struct PlaybackQueueRepeatTests {
         #expect(queue.history.isEmpty)
     }
 
+    @Test func `reshuffle on wrap never starts with the song that just ended`() {
+        let items = Self.makeItems(2)
+        for _ in 0 ..< 32 {
+            var queue = PlaybackQueue()
+            queue.load(items: items, startIndex: 0, shuffle: true)
+            queue.repeatMode = .queue
+            let last = queue.advance()
+
+            let first = queue.advance()
+
+            #expect(first != nil)
+            #expect(first != last)
+        }
+    }
+
     @Test func `set repeat mode changes mode`() {
         var queue = PlaybackQueue()
         queue.load(items: Self.makeItems(2), startIndex: 0, shuffle: false)

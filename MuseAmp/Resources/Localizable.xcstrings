@@ -129,22 +129,6 @@
         }
       }
     },
-    "%@, %lld minutes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, %lld minutes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@，%lld 分钟"
-          }
-        }
-      }
-    },
     "%d songs were not found in your library." : {
       "localizations" : {
         "en" : {
@@ -1953,6 +1937,38 @@
         }
       }
     },
+    "Delete \"%@\" and its %lld songs? This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete \"%@\" and its %lld songs? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除“%@”及其 %lld 首歌曲吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
+    "Delete \"%@\" and its song? This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete \"%@\" and its song? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除“%@”及其歌曲吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
     "Delete \"%@\" from your saved songs? This cannot be undone." : {
       "localizations" : {
         "en" : {
@@ -1981,6 +1997,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要删除“%@”吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
+    "Delete %lld selected albums and all their songs? This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %lld selected albums and all their songs? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除选取的 %lld 张专辑及其所有歌曲吗？此操作不可撤销。"
           }
         }
       }
@@ -2023,6 +2055,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete Album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除专辑"
+          }
+        }
+      }
+    },
+    "Delete Albums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Albums"
           }
         },
         "zh-Hans" : {

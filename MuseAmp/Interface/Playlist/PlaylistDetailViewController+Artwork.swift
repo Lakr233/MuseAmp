@@ -63,7 +63,11 @@ extension PlaylistDetailViewController {
                 guard let self else { return }
                 localArtworkPrefetchTask = nil
                 guard !writtenTrackIDs.isEmpty else { return }
-                reconfigureSongCells(matchingTrackIDs: writtenTrackIDs)
+                NotificationCenter.default.post(
+                    name: .artworkDidUpdate,
+                    object: nil,
+                    userInfo: [AppNotificationUserInfoKey.trackIDs: Array(writtenTrackIDs)],
+                )
             }
         }
     }

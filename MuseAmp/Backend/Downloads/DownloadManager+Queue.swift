@@ -29,15 +29,20 @@ extension DownloadManager {
             syncDiggerConcurrencyIfNeeded()
         }
         while activeCount < maxConcurrent {
-            guard
-                let nextKey = tasks.values
-                .first(where: { $0.state == .waiting && !shouldDeferForNetwork(trackID: $0.trackID) })?
-                .trackID
-            else {
+            guard let nextKey = nextStartableTaskID else {
                 return
             }
             startResolving(trackID: nextKey)
         }
+    }
+
+    /// The waiting task to start next: the earliest queued among those the
+    /// network allows, so downloads start in the order the list shows.
+    var nextStartableTaskID: String? {
+        tasks.values
+            .filter { $0.state == .waiting && !shouldDeferForNetwork(trackID: $0.trackID) }
+            .min { $0.queueOrder < $1.queueOrder }?
+            .trackID
     }
 
     func startResolving(trackID: String) {
