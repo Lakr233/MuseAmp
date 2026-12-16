@@ -15,7 +15,9 @@ class TabBarController: UITabBarController {
         static let tabBar = "main.tabbar"
     }
 
-    private static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList]
+    /// Search comes after these, last on every system version, where the
+    /// system puts the search tab too.
+    private static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList, .settings]
 
     let environment: AppEnvironment
     private var cancellables: Set<AnyCancellable> = []
@@ -73,7 +75,6 @@ class TabBarController: UITabBarController {
 
         popupCoordinator.bind()
         bindDownloadsBadge()
-        observeServerConfigurationChanges()
     }
 
     override func willMove(toParent parent: UIViewController?) {
@@ -139,12 +140,11 @@ class TabBarController: UITabBarController {
     private static func makeTabNavigationController(
         for destination: RootDestination,
         environment: AppEnvironment,
-        prefersLargeTitles: Bool,
     ) -> UINavigationController {
         let viewController = destination.makeRootViewController(environment: environment)
         viewController.title = destination.tabTitle
         return UINavigationController(rootViewController: viewController).then {
-            $0.navigationBar.prefersLargeTitles = prefersLargeTitles
+            $0.navigationBar.prefersLargeTitles = true
             $0.navigationBar.accessibilityIdentifier = "nav.\(destination.tabIdentifier)"
         }
     }
@@ -156,19 +156,19 @@ class TabBarController: UITabBarController {
             image: UIImage(systemName: destination.imageName),
             identifier: destination.tabIdentifier,
         ) { [environment] _ in
-            Self.makeTabNavigationController(for: destination, environment: environment, prefersLargeTitles: true)
+            Self.makeTabNavigationController(for: destination, environment: environment)
         }
     }
 
     @available(iOS 18.0, *)
     private func makeSearchTab() -> UISearchTab {
         UISearchTab { [environment] _ in
-            Self.makeTabNavigationController(for: .search, environment: environment, prefersLargeTitles: false)
+            Self.makeTabNavigationController(for: .search, environment: environment)
         }
     }
 
     private func makeLegacyTabNavigationController(for destination: RootDestination) -> UINavigationController {
-        Self.makeTabNavigationController(for: destination, environment: environment, prefersLargeTitles: true).then {
+        Self.makeTabNavigationController(for: destination, environment: environment).then {
             $0.tabBarItem = UITabBarItem(
                 title: destination.tabTitle,
                 image: UIImage(systemName: destination.imageName),
@@ -180,31 +180,11 @@ class TabBarController: UITabBarController {
 
     @available(iOS 18.0, *)
     private func setupWithUITab() {
-        var built = Self.leadingDestinations.map(makeUITab(for:))
-        let settingsTab = makeUITab(for: .settings)
-        let searchTab = AppPreferences.currentSubsonicConfiguration != nil ? makeSearchTab() : nil
-
-        if #available(iOS 26.0, *) {
-            built.append(settingsTab)
-            if let searchTab {
-                built.append(searchTab)
-            }
-        } else {
-            if let searchTab {
-                built.append(searchTab)
-            }
-            built.append(settingsTab)
-        }
-        tabs = built
+        tabs = Self.leadingDestinations.map(makeUITab(for:)) + [makeSearchTab()]
     }
 
     private func setupWithViewControllers() {
-        var destinations = Self.leadingDestinations
-        if AppPreferences.currentSubsonicConfiguration != nil {
-            destinations.append(.search)
-        }
-        destinations.append(.settings)
-        viewControllers = destinations.map(makeLegacyTabNavigationController(for:))
+        viewControllers = (Self.leadingDestinations + [.search]).map(makeLegacyTabNavigationController(for:))
     }
 
     // MARK: - Root Destination
@@ -276,51 +256,5 @@ class TabBarController: UITabBarController {
             return
         }
         viewControllers?.first { Self.rootDestination(of: $0) == .settings }?.tabBarItem.badgeValue = badgeValue
-    }
-
-    // MARK: - Server Configuration
-
-    private func observeServerConfigurationChanges() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleServerConfigurationDidChange),
-            name: .serverConfigurationDidChange,
-            object: nil,
-        )
-    }
-
-    @objc private func handleServerConfigurationDidChange() {
-        let shouldShow = AppPreferences.currentSubsonicConfiguration != nil
-
-        if #available(iOS 18.0, *) {
-            let currentTabs = tabs
-            guard shouldShow != currentTabs.contains(where: { $0 is UISearchTab }) else { return }
-            guard shouldShow else {
-                tabs = currentTabs.filter { !($0 is UISearchTab) }
-                return
-            }
-            let searchTab = makeSearchTab()
-            if #available(iOS 26.0, *) {
-                tabs = currentTabs + [searchTab]
-            } else if let settingsIndex = currentTabs.firstIndex(where: { $0.identifier == RootDestination.settings.tabIdentifier }) {
-                var updated = currentTabs
-                updated.insert(searchTab, at: settingsIndex)
-                tabs = updated
-            }
-            return
-        }
-
-        let currentVCs = viewControllers ?? []
-        guard shouldShow != currentVCs.contains(where: { Self.rootDestination(of: $0) == .search }) else { return }
-        guard shouldShow else {
-            viewControllers = currentVCs.filter { Self.rootDestination(of: $0) != .search }
-            return
-        }
-        guard let settingsIndex = currentVCs.firstIndex(where: { Self.rootDestination(of: $0) == .settings }) else {
-            return
-        }
-        var updated = currentVCs
-        updated.insert(makeLegacyTabNavigationController(for: .search), at: settingsIndex)
-        viewControllers = updated
     }
 }

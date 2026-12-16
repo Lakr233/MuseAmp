@@ -193,9 +193,8 @@ final class SidebarViewController: UIViewController {
         }
     }
 
-    /// Sections are looked up by position in the current snapshot: the
-    /// Search section is left out when no server is configured, so a
-    /// section's position is not its raw value.
+    /// Sections are looked up in the current snapshot, so the headers follow
+    /// the sections that are shown.
     nonisolated static func headerMode(
         forSectionAt sectionIndex: Int,
         in sections: [SidebarSection],
@@ -289,10 +288,8 @@ final class SidebarViewController: UIViewController {
     private func buildSnapshot() -> NSDiffableDataSourceSnapshot<SidebarSection, SidebarItem> {
         var snapshot = NSDiffableDataSourceSnapshot<SidebarSection, SidebarItem>()
 
-        if isSearchAvailable {
-            snapshot.appendSections([.navigation])
-            snapshot.appendItems([.destination(.search)], toSection: .navigation)
-        }
+        snapshot.appendSections([.navigation])
+        snapshot.appendItems([.destination(.search)], toSection: .navigation)
 
         snapshot.appendSections([.library])
         var libraryItems: [SidebarItem] = [
@@ -344,9 +341,6 @@ final class SidebarViewController: UIViewController {
             else { return }
             self?.reconfigurePlaylistItems(Set(playlistIDs))
         }
-        observe(.serverConfigurationDidChange) { [weak self] _ in
-            self?.handleDestinationAvailabilityDidChange()
-        }
     }
 
     private func observe(_ name: Notification.Name, handler: @escaping @MainActor (Notification) -> Void) {
@@ -368,16 +362,15 @@ final class SidebarViewController: UIViewController {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.handleDestinationAvailabilityDidChange()
+                self?.handleDownloadsAvailabilityDidChange()
             }
             .store(in: &cancellables)
     }
 
-    private func handleDestinationAvailabilityDidChange() {
+    private func handleDownloadsAvailabilityDidChange() {
         let fallbackDestination = Self.fallbackDestination(
             for: selectedDestination,
             isPlaylistSelected: selectedPlaylistID != nil,
-            isSearchAvailable: isSearchAvailable,
             isDownloadsAvailable: isDownloadsAvailable,
         )
         dataSource.apply(buildSnapshot(), animatingDifferences: true) { [weak self] in
@@ -423,26 +416,19 @@ final class SidebarViewController: UIViewController {
         return [likedSongs] + others
     }
 
-    private var isSearchAvailable: Bool {
-        AppPreferences.currentSubsonicConfiguration != nil
-    }
-
     private var isDownloadsAvailable: Bool {
         !environment.downloadManager.tasksPublisher.value.isEmpty
     }
 
-    /// The page to show when the selected sidebar item goes away: Search
-    /// falls back to Albums, an emptied Downloads queue to Songs.
+    /// The page to show when the selected sidebar item goes away: an emptied
+    /// Downloads queue falls back to Songs.
     nonisolated static func fallbackDestination(
         for selectedDestination: RootDestination,
         isPlaylistSelected: Bool,
-        isSearchAvailable: Bool,
         isDownloadsAvailable: Bool,
     ) -> RootDestination? {
         guard !isPlaylistSelected else { return nil }
         switch selectedDestination {
-        case .search where !isSearchAvailable:
-            return .albums
         case .downloads where !isDownloadsAvailable:
             return .songs
         default:

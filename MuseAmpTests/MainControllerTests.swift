@@ -153,18 +153,7 @@ struct MainControllerTests {
 
 struct SidebarHeaderModeTests {
     @Test
-    func `Library and Playlists get headers when Search is hidden`() {
-        let sections: [SidebarSection] = [.library, .playlists, .settings]
-
-        let modes = sections.indices.map {
-            SidebarViewController.headerMode(forSectionAt: $0, in: sections)
-        }
-
-        #expect(modes == [.supplementary, .supplementary, .none])
-    }
-
-    @Test
-    func `Library and Playlists get headers when Search is shown`() {
+    func `Only Library and Playlists get headers`() {
         let sections: [SidebarSection] = [.navigation, .library, .playlists, .settings]
 
         let modes = sections.indices.map {
@@ -187,30 +176,21 @@ struct SidebarFallbackDestinationTests {
         let fallback = SidebarViewController.fallbackDestination(
             for: .downloads,
             isPlaylistSelected: false,
-            isSearchAvailable: true,
             isDownloadsAvailable: false,
         )
         #expect(fallback == .songs)
     }
 
     @Test
-    func `Unavailable Search falls back to Albums`() {
-        let fallback = SidebarViewController.fallbackDestination(
-            for: .search,
-            isPlaylistSelected: false,
-            isSearchAvailable: false,
-            isDownloadsAvailable: true,
-        )
-        #expect(fallback == .albums)
-    }
-
-    @Test
     func `Available or unaffected selections stay put`() {
         #expect(SidebarViewController.fallbackDestination(
-            for: .downloads, isPlaylistSelected: false, isSearchAvailable: true, isDownloadsAvailable: true,
+            for: .downloads, isPlaylistSelected: false, isDownloadsAvailable: true,
         ) == nil)
         #expect(SidebarViewController.fallbackDestination(
-            for: .albums, isPlaylistSelected: false, isSearchAvailable: false, isDownloadsAvailable: false,
+            for: .albums, isPlaylistSelected: false, isDownloadsAvailable: false,
+        ) == nil)
+        #expect(SidebarViewController.fallbackDestination(
+            for: .search, isPlaylistSelected: false, isDownloadsAvailable: false,
         ) == nil)
     }
 
@@ -219,7 +199,6 @@ struct SidebarFallbackDestinationTests {
         let fallback = SidebarViewController.fallbackDestination(
             for: .downloads,
             isPlaylistSelected: true,
-            isSearchAvailable: true,
             isDownloadsAvailable: false,
         )
         #expect(fallback == nil)

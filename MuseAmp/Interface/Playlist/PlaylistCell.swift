@@ -61,40 +61,6 @@ final class PlaylistCell: AmMediaCell {
         )
     }
 
-    func configureSearch(
-        with playlist: Playlist,
-        query: String,
-        matchingSongNames: [String],
-        fallbackSubtitle: String? = nil,
-        apiClient: APIClient?,
-        artworkCache: PlaylistCoverArtworkCache?,
-        paths: LibraryPaths? = nil,
-    ) {
-        let matchedSubtitle: String? = if !matchingSongNames.isEmpty {
-            if matchingSongNames.count > 3 {
-                "\(matchingSongNames.prefix(3).joined(separator: ", ")) + \(matchingSongNames.count - 3)"
-            } else {
-                matchingSongNames.prefix(3).joined(separator: ", ")
-            }
-        } else {
-            nil
-        }
-
-        configure(
-            with: playlist,
-            subtitle: matchedSubtitle ?? fallbackSubtitle,
-            apiClient: apiClient,
-            artworkCache: artworkCache,
-            paths: paths,
-        )
-        applySearchHighlight(
-            title: playlist.name,
-            subtitle: matchedSubtitle,
-            query: query,
-            subtitleColor: .secondaryLabel,
-        )
-    }
-
     override func setHighlighted(_ highlighted: Bool, animated: Bool) {
         super.setHighlighted(highlighted, animated: animated)
         highlightView.setHighlighted(highlighted)

@@ -316,6 +316,9 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
                 artworkURL: item.artworkURL,
                 appearanceStyle: .nowPlaying,
             ))
+            // These rows have a fixed height, so their text keeps its default size.
+            cell.minimumContentSizeCategory = .large
+            cell.maximumContentSizeCategory = .large
             cell.setRowInsets(Layout.queueRowInsets)
             cell.backgroundColor = .clear
             cell.contentView.backgroundColor = item.isCurrent ? Palette.rowHighlightColor : .clear

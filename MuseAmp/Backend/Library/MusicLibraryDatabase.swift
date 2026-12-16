@@ -54,34 +54,6 @@ final nonisolated class MusicLibraryDatabase: @unchecked Sendable {
         try databaseManager.relativePaths(forTrackIDs: trackIDs)
     }
 
-    func searchTracks(query: String) throws -> [AudioTrackRecord] {
-        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedQuery.isEmpty else {
-            return []
-        }
-
-        let queryForms = SearchTextMatcher.normalizedQueryForms(for: trimmedQuery)
-        guard !queryForms.isEmpty else {
-            return []
-        }
-
-        let matches = try allTracks()
-            .filter { track in
-                SearchTextMatcher.matches(track.title, queryForms: queryForms)
-                    || SearchTextMatcher.matches(track.artistName, queryForms: queryForms)
-                    || SearchTextMatcher.matches(track.albumTitle, queryForms: queryForms)
-            }
-            .sorted { lhs, rhs in
-                let lhsTitleMatch = SearchTextMatcher.matches(lhs.title, queryForms: queryForms)
-                let rhsTitleMatch = SearchTextMatcher.matches(rhs.title, queryForms: queryForms)
-                if lhsTitleMatch != rhsTitleMatch {
-                    return lhsTitleMatch
-                }
-                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
-            }
-        return Array(matches.prefix(50))
-    }
-
     func allAlbums() throws -> [AlbumGroup] {
         try databaseManager.listAlbums()
     }

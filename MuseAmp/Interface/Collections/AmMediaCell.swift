@@ -13,11 +13,13 @@ struct MediaRowContent: Hashable {
 class AmMediaCell: TableBaseCell {
     private let artworkView = MuseAmpImageView()
     private let titleLabel = UILabel().then {
-        $0.font = .systemFont(ofSize: 16)
+        $0.font = .rowTitle
+        $0.adjustsFontForContentSizeCategory = true
     }
 
     private let subtitleLabel = UILabel().then {
-        $0.font = .systemFont(ofSize: 13)
+        $0.font = .rowSubtitle
+        $0.adjustsFontForContentSizeCategory = true
         $0.textColor = .secondaryLabel
         $0.numberOfLines = 1
     }
@@ -67,6 +69,20 @@ class AmMediaCell: TableBaseCell {
             make.trailing.equalToSuperview().offset(-InterfaceStyle.Spacing.small)
             make.width.equalTo(10)
         }
+        updateForContentSizeCategory()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        else { return }
+        updateForContentSizeCategory()
+    }
+
+    private func updateForContentSizeCategory() {
+        let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        titleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
+        subtitleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
     }
 
     func configure(
