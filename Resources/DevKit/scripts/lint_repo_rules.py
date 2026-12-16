@@ -2049,6 +2049,19 @@ def rule_next_availability_single_source(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_fold_api_through_helper(ctx: RepoContext) -> list[Violation]:
+    # Both APIs misbehave on a view that has left its window while folding;
+    # the helper holds the checks for that.
+    helper = "MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift"
+    return check_regex_on_swift(
+        ctx,
+        "fold-api-through-helper",
+        [p for p in ctx.swift_files(*APP_TARGETS) if p != helper],
+        re.compile(r"\breservedRegions\s*\(|\bUIHingeInteraction\b"),
+        "Use `activeVerticalFold()` and `observeHinge(_:)` from UIView+VerticalFold.swift for the iPhone Duo fold.",
+    )
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -2105,6 +2118,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("playerkit-single-start-site", rule_playerkit_single_start_site),
     ("no-dictionary-order-pick", rule_no_dictionary_order_pick),
     ("next-availability-single-source", rule_next_availability_single_source),
+    ("fold-api-through-helper", rule_fold_api_through_helper),
 )
 
 RULE_MAP = dict(RULES)
@@ -2509,6 +2523,14 @@ def run_self_test() -> int:
             "MuseAmp/Interface/A.swift": "let canShuffle = snapshot.upcoming.count > 1\n",
             "MuseAmp/Interface/NowPlaying/ViewModel/ControlIsland/NowPlayingControlIslandViewModel.swift": "!snapshot.upcoming.isEmpty\n",
         },
+        False,
+    )
+    check("fold-api-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "for r in view.reservedRegions(kind: .division) {}\n"}, True)
+    check("fold-hinge-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "let i = UIHingeInteraction { _, _ in }\n"}, True)
+    check(
+        "fold-api-helper-ok",
+        "fold-api-through-helper",
+        {"MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift": "reservedRegions(kind: .division)\n"},
         False,
     )
     check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
