@@ -34,7 +34,12 @@ extension AlbumDetailViewController {
             playlistActions.append(saveToPlaylistMenu)
         }
         menuSections.append(UIMenu(options: .displayInline, children: playlistActions))
-        menuSections.append(UIMenu(options: .displayInline, children: [copyMenu]))
+        var navigation: [UIMenuElement] = []
+        if let goToArtist = albumGoToArtist() {
+            navigation.append(goToArtist)
+        }
+        navigation.append(copyMenu)
+        menuSections.append(UIMenu(options: .displayInline, children: navigation))
         return UIMenu(children: menuSections)
     }
 
@@ -83,6 +88,7 @@ extension AlbumDetailViewController {
             for: entry,
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
+                goToArtist: trackGoToArtist(for: track),
                 exportItems: { [weak self] in
                     guard let item = self?.exportItem(for: track) else { return [] }
                     return [item]

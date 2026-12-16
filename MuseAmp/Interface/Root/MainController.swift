@@ -17,11 +17,14 @@ nonisolated enum RootDestination: Int, CaseIterable, Hashable {
     case playlistList
     case search
     case settings
+    case artists
 
     var title: String {
         switch self {
         case .albums:
             String(localized: "Albums")
+        case .artists:
+            String(localized: "Artists")
         case .songs:
             String(localized: "Songs")
         case .downloads:
@@ -43,6 +46,8 @@ nonisolated enum RootDestination: Int, CaseIterable, Hashable {
         switch self {
         case .albums:
             "albums"
+        case .artists:
+            "artists"
         case .songs:
             "songs"
         case .downloads:
@@ -60,6 +65,8 @@ nonisolated enum RootDestination: Int, CaseIterable, Hashable {
         switch self {
         case .albums:
             "square.stack"
+        case .artists:
+            "music.mic"
         case .songs:
             "music.note"
         case .downloads:
@@ -78,6 +85,8 @@ nonisolated enum RootDestination: Int, CaseIterable, Hashable {
         switch self {
         case .albums:
             SongLibraryViewController(environment: environment)
+        case .artists:
+            ArtistsViewController(environment: environment)
         case .songs:
             SongsViewController(environment: environment)
         case .downloads:

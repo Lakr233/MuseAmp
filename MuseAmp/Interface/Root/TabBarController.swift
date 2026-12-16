@@ -215,9 +215,10 @@ class TabBarController: UITabBarController {
         selectedViewController.flatMap(Self.rootDestination(of:))
     }
 
-    /// Selects the tab for a sidebar destination. Destinations without a
-    /// tab keep the current selection.
-    func selectRootDestination(_ destination: RootDestination) {
+    /// Selects the tab for a sidebar destination. Artists has no tab yet
+    /// and folds to Albums; Downloads keeps the current selection.
+    func selectRootDestination(_ requested: RootDestination) {
+        let destination: RootDestination = requested == .artists ? .albums : requested
         if #available(iOS 18.0, *) {
             let tab = tabs.first { candidate in
                 switch destination {
@@ -225,7 +226,7 @@ class TabBarController: UITabBarController {
                     candidate.identifier == destination.tabIdentifier
                 case .search:
                     candidate is UISearchTab
-                case .downloads:
+                case .downloads, .artists:
                     false
                 }
             }
@@ -249,6 +250,8 @@ class TabBarController: UITabBarController {
             return .albums
         case is SongsViewController:
             return .songs
+        case is ArtistsViewController:
+            return .artists
         case is PlaylistViewController:
             return .playlistList
         case is SearchViewController:

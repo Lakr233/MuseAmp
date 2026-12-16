@@ -193,6 +193,22 @@
         }
       }
     },
+    "%lld albums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld albums"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 张专辑"
+          }
+        }
+      }
+    },
     "%lld already downloaded" : {
       "localizations" : {
         "en" : {
@@ -397,6 +413,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "……还有 %lld 项"
+          }
+        }
+      }
+    },
+    "1 album" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 张专辑"
           }
         }
       }
@@ -881,6 +913,22 @@
         }
       }
     },
+    "Appears On" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appears On"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参与作品"
+          }
+        }
+      }
+    },
     "Apple Music Access Denied" : {
       "localizations" : {
         "en" : {
@@ -1073,6 +1121,22 @@
         }
       }
     },
+    "Artist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "艺人"
+          }
+        }
+      }
+    },
     "Artist Name" : {
       "localizations" : {
         "en" : {
@@ -1101,6 +1165,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "艺人名称"
+          }
+        }
+      }
+    },
+    "Artist Not Found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artist Not Found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到艺人"
+          }
+        }
+      }
+    },
+    "Artists" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artists"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "艺人"
+          }
+        }
+      }
+    },
+    "Artists appear here when you add music to your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artists appear here when you add music to your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将音乐添加到资料库后，艺人会显示在这里。"
           }
         }
       }
@@ -1617,6 +1729,22 @@
         }
       }
     },
+    "Connect a server in Settings to see this artist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a server in Settings to see this artist."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在设置中连接服务器后即可查看此艺人。"
+          }
+        }
+      }
+    },
     "Connect to Apple TV" : {
       "localizations" : {
         "en" : {
@@ -1789,6 +1917,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制此行"
+          }
+        }
+      }
+    },
+    "Copy Name" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝名称"
           }
         }
       }
@@ -2897,6 +3041,22 @@
         }
       }
     },
+    "Go to Artist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Artist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往艺人"
+          }
+        }
+      }
+    },
     "Hide Sidebar" : {
       "localizations" : {
         "en" : {
@@ -3891,6 +4051,22 @@
         }
       }
     },
+    "More by %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More by %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@的更多专辑"
+          }
+        }
+      }
+    },
     "Move \"%@\" out of this playlist?" : {
       "localizations" : {
         "en" : {
@@ -4047,6 +4223,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这里还没有专辑"
+          }
+        }
+      }
+    },
+    "No Artists Yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Artists Yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里还没有艺人"
           }
         }
       }
@@ -4543,6 +4735,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开专辑"
+          }
+        }
+      }
+    },
+    "Open Artist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Artist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开艺人"
           }
         }
       }
@@ -6819,6 +7027,22 @@
         }
       }
     },
+    "Show All" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部"
+          }
+        }
+      }
+    },
     "Show Cover" : {
       "localizations" : {
         "en" : {
@@ -7311,6 +7535,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按最近播放排序"
+          }
+        }
+      }
+    },
+    "Sort by Song Count" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort by Song Count"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按歌曲数量排序"
           }
         }
       }
@@ -8207,6 +8447,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复联网后将自动载入此专辑。"
+          }
+        }
+      }
+    },
+    "This artist is no longer on your server." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This artist is no longer on your server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上已没有此艺人。"
+          }
+        }
+      }
+    },
+    "This artist will load when you're back online." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This artist will load when you're back online."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复联网后将自动载入此艺人。"
           }
         }
       }

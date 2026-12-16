@@ -9,12 +9,14 @@ import UIKit
 
 /// The one way to open library pages. Every entry (Search, Albums, Songs,
 /// playlists, Now Playing, the popup bar, Downloads) passes a reference, so
-/// the same album always gives the same page; when that page is already on
-/// top it highlights the song instead of pushing a second copy.
+/// the same album or artist always gives the same page; when that page is
+/// already on top it highlights the song (album) or stays (artist) instead
+/// of pushing a second copy.
 @MainActor
 final class LibraryNavigator {
     enum Destination {
         case album(AlbumReference)
+        case artist(ArtistReference)
     }
 
     private let environment: AppEnvironment
@@ -54,6 +56,14 @@ final class LibraryNavigator {
                 return
             }
             let page = AlbumDetailViewController(reference: reference, environment: environment)
+            navigationController.pushViewController(page, animated: animated)
+        case let .artist(reference):
+            if let top = navigationController.topViewController as? ArtistDetailViewController,
+               top.reference.key == reference.key
+            {
+                return
+            }
+            let page = ArtistDetailViewController(reference: reference, environment: environment)
             navigationController.pushViewController(page, animated: animated)
         }
     }

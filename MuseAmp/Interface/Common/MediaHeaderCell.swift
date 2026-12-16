@@ -25,10 +25,20 @@ nonisolated struct MediaHeaderButton: Hashable {
     var isSecondary = false
 }
 
+/// A name in the header's subtitle that opens a page, such as an album's
+/// artist. `id` is what the tap reports.
+nonisolated struct MediaHeaderLink: Hashable {
+    let id: String
+    let title: String
+}
+
 /// What a media header shows. Equal contents leave the cell untouched.
 nonisolated struct MediaHeaderContent: Hashable {
     var title: String
     var subtitle: String
+    /// When set, the subtitle is a button: one link opens at a tap, several
+    /// open a menu with one entry each. Copying stays in its menu.
+    var subtitleLinks: [MediaHeaderLink] = []
     /// One line under the subtitle, such as "2003, 11 songs, 46 min".
     var detail: String
     var artworkURL: URL?
@@ -46,12 +56,15 @@ nonisolated struct MediaHeaderContent: Hashable {
 final class MediaHeaderCell: TableBaseCell {
     private nonisolated enum Layout {
         static let artworkSize: CGFloat = 220
+        static let accessibilityArtworkSize: CGFloat = 160
         static let buttonSpacing: CGFloat = 8
         static let minimumButtonHeight: CGFloat = 44
     }
 
     let artworkImageView = MuseAmpImageView()
     var onButtonTap: (String) -> Void = { _ in }
+    /// Called with a `MediaHeaderLink.id`.
+    var onSubtitleLink: (String) -> Void = { _ in }
 
     private let shadowContainer: UIView = {
         let view = UIView()
@@ -82,6 +95,15 @@ final class MediaHeaderCell: TableBaseCell {
         return label
     }()
 
+    /// Takes the subtitle's place when it holds links. Its own fonts, so
+    /// the line looks the same either way.
+    private let subtitleButton: UIButton = {
+        let button = UIButton(configuration: .plain())
+        button.isHidden = true
+        button.accessibilityIdentifier = "header.subtitle"
+        return button
+    }()
+
     private let detailLabel: UILabel = {
         let label = UILabel()
         label.font = .preferredFont(forTextStyle: .footnote)
@@ -100,6 +122,12 @@ final class MediaHeaderCell: TableBaseCell {
     private var content: MediaHeaderContent?
     private var buttonViews: [String: UIButton] = [:]
     private var artworkSizeConstraint: Constraint?
+    private var artworkShape: ArtworkShape?
+
+    private struct ArtworkShape: Equatable {
+        let placeholder: String
+        let radius: CGFloat
+    }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -124,6 +152,7 @@ final class MediaHeaderCell: TableBaseCell {
         infoStack.alignment = .center
         infoStack.addArrangedSubview(titleLabel)
         infoStack.addArrangedSubview(subtitleLabel)
+        infoStack.addArrangedSubview(subtitleButton)
         infoStack.addArrangedSubview(detailLabel)
         infoStack.addArrangedSubview(buttonStack)
         infoStack.setCustomSpacing(InterfaceStyle.Spacing.small, after: detailLabel)
@@ -136,6 +165,10 @@ final class MediaHeaderCell: TableBaseCell {
 
         contentView.addSubview(contentStack)
 
+        subtitleButton.snp.makeConstraints { make in
+            make.height.greaterThanOrEqualTo(Layout.minimumButtonHeight)
+            make.width.lessThanOrEqualToSuperview()
+        }
         artworkImageView.snp.makeConstraints { $0.edges.equalToSuperview() }
         shadowContainer.snp.makeConstraints { make in
             artworkSizeConstraint = make.size.equalTo(Layout.artworkSize).constraint
@@ -156,7 +189,12 @@ final class MediaHeaderCell: TableBaseCell {
         let applyText = { [self] in
             titleLabel.text = content.title
             subtitleLabel.text = content.subtitle
-            subtitleLabel.isHidden = content.subtitle.isEmpty
+            let hasLinks = !content.subtitleLinks.isEmpty && !content.subtitle.isEmpty
+            subtitleLabel.isHidden = content.subtitle.isEmpty || hasLinks
+            subtitleButton.isHidden = !hasLinks
+            if hasLinks {
+                applySubtitleLinks(content)
+            }
             detailLabel.text = content.detail
             detailLabel.isHidden = content.detail.isEmpty
             applyButtons(content.buttons)
@@ -166,12 +204,6 @@ final class MediaHeaderCell: TableBaseCell {
             Interface.transition(with: infoStack, duration: 0.2, animations: applyText)
         } else {
             applyText()
-        }
-        if previous?.placeholderSymbol != content.placeholderSymbol || previous?.isArtworkCircular != content.isArtworkCircular {
-            artworkImageView.configure(
-                placeholder: content.placeholderSymbol,
-                cornerRadius: content.isArtworkCircular ? Layout.artworkSize / 2 : 12,
-            )
         }
         artworkImageView.loadImage(url: content.artworkURL)
         updateLayout()
@@ -184,6 +216,7 @@ final class MediaHeaderCell: TableBaseCell {
         subtitleLabel.text = nil
         detailLabel.text = nil
         onButtonTap = { _ in }
+        onSubtitleLink = { _ in }
         artworkImageView.reset()
     }
 
@@ -193,6 +226,52 @@ final class MediaHeaderCell: TableBaseCell {
             || traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory
         {
             updateLayout()
+        }
+    }
+
+    // MARK: - Subtitle links
+
+    private static let subtitleActionID = UIAction.Identifier("museamp.header.subtitle")
+
+    private func applySubtitleLinks(_ content: MediaHeaderContent) {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = content.subtitle
+        configuration.baseForegroundColor = .tintColor
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+        configuration.titleLineBreakMode = .byWordWrapping
+        configuration.titleAlignment = isSideBySide ? .leading : .center
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17, weight: .medium))
+            return attributes
+        }
+        subtitleButton.configuration = configuration
+        subtitleButton.accessibilityLabel = content.subtitle
+
+        let copy = CopyMenuProvider.copyAction(
+            title: String(localized: "Copy Artist Name"),
+            symbol: "square.on.square",
+            value: content.subtitle,
+        )
+        subtitleButton.removeAction(identifiedBy: Self.subtitleActionID, for: .primaryActionTriggered)
+        let links = content.subtitleLinks
+        if links.count == 1, let link = links.first {
+            subtitleButton.menu = UIMenu(children: [copy])
+            subtitleButton.showsMenuAsPrimaryAction = false
+            subtitleButton.addAction(UIAction(identifier: Self.subtitleActionID) { [weak self] _ in
+                self?.onSubtitleLink(link.id)
+            }, for: .primaryActionTriggered)
+        } else {
+            let entries = links.map { link in
+                UIAction(title: link.title, image: UIImage(systemName: ArtistMenuProvider.symbol)) { [weak self] _ in
+                    self?.onSubtitleLink(link.id)
+                }
+            }
+            subtitleButton.menu = UIMenu(children: [
+                UIMenu(options: .displayInline, children: entries),
+                UIMenu(options: .displayInline, children: [copy]),
+            ])
+            subtitleButton.showsMenuAsPrimaryAction = true
         }
     }
 
@@ -259,9 +338,14 @@ final class MediaHeaderCell: TableBaseCell {
 
     // MARK: - Layout
 
+    private var isSideBySide: Bool {
+        traitCollection.horizontalSizeClass == .regular
+            && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+    }
+
     private func updateLayout() {
         let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-        let isSideBySide = traitCollection.horizontalSizeClass == .regular && !isAccessibilitySize
+        let isSideBySide = isSideBySide
         let alignment: NSTextAlignment = isSideBySide ? .natural : .center
 
         contentStack.axis = isSideBySide ? .horizontal : .vertical
@@ -274,6 +358,20 @@ final class MediaHeaderCell: TableBaseCell {
         // At accessibility sizes the buttons stack instead of truncating.
         primaryButtonRow.axis = isAccessibilitySize ? .vertical : .horizontal
         secondaryButtonRow.axis = isAccessibilitySize ? .vertical : .horizontal
-        artworkSizeConstraint?.update(offset: isAccessibilitySize ? 160 : Layout.artworkSize)
+        let artworkSide = isAccessibilitySize ? Layout.accessibilityArtworkSize : Layout.artworkSize
+        artworkSizeConstraint?.update(offset: artworkSide)
+        subtitleButton.configuration?.titleAlignment = isSideBySide ? .leading : .center
+        // A round image stays round at every size: the radius follows the
+        // side it is laid out at.
+        if let content {
+            let shape = ArtworkShape(
+                placeholder: content.placeholderSymbol,
+                radius: content.isArtworkCircular ? artworkSide / 2 : 12,
+            )
+            if artworkShape != shape {
+                artworkShape = shape
+                artworkImageView.configure(placeholder: shape.placeholder, cornerRadius: shape.radius)
+            }
+        }
     }
 }
