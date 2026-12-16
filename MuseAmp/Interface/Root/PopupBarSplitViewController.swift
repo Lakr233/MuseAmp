@@ -48,6 +48,19 @@ final class PopupBarSplitViewController: UISplitViewController {
         nowPlaying.closeBySlidingDown()
     }
 
+    /// Skips the column layout while the split view is out of the window.
+    /// A fold or a compact resize detaches it in the middle of the window's
+    /// size transition, after UIKit has planned a column layout for the new
+    /// size. Blocks queued alongside that transition, LNPopupController's
+    /// display-mode handler among them, then force a layout of the detached
+    /// view, which still has the old size, and UIKit raises "unexpected
+    /// column dimension for resizing". The view is laid out again when it is
+    /// back in a window.
+    override func viewWillLayoutSubviews() {
+        guard view.window != nil else { return }
+        super.viewWillLayoutSubviews()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         _ = Self.isPopupBarMarginsHookAvailable
