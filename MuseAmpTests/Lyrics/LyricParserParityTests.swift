@@ -40,22 +40,18 @@ nonisolated struct LyricParserParityTests {
         #expect(LyricParityInput.difference(lrc) == nil)
     }
 
-    /// The byte scanner hands a line to the Character scanner whenever a
-    /// non-ASCII scalar outside this set touches a timestamp; inside the
-    /// set, the platform must never join the scalar with an ASCII neighbour.
+    /// The byte scanner hands a line to the patterns when a scalar after a
+    /// bracket may join it; every scalar the platform joins to `]` must be
+    /// flagged.
     @Test
-    func `boundary scalars never join an ascii neighbour`() {
-        var joined: [String] = []
-        for value in UInt32(0x80) ... 0x2FA1F {
-            guard let scalar = Unicode.Scalar(value), LyricParser.isClusterBoundaryScalar(scalar) else {
-                continue
-            }
-            let text = String(scalar)
-            if ("]" + text).count != 2 || (text + "[").count != 2 || ("1" + text).count != 2 {
-                joined.append(String(value, radix: 16))
+    func `every scalar that joins a bracket is flagged`() {
+        var missed: [String] = []
+        for value in UInt32(0x80) ... 0x10FFFF {
+            if let scalar = Unicode.Scalar(value), !LyricParser.joinsPrevious(scalar), ("]" + String(scalar)).count == 1 {
+                missed.append(String(value, radix: 16))
             }
         }
-        #expect(joined.isEmpty, "\(joined.prefix(20))")
+        #expect(missed.isEmpty, "\(missed.prefix(20))")
     }
 
     /// The scanner splits lines and trims text with the same character sets
