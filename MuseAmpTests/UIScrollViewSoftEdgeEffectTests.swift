@@ -44,6 +44,7 @@ struct UIScrollViewSoftEdgeEffectTests {
             SongsViewController(environment: environment),
             PlaylistViewController(environment: environment),
             DownloadsViewController(environment: environment),
+            SettingsViewController(environment: environment),
             LogViewerController(),
             TextViewerController(title: "Document", text: "Text"),
         ]
