@@ -3,8 +3,6 @@ import UIKit
 
 @MainActor
 final class ProgressTrackView: UIView {
-    private static let scrubCommitCooldown: TimeInterval = 0.5
-
     private(set) var isScrubbing = false
 
     var progress: CGFloat = 0 {
@@ -21,9 +19,7 @@ final class ProgressTrackView: UIView {
     private let fillView = UIView()
     private var currentTrackID = ""
     private var currentDuration: TimeInterval = 0
-    private var appliedProgress: CGFloat = 0
     private var scrubbingProgress: CGFloat = 0
-    private var scrubCommitCooldownDeadline: Date = .distantPast
 
     init(playbackController: PlaybackController) {
         self.playbackController = playbackController
@@ -57,7 +53,7 @@ final class ProgressTrackView: UIView {
     func cancelScrubbing() {
         guard isScrubbing else { return }
         isScrubbing = false
-        scrubbingProgress = appliedProgress
+        scrubbingProgress = progress
         updateFillLayout()
     }
 
@@ -71,13 +67,7 @@ final class ProgressTrackView: UIView {
             isScrubbing = false
         }
 
-        // Date's >= and <= are back-deployed in the iOS 27.2 SDK and resolve to a
-        // missing symbol on iOS 27.2 betas; compare the interval instead.
-        if scrubCommitCooldownDeadline.timeIntervalSinceNow <= 0 || trackDidChange {
-            appliedProgress = progressValue
-            progress = progressValue
-        }
-
+        progress = progressValue
         currentTrackID = trackID
         currentDuration = duration
     }
@@ -101,9 +91,8 @@ final class ProgressTrackView: UIView {
             scrubbingProgress = clampedProgress
             updateFillLayout()
             feedbackGenerator.impactOccurred(intensity: 0.55)
-            scrubCommitCooldownDeadline = Date().addingTimeInterval(Self.scrubCommitCooldown)
             guard currentDuration > 0 else { return }
-            playbackController.seek(to: currentDuration * scrubbingProgress)
+            playbackController.seek(to: currentDuration * clampedProgress)
         case .cancelled, .failed:
             cancelScrubbing()
         default:
@@ -112,17 +101,13 @@ final class ProgressTrackView: UIView {
     }
 
     private func bindDataSource() {
-        let timeSource = playbackController.playbackTimeSubject
-            .map { ($0.currentTime, $0.duration) }
-            .prepend((playbackController.snapshot.currentTime, playbackController.snapshot.duration))
-
-        Publishers.CombineLatest(playbackController.$snapshot, timeSource)
+        Publishers.CombineLatest(playbackController.$snapshot, playbackController.playbackTimeSubject)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] snapshot, time in
                 self?.applyPlaybackState(
                     trackID: snapshot.currentTrack?.id ?? "",
-                    currentTime: time.0,
-                    duration: max(time.1, snapshot.duration),
+                    currentTime: time.currentTime,
+                    duration: time.duration,
                 )
             }
             .store(in: &cancellables)

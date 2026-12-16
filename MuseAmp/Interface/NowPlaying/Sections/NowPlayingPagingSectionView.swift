@@ -48,7 +48,7 @@ class NowPlayingPagingSectionView: UIView {
         [queueView, artworkView, lyricsView]
     }
 
-    private var currentPage: Page = .artwork
+    private(set) var currentPage: Page = .artwork
     private var lastLayoutSize: CGSize = .zero
     private var isProgrammaticScrollInFlight = false
 
@@ -129,6 +129,9 @@ class NowPlayingPagingSectionView: UIView {
 
         guard animated else {
             pagingScrollView.setContentOffset(targetOffset, animated: false)
+            // A new view opened on the queue is already at that offset, so
+            // no scroll event reports the distance.
+            reportArtworkPageDistance()
             return
         }
 
@@ -143,6 +146,13 @@ class NowPlayingPagingSectionView: UIView {
             self?.isProgrammaticScrollInFlight = false
             self?.settleVisiblePageIfNeeded(notifyChange: false)
         }
+    }
+
+    private func reportArtworkPageDistance() {
+        let pageWidth = pagingScrollView.bounds.width
+        guard pageWidth > 0 else { return }
+        let artworkOffsetX = CGFloat(pageIndex(of: .artwork)) * pageWidth
+        onArtworkPageDistance(min(abs(pagingScrollView.contentOffset.x - artworkOffsetX) / pageWidth, 1))
     }
 
     private func page(for offsetX: CGFloat) -> Page {
@@ -178,11 +188,7 @@ class NowPlayingPagingSectionView: UIView {
 extension NowPlayingPagingSectionView: UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView === pagingScrollView else { return }
-        let pageWidth = scrollView.bounds.width
-        guard pageWidth > 0 else { return }
-        let artworkOffsetX = CGFloat(pageIndex(of: .artwork)) * pageWidth
-        let distance = min(abs(scrollView.contentOffset.x - artworkOffsetX) / pageWidth, 1)
-        onArtworkPageDistance(distance)
+        reportArtworkPageDistance()
     }
 
     func scrollViewWillEndDragging(

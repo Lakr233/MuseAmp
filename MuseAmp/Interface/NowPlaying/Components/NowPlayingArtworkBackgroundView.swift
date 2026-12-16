@@ -12,7 +12,7 @@ final class NowPlayingArtworkBackgroundView: UIView {
         static let renderScale: Double = 0.25
     }
 
-    private let gradientView: AnimatedMulticolorGradientView = {
+    let gradientView: AnimatedMulticolorGradientView = {
         let view = AnimatedMulticolorGradientView()
         view.isUserInteractionEnabled = false
         view.isOpaque = false
@@ -47,8 +47,11 @@ final class NowPlayingArtworkBackgroundView: UIView {
         fatalError()
     }
 
+    /// Colours blend over several seconds on screen. Off screen there is
+    /// nothing to blend from: a Now Playing built by a fold or opened for the
+    /// first time starts with its colours already in place.
     func apply(colors: [UIColor]) {
-        gradientView.setColors(colors, animated: true, repeats: true)
+        gradientView.setColors(colors, animated: window != nil, repeats: true)
     }
 
     func setAnimationSuspended(_ suspended: Bool) {

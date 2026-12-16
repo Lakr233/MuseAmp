@@ -18,6 +18,7 @@ class TabBarController: UITabBarController {
     private static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList]
 
     let environment: AppEnvironment
+    private let nowPlayingPage: NowPlayingControlIslandViewModel
     private var cancellables: Set<AnyCancellable> = []
     /// The navigation controller of every tab built so far. From iOS 18 a
     /// tab builds its controllers the first time it is needed, so a section
@@ -38,8 +39,8 @@ class TabBarController: UITabBarController {
         isActive: { [weak self] in
             self?.parent != nil
         },
-        makeContent: { [environment] in
-            NowPlayingCompactController(environment: environment)
+        makeContent: { [environment, nowPlayingPage] in
+            NowPlayingCompactController(environment: environment, controlIslandViewModel: nowPlayingPage)
         },
         prepareContentForOpen: { $0.prepareForPopupOpen() },
         activeNavigationController: { [weak self] in
@@ -54,8 +55,12 @@ class TabBarController: UITabBarController {
         popupCoordinator.contentViewController
     }
 
-    init(environment: AppEnvironment) {
+    init(
+        environment: AppEnvironment,
+        nowPlayingPage: NowPlayingControlIslandViewModel = NowPlayingControlIslandViewModel(),
+    ) {
         self.environment = environment
+        self.nowPlayingPage = nowPlayingPage
         super.init(nibName: nil, bundle: nil)
     }
 

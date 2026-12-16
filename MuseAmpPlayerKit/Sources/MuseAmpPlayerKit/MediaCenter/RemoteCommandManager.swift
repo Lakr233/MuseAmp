@@ -34,16 +34,21 @@ final class RemoteCommandManager {
         ]
     }
 
+    /// What each transport command does to the player. Stop pauses, as in the
+    /// system Music app: car stereos and Bluetooth remotes send it when they
+    /// switch off, and ending playback would clear the queue and the saved
+    /// session.
+    static let transportCommands: [(KeyPath<MPRemoteCommandCenter, MPRemoteCommand>, @MainActor (MusicPlayer) -> Void)] = [
+        (\.playCommand, { $0.play() }),
+        (\.pauseCommand, { $0.pause() }),
+        (\.togglePlayPauseCommand, { $0.togglePlayPause() }),
+        (\.nextTrackCommand, { $0.next() }),
+        (\.previousTrackCommand, { $0.previous() }),
+        (\.stopCommand, { $0.pause() }),
+    ]
+
     func register(player: MusicPlayer) {
-        let voidCommands: [(KeyPath<MPRemoteCommandCenter, MPRemoteCommand>, @MainActor (MusicPlayer) -> Void)] = [
-            (\.playCommand, { $0.play() }),
-            (\.pauseCommand, { $0.pause() }),
-            (\.togglePlayPauseCommand, { $0.togglePlayPause() }),
-            (\.nextTrackCommand, { $0.next() }),
-            (\.previousTrackCommand, { $0.previous() }),
-            (\.stopCommand, { $0.stop() }),
-        ]
-        for (keyPath, action) in voidCommands {
+        for (keyPath, action) in Self.transportCommands {
             registerVoidCommand(commandCenter[keyPath: keyPath], player: player, action: action)
         }
 

@@ -116,7 +116,7 @@ class MainController: UIViewController {
         if let compactTabBarControllerIfLoaded {
             return compactTabBarControllerIfLoaded
         }
-        let controller = TabBarController(environment: environment)
+        let controller = TabBarController(environment: environment, nowPlayingPage: nowPlayingPage)
         compactTabBarControllerIfLoaded = controller
         return controller
     }
@@ -146,6 +146,9 @@ class MainController: UIViewController {
         private(set) lazy var sidebarToggleButton = makeSidebarToggleButton()
     #endif
 
+    /// The Now Playing page both layouts show, so a fold keeps it.
+    let nowPlayingPage = NowPlayingControlIslandViewModel()
+
     // MARK: - Popup State (relaxed/catalyst)
 
     private var popupCoordinatorIfLoaded: PlaybackPopupCoordinator<NowPlayingRelaxedController>?
@@ -163,8 +166,8 @@ class MainController: UIViewController {
                 guard let self else { return false }
                 return currentLayoutMode != .compact
             },
-            makeContent: { [environment] in
-                NowPlayingRelaxedController(environment: environment)
+            makeContent: { [environment, nowPlayingPage] in
+                NowPlayingRelaxedController(environment: environment, controlIslandViewModel: nowPlayingPage)
             },
             prepareContentForOpen: { $0.prepareForPopupOpen() },
             activeNavigationController: { [weak self] in

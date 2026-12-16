@@ -4,7 +4,8 @@ import UIKit
 /// Hosts the relaxed and Catalyst popup bar. LNPopupController keeps the bar
 /// frame at the full container width, so the open popup covers the whole
 /// window; the bar's margins place the floating bar in the secondary column,
-/// three fifths of its width and centred.
+/// three fifths of its width and centred, or on one side of the fold of a
+/// partly opened iPhone Duo.
 final class PopupBarSplitViewController: UISplitViewController {
     private enum SidebarLayout {
         case live
@@ -16,6 +17,8 @@ final class PopupBarSplitViewController: UISplitViewController {
     /// transition lays out.
     private var sidebarLayout: SidebarLayout = .live
     private var sidebarLayoutGeneration = 0
+    /// The fold the popup bar was last laid out around.
+    private var popupBarFold: CGRect?
 
     var isSidebarVisible: Bool {
         displayMode == .oneBesideSecondary || displayMode == .oneOverSecondary
@@ -67,6 +70,26 @@ final class PopupBarSplitViewController: UISplitViewController {
         // The margins override already keeps the bar out of the sidebar; this
         // also keeps the sidebar's children from reserving room for the bar.
         popupBarAvoidsPrimaryColumn = true
+        view.observeHinge { [weak self] in
+            self?.animatePopupBarAroundFoldIfNeeded()
+        }
+    }
+
+    private func layoutPopupBar() {
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        popupBar.layoutIfNeeded()
+    }
+
+    /// The hinge reports every angle; the bar moves only when the fold
+    /// appears, goes away or lands somewhere else.
+    private func animatePopupBarAroundFoldIfNeeded() {
+        let fold = view.activeVerticalFold()
+        guard fold != popupBarFold, popupPresentationState != .barHidden else { return }
+        AppLog.info(self, "popup bar fold changed fold=\(fold.map { "\($0)" } ?? "nil")")
+        Interface.springAnimate { [weak self] in
+            self?.layoutPopupBar()
+        }
     }
 
     /// Moves the popup bar toward its layout for the sidebar's upcoming
@@ -78,10 +101,7 @@ final class PopupBarSplitViewController: UISplitViewController {
         let generation = sidebarLayoutGeneration
 
         let relayout: () -> Void = { [weak self] in
-            guard let self else { return }
-            view.setNeedsLayout()
-            view.layoutIfNeeded()
-            popupBar.layoutIfNeeded()
+            self?.layoutPopupBar()
         }
         // A cancelled interactive transition leaves the sidebar where it was,
         // so the bar animates back to the live layout.
@@ -106,19 +126,52 @@ final class PopupBarSplitViewController: UISplitViewController {
     }
 
     /// Margins that leave three fifths of the secondary column for the bar,
-    /// centred in that column.
+    /// centred in that column. A bar that would cross `fold`, measured from
+    /// the leading edge, takes the wider side of it instead.
+    ///
+    /// LNPopupController insets the visible bar from these margins by the
+    /// safe area and its own gap. The safe area belongs to the window's
+    /// edges, so a margin that ends at the fold leaves it out.
     static func popupBarMargins(
         containerWidth: CGFloat,
         sidebarWidth: CGFloat,
         primaryEdge: UISplitViewController.PrimaryEdge,
+        fold: ClosedRange<CGFloat>? = nil,
+        safeAreaInsets: NSDirectionalEdgeInsets = .zero,
     ) -> NSDirectionalEdgeInsets {
         guard containerWidth > 0 else { return .zero }
         let sideGap = (containerWidth - sidebarWidth) / 5
-        let sidebarSide = sidebarWidth + sideGap
-        guard primaryEdge == .leading else {
-            return NSDirectionalEdgeInsets(top: 0, leading: sideGap, bottom: 0, trailing: sidebarSide)
+        let leadingSidebar = primaryEdge == .leading ? sidebarWidth : 0
+        let trailingSidebar = sidebarWidth - leadingSidebar
+        let centred = NSDirectionalEdgeInsets(
+            top: 0,
+            leading: leadingSidebar + sideGap,
+            bottom: 0,
+            trailing: trailingSidebar + sideGap,
+        )
+        guard let fold,
+              fold.upperBound > centred.leading,
+              fold.lowerBound < containerWidth - centred.trailing
+        else {
+            return centred
         }
-        return NSDirectionalEdgeInsets(top: 0, leading: sidebarSide, bottom: 0, trailing: sideGap)
+
+        let widthBeforeFold = fold.lowerBound - max(leadingSidebar, safeAreaInsets.leading)
+        let widthAfterFold = containerWidth - max(trailingSidebar, safeAreaInsets.trailing) - fold.upperBound
+        guard widthBeforeFold > widthAfterFold else {
+            return NSDirectionalEdgeInsets(
+                top: 0,
+                leading: fold.upperBound - safeAreaInsets.leading,
+                bottom: 0,
+                trailing: trailingSidebar,
+            )
+        }
+        return NSDirectionalEdgeInsets(
+            top: 0,
+            leading: leadingSidebar,
+            bottom: 0,
+            trailing: containerWidth - fold.lowerBound - safeAreaInsets.trailing,
+        )
     }
 
     private var isSidebarVisibleForPopupBar: Bool {
@@ -157,10 +210,22 @@ extension PopupBarSplitViewController {
     /// for this class only, replacing LNPopupController's sidebar inset.
     @objc(_ln_popupBarMarginsForPopupBar:)
     func popupBarMargins(for _: LNPopupBar) -> NSDirectionalEdgeInsets {
-        Self.popupBarMargins(
-            containerWidth: view.bounds.width,
+        let fold = view.activeVerticalFold()
+        popupBarFold = fold
+        let width = view.bounds.width
+        let safeArea = view.safeAreaInsets
+        let isRightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return Self.popupBarMargins(
+            containerWidth: width,
             sidebarWidth: isSidebarVisibleForPopupBar ? primaryColumnWidth : 0,
             primaryEdge: primaryEdge,
+            fold: fold.map { isRightToLeft ? (width - $0.maxX) ... (width - $0.minX) : $0.minX ... $0.maxX },
+            safeAreaInsets: NSDirectionalEdgeInsets(
+                top: 0,
+                leading: isRightToLeft ? safeArea.right : safeArea.left,
+                bottom: 0,
+                trailing: isRightToLeft ? safeArea.left : safeArea.right,
+            ),
         )
     }
 }

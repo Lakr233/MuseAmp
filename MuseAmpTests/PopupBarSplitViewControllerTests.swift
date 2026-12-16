@@ -56,6 +56,56 @@ struct PopupBarSplitViewControllerTests {
         #expect(unsized == .zero)
     }
 
+    /// The iPhone Duo's inner display: 951 points wide with the fold in the
+    /// middle and a 64 point status bar strip on the trailing side.
+    @Test
+    func `Popup bar that would cross the fold takes the wider side of it`() {
+        let fold: ClosedRange<CGFloat> = 475 ... 476
+        let safeArea = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 64)
+        let withSidebar = PopupBarSplitViewController.popupBarMargins(
+            containerWidth: 951,
+            sidebarWidth: 209,
+            primaryEdge: .leading,
+            fold: fold,
+            safeAreaInsets: safeArea,
+        )
+        #expect(withSidebar.leading == 476)
+        #expect(withSidebar.trailing == 0)
+
+        // 476 points end the bar at the fold; LNPopupController adds the 64
+        // points of safe area to the margin itself.
+        let withoutSidebar = PopupBarSplitViewController.popupBarMargins(
+            containerWidth: 951,
+            sidebarWidth: 0,
+            primaryEdge: .leading,
+            fold: fold,
+            safeAreaInsets: safeArea,
+        )
+        #expect(withoutSidebar.leading == 0)
+        #expect(withoutSidebar.trailing == 412)
+
+        let trailingSidebar = PopupBarSplitViewController.popupBarMargins(
+            containerWidth: 951,
+            sidebarWidth: 209,
+            primaryEdge: .trailing,
+            fold: fold,
+        )
+        #expect(trailingSidebar.leading == 0)
+        #expect(trailingSidebar.trailing == 476)
+    }
+
+    @Test
+    func `Popup bar ignores a fold beside it`() {
+        let margins = PopupBarSplitViewController.popupBarMargins(
+            containerWidth: 1300,
+            sidebarWidth: 300,
+            primaryEdge: .leading,
+            fold: 440 ... 460,
+        )
+        #expect(margins.leading == 500)
+        #expect(margins.trailing == 200)
+    }
+
     @Test
     func `LNPopupController applies the subclass margins to the popup bar`() throws {
         let scene = try #require(
