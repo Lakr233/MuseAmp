@@ -40,8 +40,10 @@ extension PlaylistDetailViewController {
             on: self,
             title: String(localized: "Refreshing"),
             message: String(localized: "Fetching latest song data..."),
-            action: { [store, playlistID, apiClient = environment.apiClient] in
-                await store.refreshSongs(in: playlistID, using: apiClient)
+            action: { [store, playlistID, resolver = environment.libraryResolver] in
+                await store.refreshSongs(in: playlistID) { ids in
+                    await resolver.refreshSongs(ids: ids)
+                }
             },
             onSuccess: { [weak self] updated in
                 guard let self else { return }
