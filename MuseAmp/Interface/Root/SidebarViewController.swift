@@ -29,84 +29,6 @@ nonisolated enum SidebarItem: Hashable {
     case playlist(UUID)
 }
 
-// MARK: - SidebarPlaylistCell
-
-private final class SidebarPlaylistCell: UICollectionViewListCell {
-    static let coverSideLength: CGFloat = 28
-
-    private static let coverSize = CGSize(width: coverSideLength, height: coverSideLength)
-    private static let spacerImage: UIImage = UIGraphicsImageRenderer(size: coverSize).image { _ in }
-    private static let defaultPlaceholder: UIImage = .avatar
-
-    let coverImageView = UIImageView()
-    private(set) var representedPlaylistID: UUID?
-    private var isCoverImageViewConfigured = false
-    private weak var internalImageView: UIImageView?
-
-    func applyPlaylist(name: String, coverImage: UIImage?, playlistID: UUID) {
-        representedPlaylistID = playlistID
-        var content = UIListContentConfiguration.sidebarCell()
-        content.text = name
-        content.image = Self.spacerImage
-        content.imageProperties.cornerRadius = 4
-        content.imageProperties.maximumSize = Self.coverSize
-        contentConfiguration = content
-
-        configureCoverImageViewIfNeeded()
-        internalImageView = nil
-        coverImageView.image = coverImage ?? Self.defaultPlaceholder
-    }
-
-    func updateCover(_ image: UIImage) {
-        coverImageView.image = image
-        setNeedsLayout()
-        layoutIfNeeded()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard isCoverImageViewConfigured else { return }
-
-        contentView.bringSubviewToFront(coverImageView)
-
-        let ref: UIImageView
-        if let cached = internalImageView {
-            ref = cached
-        } else if let found = findInternalImageView(in: contentView) {
-            internalImageView = found
-            ref = found
-        } else {
-            return
-        }
-
-        let frame = ref.convert(ref.bounds, to: contentView)
-        guard frame.width > 0 else { return }
-        coverImageView.frame = frame
-    }
-
-    private func configureCoverImageViewIfNeeded() {
-        guard !isCoverImageViewConfigured else { return }
-        isCoverImageViewConfigured = true
-        coverImageView.contentMode = .scaleAspectFill
-        coverImageView.clipsToBounds = true
-        coverImageView.layer.cornerRadius = 4
-        coverImageView.isUserInteractionEnabled = false
-        contentView.addSubview(coverImageView)
-    }
-
-    private func findInternalImageView(in view: UIView) -> UIImageView? {
-        for subview in view.subviews where subview !== coverImageView {
-            if let imageView = subview as? UIImageView {
-                return imageView
-            }
-            if let found = findInternalImageView(in: subview) {
-                return found
-            }
-        }
-        return nil
-    }
-}
-
 // MARK: - SidebarViewController
 
 final class SidebarViewController: UIViewController {
@@ -114,11 +36,13 @@ final class SidebarViewController: UIViewController {
 
     let environment: AppEnvironment
 
-    var onDestinationSelected: (RootDestination) -> Void = { _ in }
-    var onPlaylistSelected: (UUID) -> Void = { _ in }
+    /// A tap on a row, the selected row included. The owner decides what
+    /// to show and reports it back through `selectItem(_:)`.
+    var onItemTapped: (SidebarItem) -> Void = { _ in }
     var onPlaylistsDidReload: ([UUID]) -> Void = { _ in }
     var onImportPlaylistRequested: () -> Void = {}
 
+    /// What the owner shows, as last reported through `selectItem(_:)`.
     private(set) var selectedDestination: RootDestination = .albums
     private(set) var selectedPlaylistID: UUID?
 
@@ -151,7 +75,7 @@ final class SidebarViewController: UIViewController {
         observeNotifications()
         observeDownloadTasks()
 
-        selectItem(.destination(.albums))
+        highlightSelection()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -193,9 +117,8 @@ final class SidebarViewController: UIViewController {
         }
     }
 
-    /// Sections are looked up by position in the current snapshot: the
-    /// Search section is left out when no server is configured, so a
-    /// section's position is not its raw value.
+    /// Sections are looked up in the current snapshot, so the headers follow
+    /// the sections that are shown.
     nonisolated static func headerMode(
         forSectionAt sectionIndex: Int,
         in sections: [SidebarSection],
@@ -220,28 +143,7 @@ final class SidebarViewController: UIViewController {
         let playlistRegistration = UICollectionView.CellRegistration<SidebarPlaylistCell, UUID> {
             [weak self] cell, _, playlistID in
             guard let self else { return }
-            let playlistModel = environment.playlistStore.playlist(for: playlistID)
-            let name = playlistModel?.name ?? String(localized: "Playlist")
-            let coverImage = playlistModel?.coverImageData.flatMap(UIImage.init(data:))
-
-            cell.applyPlaylist(name: name, coverImage: coverImage, playlistID: playlistID)
-
-            if coverImage == nil, let playlistModel, !playlistModel.songs.isEmpty {
-                let apiBaseURL = environment.apiClient.baseURL
-                let paths = environment.paths
-                Task { @MainActor [weak self, weak cell] in
-                    guard let self, let cell else { return }
-                    let image = await environment.playlistCoverArtworkCache.cachedOrRenderedImage(
-                        for: playlistModel,
-                        sideLength: SidebarPlaylistCell.coverSideLength,
-                        scale: UIScreen.main.scale,
-                        paths: paths,
-                        apiBaseURL: apiBaseURL,
-                    )
-                    guard cell.representedPlaylistID == playlistID else { return }
-                    cell.updateCover(image)
-                }
-            }
+            cell.configure(with: environment.playlistStore.playlist(for: playlistID), environment: environment)
         }
 
         let headerRegistration = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
@@ -289,10 +191,8 @@ final class SidebarViewController: UIViewController {
     private func buildSnapshot() -> NSDiffableDataSourceSnapshot<SidebarSection, SidebarItem> {
         var snapshot = NSDiffableDataSourceSnapshot<SidebarSection, SidebarItem>()
 
-        if isSearchAvailable {
-            snapshot.appendSections([.navigation])
-            snapshot.appendItems([.destination(.search)], toSection: .navigation)
-        }
+        snapshot.appendSections([.navigation])
+        snapshot.appendItems([.destination(.search)], toSection: .navigation)
 
         snapshot.appendSections([.library])
         var libraryItems: [SidebarItem] = [
@@ -300,7 +200,7 @@ final class SidebarViewController: UIViewController {
             .destination(.artists),
             .destination(.songs),
         ]
-        if isDownloadsAvailable {
+        if isDownloadsListed {
             libraryItems.append(.destination(.downloads))
         }
         libraryItems.append(.destination(.playlistList))
@@ -324,13 +224,9 @@ final class SidebarViewController: UIViewController {
             snapshot.reconfigureItems(playlistItems)
         }
         dataSource.apply(snapshot, animatingDifferences: true)
+        highlightSelection()
 
-        let playlists = environment.playlistStore.playlists
-        if let selectedPlaylistID, playlists.contains(where: { $0.id == selectedPlaylistID }) {
-            selectItem(.playlist(selectedPlaylistID))
-        }
-
-        onPlaylistsDidReload(playlists.map(\.id))
+        onPlaylistsDidReload(environment.playlistStore.playlists.map(\.id))
     }
 
     // MARK: - Observers
@@ -345,9 +241,6 @@ final class SidebarViewController: UIViewController {
             else { return }
             self?.reconfigurePlaylistItems(Set(playlistIDs))
         }
-        observe(.serverConfigurationDidChange) { [weak self] _ in
-            self?.handleDestinationAvailabilityDidChange()
-        }
     }
 
     private func observe(_ name: Notification.Name, handler: @escaping @MainActor (Notification) -> Void) {
@@ -360,8 +253,9 @@ final class SidebarViewController: UIViewController {
         notificationObservers.append(observer)
     }
 
-    /// Downloads shows only while the download queue has tasks, so the item
-    /// comes and goes as the queue fills and empties.
+    /// Downloads shows while the download queue has tasks or its page is open
+    /// (`isDownloadsListed`), so the item comes as the queue fills and goes
+    /// once the queue is empty and the page is left.
     private func observeDownloadTasks() {
         environment.downloadManager.tasksPublisher
             .map { !$0.isEmpty }
@@ -369,33 +263,14 @@ final class SidebarViewController: UIViewController {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.handleDestinationAvailabilityDidChange()
+                self?.handleDownloadsAvailabilityDidChange()
             }
             .store(in: &cancellables)
     }
 
-    private func handleDestinationAvailabilityDidChange() {
-        let fallbackDestination = Self.fallbackDestination(
-            for: selectedDestination,
-            isPlaylistSelected: selectedPlaylistID != nil,
-            isSearchAvailable: isSearchAvailable,
-            isDownloadsAvailable: isDownloadsAvailable,
-        )
+    private func handleDownloadsAvailabilityDidChange() {
         dataSource.apply(buildSnapshot(), animatingDifferences: true) { [weak self] in
-            guard let self else { return }
-
-            if let fallbackDestination {
-                selectItem(.destination(fallbackDestination))
-                onDestinationSelected(fallbackDestination)
-                return
-            }
-
-            if let selectedPlaylistID {
-                selectItem(.playlist(selectedPlaylistID))
-                return
-            }
-
-            selectItem(.destination(selectedDestination))
+            self?.highlightSelection()
         }
     }
 
@@ -412,51 +287,65 @@ final class SidebarViewController: UIViewController {
     }
 
     private func orderedSidebarPlaylists() -> [Playlist] {
-        let playlists = environment.playlistStore.playlists
-        guard let likedSongs = playlists.first(where: { $0.isLikedSongsPlaylist }) else {
-            return Array(playlists.sorted { $0.updatedAt > $1.updatedAt }.prefix(Self.maxSidebarPlaylists))
-        }
+        Self.sidebarPlaylists(
+            environment.playlistStore.playlists,
+            keeping: selectedPlaylistID,
+            limit: Self.maxSidebarPlaylists,
+        )
+    }
 
+    /// Liked Songs, then the most recently changed playlists, up to `limit`.
+    /// The open playlist is added at the end when it falls outside them, so
+    /// the row of the page on screen stays in the sidebar.
+    nonisolated static func sidebarPlaylists(
+        _ playlists: [Playlist],
+        keeping selectedPlaylistID: UUID?,
+        limit: Int,
+    ) -> [Playlist] {
+        let likedSongs = playlists.first(where: { $0.isLikedSongsPlaylist })
         let others = playlists
-            .filter { $0.id != likedSongs.id }
+            .filter { $0.id != likedSongs?.id }
             .sorted { $0.updatedAt > $1.updatedAt }
-            .prefix(Self.maxSidebarPlaylists - 1)
-        return [likedSongs] + others
-    }
-
-    private var isSearchAvailable: Bool {
-        AppPreferences.currentSubsonicConfiguration != nil
-    }
-
-    private var isDownloadsAvailable: Bool {
-        !environment.downloadManager.tasksPublisher.value.isEmpty
-    }
-
-    /// The page to show when the selected sidebar item goes away: Search
-    /// falls back to Albums, an emptied Downloads queue to Songs.
-    nonisolated static func fallbackDestination(
-        for selectedDestination: RootDestination,
-        isPlaylistSelected: Bool,
-        isSearchAvailable: Bool,
-        isDownloadsAvailable: Bool,
-    ) -> RootDestination? {
-        guard !isPlaylistSelected else { return nil }
-        switch selectedDestination {
-        case .search where !isSearchAvailable:
-            return .albums
-        case .downloads where !isDownloadsAvailable:
-            return .songs
-        default:
-            return nil
+            .prefix(max(0, likedSongs == nil ? limit : limit - 1))
+        var listed = (likedSongs.map { [$0] } ?? []) + others
+        if let selectedPlaylistID,
+           !listed.contains(where: { $0.id == selectedPlaylistID }),
+           let selected = playlists.first(where: { $0.id == selectedPlaylistID })
+        {
+            listed.append(selected)
         }
+        return listed
+    }
+
+    private var isDownloadsListed: Bool {
+        Self.isDownloadsListed(
+            hasDownloadTasks: !environment.downloadManager.tasksPublisher.value.isEmpty,
+            selection: currentSelection,
+        )
+    }
+
+    /// Downloads is listed while the queue has tasks, and stays while its
+    /// page is open after the queue empties, so the page and the rows below
+    /// it do not move under the user. It leaves once something else is
+    /// selected.
+    nonisolated static func isDownloadsListed(hasDownloadTasks: Bool, selection: SidebarItem) -> Bool {
+        hasDownloadTasks || selection == .destination(.downloads)
     }
 
     // MARK: - Selection
 
-    func selectItem(_ item: SidebarItem) {
-        guard let indexPath = dataSource.indexPath(for: item) else { return }
-        collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
+    /// The rows shown, top to bottom.
+    var listedItems: [SidebarItem] {
+        isViewLoaded ? dataSource.snapshot().itemIdentifiers : []
+    }
 
+    var currentSelection: SidebarItem {
+        selectedPlaylistID.map(SidebarItem.playlist) ?? .destination(selectedDestination)
+    }
+
+    /// Highlights what the owner shows. Rows that come and go with the
+    /// selection, Downloads and the open playlist, are updated first.
+    func selectItem(_ item: SidebarItem) {
         switch item {
         case let .destination(destination):
             selectedDestination = destination
@@ -464,6 +353,30 @@ final class SidebarViewController: UIViewController {
         case let .playlist(id):
             selectedPlaylistID = id
         }
+        guard isViewLoaded else { return }
+
+        let snapshot = buildSnapshot()
+        guard snapshot.itemIdentifiers != dataSource.snapshot().itemIdentifiers else {
+            highlightSelection()
+            return
+        }
+        dataSource.apply(snapshot, animatingDifferences: true) { [weak self] in
+            self?.highlightSelection()
+        }
+        // Highlight now as well, so a row that already exists does not
+        // wait for the animation.
+        highlightSelection()
+    }
+
+    private func highlightSelection() {
+        guard let indexPath = dataSource.indexPath(for: currentSelection) else {
+            for selected in collectionView.indexPathsForSelectedItems ?? [] {
+                collectionView.deselectItem(at: selected, animated: false)
+            }
+            return
+        }
+        guard collectionView.indexPathsForSelectedItems != [indexPath] else { return }
+        collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
     }
 
     private func contextMenu(for playlistID: UUID) -> UIMenu? {
@@ -472,8 +385,7 @@ final class SidebarViewController: UIViewController {
                 self?.environment.playlistStore.playlist(for: playlistID)
             },
             onOpen: { [weak self] playlist in
-                self?.selectedPlaylistID = playlist.id
-                self?.onPlaylistSelected(playlist.id)
+                self?.onItemTapped(.playlist(playlist.id))
             },
             onImport: { [weak self] in
                 self?.onImportPlaylistRequested()
@@ -488,20 +400,21 @@ final class SidebarViewController: UIViewController {
 // MARK: - UICollectionViewDelegate
 
 extension SidebarViewController: UICollectionViewDelegate {
+    /// A tap on the selected row changes no selection, so UIKit may not
+    /// report it as one; it is passed on here instead.
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        guard collectionView.indexPathsForSelectedItems?.contains(indexPath) == true else { return true }
+        if let item = dataSource.itemIdentifier(for: indexPath) {
+            onItemTapped(item)
+        }
+        return false
+    }
+
     func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
-
-        switch item {
-        case let .destination(destination):
-            // Track the tapped page so availability changes can fall back
-            // from it. A Settings sheet reselects the previous item.
-            selectedDestination = destination
-            selectedPlaylistID = nil
-            onDestinationSelected(destination)
-        case let .playlist(id):
-            selectedPlaylistID = id
-            onPlaylistSelected(id)
-        }
+        // The owner reports what it shows back through selectItem(_:). A
+        // Settings sheet leaves the previous row selected.
+        onItemTapped(item)
     }
 
     func collectionView(

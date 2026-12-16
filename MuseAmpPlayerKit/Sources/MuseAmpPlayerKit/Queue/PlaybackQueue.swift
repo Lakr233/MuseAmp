@@ -38,12 +38,17 @@ struct PlaybackQueue {
         shuffled ? shufflePermutation : Array(0 ..< items.count)
     }
 
-    /// The currently playing item.
-    var nowPlaying: PlayerItem? {
+    /// The position in `items` of the currently playing item.
+    var currentCanonicalIndex: Int? {
         guard let ci = currentIndex else { return nil }
         let order = effectiveOrder
         guard ci >= 0, ci < order.count else { return nil }
-        return items[order[ci]]
+        return order[ci]
+    }
+
+    /// The currently playing item.
+    var nowPlaying: PlayerItem? {
+        currentCanonicalIndex.map { items[$0] }
     }
 
     /// Items that have already been played, in play order.
@@ -118,36 +123,38 @@ struct PlaybackQueue {
 
     // MARK: - Navigation
 
-    mutating func advance() -> PlayerItem? {
+    /// Moves to the item after the current one. On the last item it wraps to
+    /// the start when `repeatMode` is `.queue` or `wrapsAtEnd` is true.
+    /// Returns nil, and leaves the queue as it was, when there is nothing to
+    /// move to: the caller decides what the end of the queue means.
+    mutating func advance(wrapsAtEnd: Bool = false) -> PlayerItem? {
         guard let ci = currentIndex else { return nil }
 
         let order = effectiveOrder
-
-        // Mark current as played
-        if ci < order.count {
-            playedIndices.append(order[ci])
-        }
-
         let nextIndex = ci + 1
 
         if nextIndex < order.count {
+            playedIndices.append(order[ci])
             currentIndex = nextIndex
             return nowPlaying
         }
 
-        // Queue exhausted
-        if repeatMode == .queue {
-            playedIndices = []
-            if shuffled {
-                generateShufflePermutation(pinningCurrent: nil)
-            }
-            currentIndex = 0
-            return nowPlaying
+        guard repeatMode == .queue || wrapsAtEnd else {
+            return nil
         }
+        wrapToStart()
+        return nowPlaying
+    }
 
-        // No repeat — end of queue
-        currentIndex = nil
-        return nil
+    /// Whether `advance(wrapsAtEnd:)` would move to an item other than the
+    /// current one. A wrap counts the items passed over when playback started
+    /// mid-list, and never lands on the current item when there are others.
+    func canAdvanceToAnotherItem(wrapsAtEnd: Bool) -> Bool {
+        guard let ci = currentIndex else { return false }
+        if ci + 1 < effectiveOrder.count {
+            return true
+        }
+        return (repeatMode == .queue || wrapsAtEnd) && items.count > 1
     }
 
     mutating func rewind(currentTime: TimeInterval) -> RewindResult {
@@ -303,6 +310,20 @@ struct PlaybackQueue {
         return item
     }
 
+    /// Removes every item but the current one that matches, wherever it is:
+    /// played, upcoming, or passed over because playback started mid-list
+    /// (a wrap to the start would reach those). Returns the removed items.
+    @discardableResult
+    mutating func removeAll(where shouldRemove: (PlayerItem) -> Bool) -> [PlayerItem] {
+        let currentCanonical = currentCanonicalIndex
+        let targets = items.indices.filter { $0 != currentCanonical && shouldRemove(items[$0]) }
+        let removed = targets.map { items[$0] }
+        for canonicalIndex in targets.reversed() {
+            removeCanonicalIndex(canonicalIndex)
+        }
+        return removed
+    }
+
     mutating func clearUpcoming() {
         guard let ci = currentIndex else { return }
 
@@ -387,6 +408,23 @@ struct PlaybackQueue {
     }
 
     // MARK: - Private Helpers
+
+    /// Starts the queue over. A shuffled queue gets a fresh order, which never
+    /// begins with the item that was just playing unless it is the only one.
+    private mutating func wrapToStart() {
+        let finishedCanonical = currentCanonicalIndex
+        playedIndices = []
+        if shuffled {
+            generateShufflePermutation(pinningCurrent: nil)
+            if let finishedCanonical,
+               shufflePermutation.count > 1,
+               shufflePermutation[0] == finishedCanonical
+            {
+                shufflePermutation.swapAt(0, Int.random(in: 1 ..< shufflePermutation.count))
+            }
+        }
+        currentIndex = 0
+    }
 
     /// Generate a shuffle permutation of canonical indices.
     /// If `pinningCurrent` is non-nil, that canonical index is placed first

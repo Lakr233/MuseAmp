@@ -19,8 +19,6 @@ final class SongsViewController: LibraryListViewController {
     /// The letters of `allSongs`, in the current order.
     private var letterSections: [LibraryIndexSection] = []
     var songsByID: [String: LibrarySongRow] = [:]
-    var filteredSongs: [LibrarySongRow] = []
-    var searchSongsByID: [String: LibrarySongRow] = [:]
     var sortOption: SongSortOption = AppPreferences.storedSortOption(
         forKey: AppPreferences.songsSortOptionKey,
         defaultValue: .title,
@@ -52,7 +50,6 @@ final class SongsViewController: LibraryListViewController {
                 emptyIcon: "music.note",
                 emptyTitle: String(localized: "No Songs Yet"),
                 emptySubtitle: String(localized: "Songs you save will appear here"),
-                searchPlaceholder: String(localized: "Search Local Songs"),
                 estimatedRowHeight: 64,
                 observesLibraryNotifications: true,
                 observesCleanSongTitle: true,
@@ -69,7 +66,6 @@ final class SongsViewController: LibraryListViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         if artist != nil {
-            navigationItem.searchController = nil
             navigationItem.largeTitleDisplayMode = .never
         }
     }
@@ -92,42 +88,6 @@ final class SongsViewController: LibraryListViewController {
     override func reloadContent(animatingDifferences: Bool?) {
         guard tracksNeedReload else { return }
         reloadTracks(animatingDifferences: animatingDifferences)
-    }
-
-    override func handleSearchQueryChange(_ query: String, debounce: Bool, animatingDifferences: Bool?) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            cancelSearchTasks()
-            currentQuery = ""
-            filteredSongs = []
-            searchSongsByID = [:]
-            applySongsSnapshot(animatingDifferences: animatingDifferences)
-            return
-        }
-
-        let db = environment.libraryDatabase
-        scheduleSearch(
-            query: query,
-            debounce: debounce,
-            perform: {
-                do {
-                    return try db.searchTracks(query: trimmed).map(LibrarySongRow.init)
-                } catch {
-                    AppLog.error("SongsViewController", "searchTracks failed: \(error)")
-                    return nil
-                }
-            },
-            apply: { [weak self] results in
-                guard let self else { return }
-                filteredSongs = results
-                searchSongsByID = Dictionary(results.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
-                applyListSnapshot(
-                    section: .searchResults,
-                    items: results.map { .searchResult($0.trackID) },
-                    animatingDifferences: animatingDifferences,
-                )
-            },
-        )
     }
 
     override func makePrimaryMenu() -> UIMenu {
@@ -176,10 +136,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     func song(for item: LibraryListItem) -> LibrarySongRow? {
-        switch item {
-        case let .primary(trackID): songsByID[trackID]
-        case let .searchResult(trackID): searchSongsByID[trackID] ?? songsByID[trackID]
-        }
+        songsByID[item.identifier]
     }
 
     /// Reads the songs, in the kit's order for the sort option, off the
@@ -230,16 +187,11 @@ final class SongsViewController: LibraryListViewController {
         letterSections = loaded.sections
         songsByID = Dictionary(allSongs.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
 
-        if isSearchActive {
-            handleSearchQueryChange(currentQuery, debounce: false, animatingDifferences: animatingDifferences)
-        } else {
-            applySongsSnapshot(isNewOrder: isNewOrder, animatingDifferences: animatingDifferences)
-        }
+        applySongsSnapshot(isNewOrder: isNewOrder, animatingDifferences: animatingDifferences)
     }
 
     func applySongsSnapshot(isNewOrder: Bool = false, animatingDifferences: Bool? = nil) {
         applyListSnapshot(
-            section: .items,
             items: allSongs.map { .primary($0.trackID) },
             letterSections: letterSections,
             isNewOrder: isNewOrder,
@@ -283,8 +235,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     func visiblePlaybackTracks() -> [PlaybackTrack] {
-        let songs = isSearchActive ? filteredSongs : allSongs
-        return songs.map { $0.playbackTrack(paths: environment.paths) }
+        allSongs.map { $0.playbackTrack(paths: environment.paths) }
     }
 }
 

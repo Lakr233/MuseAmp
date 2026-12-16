@@ -46,7 +46,12 @@ final class PlaybackController {
 
     @Published var snapshot = PlaybackSnapshot.empty
     var latestSnapshot = PlaybackSnapshot.empty
-    let playbackTimeSubject = PassthroughSubject<(currentTime: TimeInterval, duration: TimeInterval), Never>()
+    /// The position every interface shows. It replays the latest value to a
+    /// new subscriber and changes with each time update from the player and
+    /// with each published snapshot: the player sends no time updates while
+    /// it is paused, so a position that only reached the snapshot would
+    /// otherwise stay invisible until playback resumes.
+    let playbackTimeSubject = CurrentValueSubject<(currentTime: TimeInterval, duration: TimeInterval), Never>((0, 0))
 
     let database: MusicLibraryDatabase
     let metadataReader: EmbeddedMetadataReader
@@ -58,11 +63,16 @@ final class PlaybackController {
 
     var queueState = QueueState()
     var didAttemptPersistedRestore = false
+    /// The target of the seek in progress, nil once it has landed. Until
+    /// then the player still reports the old position, so snapshots use the
+    /// target and time updates are dropped.
     var pendingSeekSnapshotTime: TimeInterval?
     var playHistoryTracker = PlayHistoryTracker()
     nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
     nonisolated(unsafe) var playbackStatusLogTimer: Timer?
     nonisolated(unsafe) var routeChangeObserver: NSObjectProtocol?
+    private var cancellables: Set<AnyCancellable> = []
+    private var pendingLibraryDeletions: Set<String> = []
     /// Interfaces currently showing playback. Snapshots and time updates
     /// are published only while at least one of them is visible. It starts
     /// empty because the process can launch for CarPlay alone, with no app
@@ -122,6 +132,16 @@ final class PlaybackController {
                 self?.handleRouteChange(reason: reason)
             }
         }
+        // Deleting a song from the library deletes its file, so a queue row
+        // left behind plays another song. Every way of deleting reaches the
+        // queue here, including screens that never call this controller.
+        database.databaseManager.events
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in
+                guard case let .tracksChanged(_, _, deleted) = event, !deleted.isEmpty else { return }
+                self?.removeDeletedTracksFromQueue(deleted)
+            }
+            .store(in: &cancellables)
         refreshSnapshot()
     }
 
@@ -145,10 +165,20 @@ final class PlaybackController {
             return false
         }
 
-        let orderedItems = resolvedItems.map(\.item)
         // nil start = no user-chosen track: shuffle must randomize the first
         // song too, so the player must not receive a pinned index.
-        let preferredStart = startIndex.map { preferredStartIndex(for: resolvedItems, requestedIndex: $0) }
+        var preferredStart: Int?
+        if let startIndex {
+            // A chosen track that cannot play must not start another song.
+            guard let playableStart = preferredStartIndex(for: resolvedItems, requestedIndex: startIndex) else {
+                let trackID = tracks.indices.contains(startIndex) ? tracks[startIndex].id : "nil"
+                AppLog.warning(self, "play ignored because the chosen track is not playable index=\(startIndex) trackID=\(trackID)")
+                return false
+            }
+            preferredStart = playableStart
+        }
+
+        let orderedItems = resolvedItems.map(\.item)
 
         queueState.currentSource = source
         queueState.trackLookup = Dictionary(uniqueKeysWithValues: resolvedItems.map { ($0.item.id, $0.track) })
@@ -163,10 +193,11 @@ final class PlaybackController {
         source: PlaybackSource,
         shuffle: Bool = false,
     ) async -> Bool {
-        let trackIDs = tracks.map(\.id)
-        let startIndex = trackIDs.firstIndex(of: track.id) ?? 0
-        let queueTracks = tracks.isEmpty ? [track] : tracks
-        return await play(tracks: queueTracks, startAt: startIndex, source: source, shuffle: shuffle)
+        // A track missing from the list plays on its own, never the list's first song.
+        guard let startIndex = tracks.firstIndex(where: { $0.id == track.id }) else {
+            return await play(tracks: [track], startAt: 0, source: source, shuffle: shuffle)
+        }
+        return await play(tracks: tracks, startAt: startIndex, source: source, shuffle: shuffle)
     }
 
     @discardableResult
@@ -245,12 +276,14 @@ final class PlaybackController {
     func previous() {
         let willRestart = player.currentTime > 3
         AppLog.info(self, "previous requested trackID=\(latestSnapshot.currentTrack?.id ?? "nil") currentTime=\(formattedPlaybackTime(player.currentTime)) willRestart=\(willRestart)")
-        player.previous()
-        if willRestart {
-            beginPlayHistoryPlay(for: player.currentItem)
-            pendingSeekSnapshotTime = 0
-            refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
+        guard willRestart else {
+            player.previous()
+            return
         }
+        // Same as what the player's own previous() does past 3 s, but this
+        // seek is tracked until it lands.
+        beginPlayHistoryPlay(for: player.currentItem)
+        seek(to: 0)
     }
 
     func restartCurrentTrack() {
@@ -262,23 +295,23 @@ final class PlaybackController {
             guard let self else { return }
             pendingSeekSnapshotTime = 0
             await player.seek(to: 0)
+            if pendingSeekSnapshotTime == 0 {
+                pendingSeekSnapshotTime = nil
+            }
             beginPlayHistoryPlay(for: player.currentItem)
             player.play()
             refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
         }
     }
 
+    /// Takes the tracks out of the whole queue, played songs included, as
+    /// when they are deleted from the library: a played row would otherwise
+    /// point at a file that no longer exists.
     func removeTracksFromQueue(trackIDs: Set<String>) {
         guard !trackIDs.isEmpty else { return }
 
-        let upcoming = player.queue.upcoming
-        var removedCount = 0
-        for item in upcoming {
-            let sourceID = Self.sourceTrackID(for: item.id)
-            if trackIDs.contains(sourceID) {
-                player.removeFromQueue(id: item.id)
-                removedCount += 1
-            }
+        var removedCount = player.removeFromQueue { item in
+            trackIDs.contains(Self.sourceTrackID(for: item.id))
         }
 
         if let currentItem = player.currentItem {
@@ -292,6 +325,23 @@ final class PlaybackController {
 
         if removedCount > 0 {
             AppLog.info(self, "removeTracksFromQueue removed=\(removedCount) requested=\(trackIDs.count)")
+        }
+    }
+
+    /// The library reports each deleted song on its own. The songs of one
+    /// removal are taken out together, so that removing the playing song
+    /// moves on past the others instead of starting each deleted one in turn.
+    private func removeDeletedTracksFromQueue(_ trackIDs: [String]) {
+        let isFirstOfBatch = pendingLibraryDeletions.isEmpty
+        pendingLibraryDeletions.formUnion(trackIDs)
+        guard isFirstOfBatch else { return }
+        // The other reports of the same removal are already queued on the
+        // main queue, ahead of this block.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let deleted = pendingLibraryDeletions
+            pendingLibraryDeletions = []
+            removeTracksFromQueue(trackIDs: deleted)
         }
     }
 
@@ -340,6 +390,9 @@ final class PlaybackController {
         Task { @MainActor [weak self] in
             guard let self else { return }
             await player.seek(to: targetTime)
+            // A newer seek or another track has replaced this target.
+            guard pendingSeekSnapshotTime == targetTime else { return }
+            pendingSeekSnapshotTime = nil
             refreshSnapshot(currentTime: targetTime, duration: player.duration, persistState: true)
         }
     }
@@ -387,13 +440,16 @@ final class PlaybackController {
         }
     }
 
+    /// Moves on from the current item and drops it. Playback stops only when
+    /// no other item can follow: with Repeat All or Repeat One, Next on the
+    /// last song wraps to the first.
     private func removeCurrentItemFromQueue(_ currentItem: PlayerItem) {
-        if player.queue.upcoming.isEmpty {
+        guard player.canSkipToAnotherItem else {
             player.stop()
-        } else {
-            player.next()
-            player.removeFromQueue(id: currentItem.id)
+            return
         }
+        player.next()
+        player.removeFromQueue(id: currentItem.id)
     }
 
     // MARK: - Liked Songs

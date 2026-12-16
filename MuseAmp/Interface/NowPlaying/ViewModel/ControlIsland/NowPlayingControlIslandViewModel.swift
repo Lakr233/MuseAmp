@@ -45,9 +45,9 @@ enum NowPlayingContentMapper {
     }
 
     nonisolated static func makeBackgroundSource(
-        from snapshot: PlaybackSnapshot,
+        for track: PlaybackTrack?,
     ) -> NowPlayingControlIslandViewModel.BackgroundSource {
-        guard let artworkURL = snapshot.currentTrack?.artworkURL else {
+        guard let artworkURL = track?.artworkURL else {
             return .idle
         }
         return .artwork(url: artworkURL)
@@ -66,6 +66,13 @@ enum NowPlayingContentMapper {
         !snapshot.history.isEmpty
             || snapshot.currentTime > 3
             || (snapshot.repeatMode == .queue && !snapshot.queue.isEmpty)
+    }
+
+    /// Next on the last song with repeat off ends the queue and clears it, so
+    /// every Next button is disabled there. `RemoteCommandManager` applies the
+    /// same rule to the lock screen.
+    nonisolated static func isNextAvailable(for snapshot: PlaybackSnapshot) -> Bool {
+        snapshot.currentTrack != nil && (!snapshot.upcoming.isEmpty || snapshot.repeatMode != .off)
     }
 
     nonisolated static func routeName(for outputDevice: PlaybackOutputDevice?) -> String {

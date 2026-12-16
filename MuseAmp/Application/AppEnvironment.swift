@@ -6,6 +6,7 @@
 //
 
 import Combine
+import ConfigurableKit
 import Foundation
 import MuseAmpDatabaseKit
 
@@ -30,8 +31,11 @@ final class AppEnvironment {
     let lyricsReloadService: LyricsReloadService
     let audioFileImporter: AudioFileImporter
     let playlistCoverArtworkCache: PlaylistCoverArtworkCache
+    let playlistCoverUpdateNotifier: PlaylistCoverUpdateNotifier
     let trackArtworkRepairService: TrackArtworkRepairService
     let screenAwakeCoordinator: ScreenAwakeCoordinator
+    let searchEngine: LibrarySearchEngine
+    let searchSession: SearchSession
 
     private var cancellables: Set<AnyCancellable> = []
     private var artworkCacheObserver: NSObjectProtocol?
@@ -114,6 +118,7 @@ final class AppEnvironment {
             database: libraryDatabase,
         )
         playlistCoverArtworkCache = PlaylistCoverArtworkCache()
+        playlistCoverUpdateNotifier = PlaylistCoverUpdateNotifier(playlistStore: playlistStore)
         audioFileImporter = AudioFileImporter(
             paths: paths,
             database: libraryDatabase,
@@ -122,6 +127,18 @@ final class AppEnvironment {
         trackArtworkRepairService = TrackArtworkRepairService(
             paths: paths,
             apiClient: apiClient,
+        )
+        searchEngine = LibrarySearchEngine(source: DatabaseLibrarySearchSource(databaseManager: databaseManager))
+        searchSession = SearchSession(
+            engine: searchEngine,
+            apiClient: apiClient,
+            availability: serverAvailability,
+            history: SearchHistoryStore(),
+            catalogCache: CatalogMetadataSearchCache(cache: databaseManager.catalogCache, apiClient: apiClient),
+            titleSettingChanges: ConfigurableKit.publisher(forKey: AppPreferences.cleanSongTitleKey, type: Bool.self)
+                .dropFirst()
+                .map { _ in () }
+                .eraseToAnyPublisher(),
         )
 
         refreshTrackTitleSanitizer()
@@ -165,6 +182,9 @@ final class AppEnvironment {
     }
 
     private func handleLibraryChange(_ change: LibraryChange) {
+        // Every batch, playlists and lyrics included; the engine drops what
+        // it has not indexed.
+        searchEngine.handle(change)
         if !change.artworkTrackIDs.isEmpty {
             NotificationCenter.default.post(
                 name: .artworkDidUpdate,

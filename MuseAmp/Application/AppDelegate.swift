@@ -47,6 +47,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    /// The search index is the largest thing the app can give back; it is
+    /// built again when Search next appears. Kept while a query is shown.
+    func applicationDidReceiveMemoryWarning(_: UIApplication) {
+        environmentLoader.environment?.searchSession.releaseMemoryIfIdle()
+    }
+
     func application(
         _: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,

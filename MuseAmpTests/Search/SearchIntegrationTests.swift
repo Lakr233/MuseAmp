@@ -6,16 +6,6 @@ import UIKit
 @MainActor
 struct SearchIntegrationTests {
     @Test
-    func `Search screen loads with search controller`() {
-        let sandbox = TestLibrarySandbox()
-        let vc = SearchViewController(environment: sandbox.makeEnvironment())
-        vc.loadViewIfNeeded()
-
-        #expect(vc.navigationItem.searchController != nil)
-        #expect(vc.view.accessibilityIdentifier == nil)
-    }
-
-    @Test
     func `Album detail with highlight songs loads correctly`() {
         let sandbox = TestLibrarySandbox()
         let album = CatalogAlbum(

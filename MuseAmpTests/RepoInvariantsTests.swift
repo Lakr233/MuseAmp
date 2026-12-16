@@ -410,32 +410,7 @@ struct RepoInvariantsTests {
         #expect(registered.subtracting(allowed).isEmpty)
     }
 
-    // MARK: - Search Multi-Select & Popup Dismissal
-
-    @Test
-    func `SongsViewController selectedTracks includes selected search result rows`() throws {
-        try withEnvironment { _, environment in
-            let controller = SongsViewController(environment: environment)
-            controller.loadViewIfNeeded()
-
-            let primary = LibrarySongRow(makeMockTrack(trackID: "primary-1", title: "Primary"))
-            let searchOnly = LibrarySongRow(makeMockTrack(trackID: "search-1", title: "Search Only"))
-            controller.allSongs = [primary]
-            controller.songsByID = [primary.trackID: primary]
-            controller.searchSongsByID = [searchOnly.trackID: searchOnly]
-
-            controller.applyListSnapshot(
-                section: .searchResults,
-                items: [.primary(primary.trackID), .searchResult(searchOnly.trackID)],
-                animatingDifferences: false,
-            )
-            controller.setEditing(true, animated: false)
-            controller.tableView.selectRow(at: IndexPath(row: 0, section: 0), animated: false, scrollPosition: .none)
-            controller.tableView.selectRow(at: IndexPath(row: 1, section: 0), animated: false, scrollPosition: .none)
-
-            #expect(Set(controller.selectedTracks().map(\.trackID)) == Set(["primary-1", "search-1"]))
-        }
-    }
+    // MARK: - Popup Dismissal
 
     @Test
     func `PlaybackPopupCoordinator dismisses bar during paging cooldown and honors dismissesWhenOpen`() async throws {

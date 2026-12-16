@@ -49,15 +49,13 @@ extension PlaybackController {
         )
     }
 
+    /// The position of the requested track among the playable items, or nil
+    /// when that track itself cannot be played.
     func preferredStartIndex(
         for resolvedItems: [ResolvedPlaybackItem],
         requestedIndex: Int,
-    ) -> Int {
-        guard !resolvedItems.isEmpty else { return 0 }
-        if let nextPlayable = resolvedItems.firstIndex(where: { $0.originalIndex >= requestedIndex }) {
-            return nextPlayable
-        }
-        return 0
+    ) -> Int? {
+        resolvedItems.firstIndex { $0.originalIndex == requestedIndex }
     }
 
     func resolvePlayableItems(for tracks: [PlaybackTrack]) -> [ResolvedPlaybackItem] {

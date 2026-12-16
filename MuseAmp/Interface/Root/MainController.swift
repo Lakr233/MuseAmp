@@ -111,8 +111,10 @@ class MainController: UIViewController {
     let environment: AppEnvironment
 
     private(set) var currentLayoutMode: LayoutMode?
-    private(set) var selectedDestination: RootDestination = .albums
-    private(set) var selectedPlaylistID: UUID?
+    /// What the sidebar layout shows: a playlist when set, the destination
+    /// otherwise. The sidebar highlights it through syncSidebarSelection().
+    var selectedDestination: RootDestination = .albums
+    var selectedPlaylistID: UUID?
 
     // MARK: - Child Controllers
 
@@ -123,7 +125,7 @@ class MainController: UIViewController {
         if let compactTabBarControllerIfLoaded {
             return compactTabBarControllerIfLoaded
         }
-        let controller = TabBarController(environment: environment)
+        let controller = TabBarController(environment: environment, nowPlayingPage: nowPlayingPage)
         compactTabBarControllerIfLoaded = controller
         return controller
     }
@@ -131,8 +133,19 @@ class MainController: UIViewController {
     private(set) lazy var sidebarViewController = SidebarViewController(environment: environment)
     private(set) lazy var contentContainerController = UIViewController()
     private(set) lazy var rootSplitViewController = PopupBarSplitViewController(style: .doubleColumn)
-    private var contentNavigationControllers: [RootDestination: UINavigationController] = [:]
-    private var playlistNavigationControllers: [UUID: UINavigationController] = [:]
+    private(set) var contentNavigationControllers: [RootDestination: UINavigationController] = [:]
+    private(set) var playlistNavigationControllers: [UUID: UINavigationController] = [:]
+    /// The Settings sheet of the sidebar layout while it is up.
+    weak var settingsSheetNavigationController: UINavigationController?
+
+    /// From iOS 26 the sidebar layout opens Settings as a sheet instead of a
+    /// sidebar page.
+    static var settingsOpensAsSheet: Bool {
+        if #available(iOS 26.0, *) {
+            return true
+        }
+        return false
+    }
 
     var popupContainerController: UIViewController {
         rootSplitViewController
@@ -141,6 +154,9 @@ class MainController: UIViewController {
     #if targetEnvironment(macCatalyst)
         private(set) lazy var sidebarToggleButton = makeSidebarToggleButton()
     #endif
+
+    /// The Now Playing page both layouts show, so a fold keeps it.
+    let nowPlayingPage = NowPlayingControlIslandViewModel()
 
     // MARK: - Popup State (relaxed/catalyst)
 
@@ -159,8 +175,8 @@ class MainController: UIViewController {
                 guard let self else { return false }
                 return currentLayoutMode != .compact
             },
-            makeContent: { [environment] in
-                NowPlayingRelaxedController(environment: environment)
+            makeContent: { [environment, nowPlayingPage] in
+                NowPlayingRelaxedController(environment: environment, controlIslandViewModel: nowPlayingPage)
             },
             prepareContentForOpen: { $0.prepareForPopupOpen() },
             activeNavigationController: { [weak self] in
@@ -230,11 +246,8 @@ class MainController: UIViewController {
         view.backgroundColor = .systemBackground
         view.clipsToBounds = true
 
-        sidebarViewController.onDestinationSelected = { [weak self] destination in
-            self?.selectDestination(destination)
-        }
-        sidebarViewController.onPlaylistSelected = { [weak self] playlistID in
-            self?.openPlaylistDetail(playlistID: playlistID)
+        sidebarViewController.onItemTapped = { [weak self] item in
+            self?.showSidebarItem(item)
         }
         sidebarViewController.onPlaylistsDidReload = { [weak self] playlistIDs in
             self?.cleanupStalePlaylistControllers(activeIDs: Set(playlistIDs))
@@ -242,6 +255,10 @@ class MainController: UIViewController {
         sidebarViewController.onImportPlaylistRequested = { [weak self] in
             self?.playlistTransferCoordinator.presentImportPicker()
         }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        (super.keyCommands ?? []) + [makeSearchKeyCommand()]
     }
 
     override func viewDidLayoutSubviews() {
@@ -262,6 +279,9 @@ class MainController: UIViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            contentSizeCategoryDidChange()
+        }
         guard previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass else { return }
         updateLayoutModeIfNeeded()
     }
@@ -306,11 +326,18 @@ class MainController: UIViewController {
         // Read before the teardown below closes Now Playing and detaches the
         // old root, so folding or unfolding keeps both.
         let wasNowPlayingOpen = isNowPlayingOpen(in: previousMode)
-        let carriedDestination = rootDestination(in: previousMode)
+        let settingsSheet = previousMode == .relaxed && mode == .compact ? carriableSettingsSheet : nil
+        var carriedState = navigationState(in: previousMode)
+        if let settingsSheet {
+            // The sheet becomes the Settings tab.
+            carriedState?.selectedSection = .settings
+            carriedState?.sections[.settings] = RouteReplay.capture(settingsSheet)
+        }
         AppLog.info(
             "MainController+Layout",
-            "transitionToMode \(String(describing: previousMode)) -> \(mode) nowPlayingOpen=\(wasNowPlayingOpen) destination=\(carriedDestination.map { String(describing: $0) } ?? "nil")",
+            "transitionToMode \(String(describing: previousMode)) -> \(mode) nowPlayingOpen=\(wasNowPlayingOpen) section=\(carriedState.map { String(describing: $0.selectedSection) } ?? "nil") pages=\(carriedState?.selectedState.pages.count ?? 0)",
         )
+        endSelectionOnRootLists(in: previousMode)
         currentLayoutMode = mode
         layoutTransitionGeneration &+= 1
 
@@ -320,15 +347,18 @@ class MainController: UIViewController {
             teardownRelaxedLayout()
             compactTabBarController.restoresOpenNowPlaying = wasNowPlayingOpen
             installCompactLayout()
-            if let carriedDestination {
-                compactTabBarController.selectRootDestination(carriedDestination)
+            if let carriedState {
+                compactTabBarController.applyNavigationState(carriedState)
+            }
+            if let settingsSheet {
+                dismissSettingsSheetAfterTransition(settingsSheet)
             }
             if isRootSwap {
                 suppressSearchFieldFocusAfterRootSwap()
             }
         case .relaxed, .catalyst:
             teardownCompactLayout()
-            adoptSidebarDestination(carriedDestination)
+            let pendingSettingsSheet = carriedState.flatMap(applySidebarNavigationState)
             if isRootSwap {
                 suppressSearchFieldFocusAfterRootSwap()
             }
@@ -339,6 +369,11 @@ class MainController: UIViewController {
                 #endif
             } else {
                 installRelaxedLayout()
+            }
+            syncSidebarSelection()
+            // Now Playing reopens on top of the page; the sheet would cover it.
+            if let pendingSettingsSheet, !wasNowPlayingOpen {
+                presentSettingsSheetAfterTransition(pendingSettingsSheet)
             }
         }
 
@@ -445,36 +480,49 @@ class MainController: UIViewController {
         searchViewController.suppressAutomaticFocusForLayoutSwap()
     }
 
-    /// The section the outgoing root shows, as a sidebar destination.
-    private func rootDestination(in layoutMode: LayoutMode?) -> RootDestination? {
-        switch layoutMode {
-        case .compact:
-            compactTabBarControllerIfLoaded?.selectedRootDestination
-        case .relaxed, .catalyst:
-            selectedPlaylistID != nil ? .playlistList : selectedDestination
-        case nil:
-            nil
-        }
-    }
-
-    /// Shows the tab's section in the sidebar layout about to be installed.
-    /// From iOS 26 Settings opens as a sheet there, so that tab keeps the
-    /// sidebar's previous section.
-    private func adoptSidebarDestination(_ destination: RootDestination?) {
-        guard let destination else { return }
-        if #available(iOS 26.0, *), destination == .settings {
-            return
-        }
-        selectedDestination = destination
-        selectedPlaylistID = nil
-    }
-
     // MARK: - Destination Selection
 
-    func selectDestination(_ destination: RootDestination) {
+    /// A tap on a sidebar row. Tapping the row that is already open goes
+    /// back to its root list and up to its top, as tapping the selected tab
+    /// does.
+    func showSidebarItem(_ item: SidebarItem) {
+        guard currentLayoutMode != .compact else { return }
+        if isShowingSidebarItem(item), let activeContentNavigationController {
+            if let searchViewController = activeContentNavigationController.viewControllers.first as? SearchViewController {
+                // Back to the results, then to the top, then to the field.
+                searchViewController.handleReselection(animated: true)
+            } else {
+                activeContentNavigationController.popToRootAndScrollToTop(animated: true)
+            }
+            syncSidebarSelection()
+            return
+        }
+        switch item {
+        case let .destination(destination):
+            selectDestination(destination, closesNowPlaying: true)
+        case let .playlist(playlistID):
+            openPlaylistDetail(playlistID: playlistID, closesNowPlaying: true)
+        }
+    }
+
+    func isShowingSidebarItem(_ item: SidebarItem) -> Bool {
+        switch item {
+        case let .destination(destination):
+            selectedPlaylistID == nil
+                && selectedDestination == destination
+                && !(Self.settingsOpensAsSheet && destination == .settings)
+        case let .playlist(playlistID):
+            selectedPlaylistID == playlistID
+        }
+    }
+
+    /// Shows a sidebar destination. Only a tap closes Now Playing; a page
+    /// the app opens by itself, such as a fallback when the open entry
+    /// goes away, leaves it open.
+    func selectDestination(_ destination: RootDestination, closesNowPlaying: Bool = false) {
         guard currentLayoutMode != .compact else { return }
 
-        if #available(iOS 26.0, *), destination == .settings {
+        if Self.settingsOpensAsSheet, destination == .settings {
             presentSettingsSheet()
             syncSidebarSelection()
             return
@@ -482,17 +530,26 @@ class MainController: UIViewController {
 
         selectedDestination = destination
         selectedPlaylistID = nil
-        presentContentNavigationController(contentNavigationController(for: destination))
+        presentContentNavigationController(
+            contentNavigationController(for: destination),
+            closesNowPlaying: closesNowPlaying,
+        )
+        syncSidebarSelection()
     }
 
-    func openPlaylistDetail(playlistID: UUID) {
+    func openPlaylistDetail(playlistID: UUID, closesNowPlaying: Bool = false) {
         guard currentLayoutMode != .compact else { return }
 
         selectedPlaylistID = playlistID
-        presentContentNavigationController(playlistNavigationController(for: playlistID))
+        presentContentNavigationController(
+            playlistNavigationController(for: playlistID),
+            closesNowPlaying: closesNowPlaying,
+        )
+        syncSidebarSelection()
     }
 
-    private func syncSidebarSelection() {
+    /// The sidebar highlights what MainController shows, whoever changed it.
+    func syncSidebarSelection() {
         if let selectedPlaylistID {
             sidebarViewController.selectItem(.playlist(selectedPlaylistID))
         } else {
@@ -500,8 +557,11 @@ class MainController: UIViewController {
         }
     }
 
-    private func presentContentNavigationController(_ navigationController: UINavigationController) {
-        if popupContainerController.popupPresentationState == .open {
+    private func presentContentNavigationController(
+        _ navigationController: UINavigationController,
+        closesNowPlaying: Bool,
+    ) {
+        if closesNowPlaying, popupContainerController.popupPresentationState == .open {
             popupContainerController.closePopup(animated: true)
         }
 
@@ -542,13 +602,14 @@ class MainController: UIViewController {
         if let selectedPlaylistID, !activeIDs.contains(selectedPlaylistID) {
             self.selectedPlaylistID = nil
             selectDestination(.albums)
-            sidebarViewController.selectItem(.destination(.albums))
         }
     }
 
     // MARK: - Settings Sheet
 
-    func presentSettingsSheet() {
+    /// Presents Settings as a sheet, showing `state` when the Settings tab
+    /// of the other layout was open.
+    func presentSettingsSheet(state: SectionNavigationState? = nil, animated: Bool = true) {
         let settingsVC = SettingsViewController(environment: environment)
         let nav = UINavigationController(rootViewController: settingsVC).then {
             $0.navigationBar.prefersLargeTitles = false
@@ -562,7 +623,11 @@ class MainController: UIViewController {
                 nav?.dismiss(animated: true)
             },
         )
-        present(nav, animated: true)
+        if let state {
+            RouteReplay.replay(state, on: nav, environment: environment, scrollRestoration: .allPages)
+        }
+        settingsSheetNavigationController = nav
+        present(nav, animated: animated)
     }
 
     // MARK: - Content Navigation Controller Factory
@@ -575,7 +640,7 @@ class MainController: UIViewController {
         let rootVC = destination.makeRootViewController(environment: environment).then {
             $0.title = destination.title
         }
-        let nav = makeContentNavigationController(root: rootVC, prefersLargeTitles: destination != .search)
+        let nav = makeContentNavigationController(root: rootVC, prefersLargeTitles: true)
         contentNavigationControllers[destination] = nav
         return nav
     }
@@ -693,7 +758,6 @@ class MainController: UIViewController {
                 animated: true,
             )
         case .relaxed, .catalyst, .none:
-            selectDestination(.playlistList)
             openPlaylistDetail(playlistID: playlistID)
         }
     }

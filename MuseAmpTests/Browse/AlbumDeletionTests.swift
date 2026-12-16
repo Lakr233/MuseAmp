@@ -1,0 +1,61 @@
+import AlertController
+@testable import MuseAmp
+import MuseAmpDatabaseKit
+import Testing
+import UIKit
+
+@Suite(.serialized)
+@MainActor
+struct AlbumDeletionTests {
+    @Test
+    func `swiping to delete an album asks before anything is removed`() async throws {
+        try await withAlbumList { controller, environment in
+            let album = try #require(controller.albums.first)
+            let configuration = try #require(controller.buildTrailingSwipeActions(for: .primary(album.id)))
+            let delete = try #require(configuration.actions.first)
+
+            delete.handler(delete, UIView()) { _ in }
+
+            #expect(controller.presentedViewController is AlertViewController)
+            let remainingTracks = try environment.libraryDatabase.allTracks()
+            #expect(remainingTracks.count == 2)
+        }
+    }
+
+    @Test
+    func `deleting selected albums asks first and stays in editing mode`() async throws {
+        try await withAlbumList { controller, environment in
+            controller.setEditing(true, animated: false)
+            controller.tableView.selectRow(at: IndexPath(row: 0, section: 0), animated: false, scrollPosition: .none)
+
+            controller.deleteSelectedTapped()
+
+            #expect(controller.presentedViewController is AlertViewController)
+            #expect(controller.isEditing)
+            let remainingTracks = try environment.libraryDatabase.allTracks()
+            #expect(remainingTracks.count == 2)
+        }
+    }
+
+    private func withAlbumList(
+        _ body: @MainActor (SongLibraryViewController, AppEnvironment) throws -> Void,
+    ) async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        for trackID in ["delete-1", "delete-2"] {
+            try await sandbox.ingestTrack(
+                makeMockTrack(trackID: trackID, relativePath: "Artist/Album/\(trackID).m4a", title: trackID),
+                into: environment.libraryDatabase,
+            )
+        }
+
+        let controller = SongLibraryViewController(environment: environment)
+        try await withWindow(showing: UINavigationController(rootViewController: controller)) { window in
+            controller.reloadAlbums(animatingDifferences: false)
+            await waitUntil("the album is listed") { controller.tableView.numberOfSections > 0 }
+            window.layoutIfNeeded()
+            try body(controller, environment)
+        }
+        withExtendedLifetime(sandbox) {}
+    }
+}

@@ -39,10 +39,7 @@ final class SyncRoleSelectionViewController: SyncStackViewController {
             explain: "Find another device on your network and import songs you don't have yet.",
         ) { [weak self] in
             guard let self else { return }
-            navigationController?.pushViewController(
-                SyncReceiverViewController(environment: environment),
-                animated: true,
-            )
+            SyncReceiverViewController(environment: environment).presentAsFormSheet(from: self)
         }
     }
 }

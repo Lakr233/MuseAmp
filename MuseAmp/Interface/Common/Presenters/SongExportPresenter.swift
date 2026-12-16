@@ -181,7 +181,7 @@ private extension SongExportPresenter {
             title: "Preparing",
             message: .init(progressMessage),
         )
-        viewController.present(progressAlert, animated: true) { [weak viewController] in
+        viewController.presentOnTop(progressAlert, animated: true) { [weak viewController] in
             Task { @MainActor in
                 guard let viewController else { return }
 
@@ -247,7 +247,7 @@ private extension SongExportPresenter {
                     listController.onDismiss = onContinue
                     let navigationController = UINavigationController(rootViewController: listController)
                     navigationController.modalPresentationStyle = .formSheet
-                    viewController.present(navigationController, animated: true)
+                    viewController.presentOnTop(navigationController, animated: true)
                 }
             }
             context.addAction(title: "Continue", attribute: .accent) {
@@ -256,7 +256,7 @@ private extension SongExportPresenter {
                 }
             }
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 
     func presentExportError(from viewController: UIViewController, message: String) {
@@ -289,7 +289,7 @@ private extension SongExportPresenter {
             }
         }
 
-        viewController.present(controller, animated: true)
+        viewController.presentOnTop(controller, animated: true)
     }
 
     func cleanupExportDirectory(_ cleanupDirectoryURL: URL?) {

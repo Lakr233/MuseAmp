@@ -70,6 +70,11 @@ final class DownloadsViewController: UIViewController {
             LibraryUI.reconfigureAllItems(in: self?.diffableDataSource)
         }
     }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        tableView.updateSoftEdgeClearance(in: self)
+    }
 }
 
 private extension DownloadsViewController {

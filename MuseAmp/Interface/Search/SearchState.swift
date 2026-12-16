@@ -6,56 +6,6 @@
 //
 
 import Foundation
-import SubsonicClientKit
-
-struct SearchPage<Item> {
-    var items: [Item] = []
-    var offset = 0
-    var hasMore = false
-
-    mutating func applyPage(
-        _ newItems: [Item],
-        pageSize: Int,
-        append: Bool = false,
-        deduplicate: ([Item]) -> [Item],
-    ) {
-        items = deduplicate(append ? items + newItems : newItems)
-        offset = append ? offset + newItems.count : newItems.count
-        hasMore = newItems.count >= pageSize
-    }
-
-    mutating func reset() {
-        items = []
-        offset = 0
-        hasMore = false
-    }
-}
-
-struct SearchResultsState {
-    var songs = SearchPage<CatalogSong>()
-    var albums = SearchPage<CatalogAlbum>()
-    var lyricsMatches: [LyricsSearchService.Match] = []
-    var loadingMore: Set<SearchSection> = []
-    var sectionOrder: [SearchSection] = SearchSection.resultSections
-    var currentQuery = ""
-    var isSearching = false
-    var searchError: String?
-
-    var hasResults: Bool {
-        !songs.items.isEmpty || !albums.items.isEmpty || !lyricsMatches.isEmpty
-    }
-
-    mutating func reset() {
-        songs.reset()
-        albums.reset()
-        lyricsMatches = []
-        loadingMore = []
-        sectionOrder = SearchSection.resultSections
-        currentQuery = ""
-        isSearching = false
-        searchError = nil
-    }
-}
 
 struct SearchHistoryStore {
     private let defaults: UserDefaults

@@ -112,6 +112,30 @@ final class APIClient: @unchecked Sendable {
         }
     }
 
+    /// One `search3` request for songs, albums and artists together. A zero
+    /// count leaves that type out. Never served from a cached answer. Logs
+    /// the query's length only. (The tvOS app shares this file; the search
+    /// types it maps to live in the iOS app's `SearchCatalogClient`.)
+    nonisolated func searchCatalog(
+        query: String,
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
+    ) async throws -> SearchResults {
+        try await performLogged(
+            "searchCatalog",
+            details: "queryLength=\(query.count) songs=\(songs.count)@\(songs.offset) albums=\(albums.count)@\(albums.offset) artists=\(artists.count)@\(artists.offset)",
+            success: { "returned songs=\($0.songs?.data.count ?? 0) albums=\($0.albums?.data.count ?? 0) artists=\($0.artists?.data.count ?? 0)" },
+        ) {
+            try await synchronizedState().service.searchCatalog(
+                query: query,
+                songs: songs,
+                albums: albums,
+                artists: artists,
+            ).results
+        }
+    }
+
     /// Pass `bypassCache` to refresh past this session's cached answer; a
     /// request already in flight is still shared.
     nonisolated func album(id: String, bypassCache: Bool = false) async throws -> CatalogAlbum? {

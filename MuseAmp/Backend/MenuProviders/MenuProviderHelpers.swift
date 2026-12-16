@@ -17,26 +17,47 @@ enum MenuSectionProvider {
     }
 }
 
+/// The only place that builds a `UITargetedPreview` (lint rule
+/// `targeted-preview-in-helper`).
 @MainActor
 enum CellContextMenuPreviewHelper {
+    /// Returns nil for a cell that is no longer in a window, so the menu
+    /// fades out instead. A fold or a size-class change replaces the root
+    /// while a menu is open, and UIKit then asks for the dismissal preview of
+    /// a row that has left the window; `UITargetedPreview` raises for that.
     static func targetedPreview(
         for configuration: UIContextMenuConfiguration,
         in tableView: UITableView,
         backgroundColor: UIColor = .secondarySystemBackground,
     ) -> UITargetedPreview? {
         guard let indexPath = configuration.identifier as? IndexPath,
-              let cell = tableView.cellForRow(at: indexPath)
+              let cell = tableView.cellForRow(at: indexPath),
+              cell.window != nil
         else {
             return nil
         }
 
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = backgroundColor
+        // A row runs on under the sidebar and the bars at the side; the
+        // preview shows the part beside them.
+        let sides = UIEdgeInsets(top: 0, left: cell.safeAreaInsets.left, bottom: 0, right: cell.safeAreaInsets.right)
         parameters.visiblePath = UIBezierPath(
-            roundedRect: cell.bounds,
+            roundedRect: cell.bounds.inset(by: sides),
             cornerRadius: 14,
         )
         return UITargetedPreview(view: cell, parameters: parameters)
+    }
+
+    /// A preview of one view of a cell, such as an album cover on a shelf,
+    /// clipped to its rounded corners. Nil when the view has left its window.
+    static func targetedPreview(for view: UIView, cornerRadius: CGFloat) -> UITargetedPreview? {
+        guard view.window != nil else {
+            return nil
+        }
+        let parameters = UIPreviewParameters()
+        parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
+        return UITargetedPreview(view: view, parameters: parameters)
     }
 }
 

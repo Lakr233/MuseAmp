@@ -13,32 +13,21 @@ import UIKit
 
 nonisolated enum LibraryListSection: Hashable {
     case items
-    case searchResults
     /// The rows under one letter of the index.
     case letter(String)
 }
 
 nonisolated enum LibraryListItem: Hashable {
     case primary(String)
-    case searchResult(String)
 
     var identifier: String {
         switch self {
-        case let .primary(id), let .searchResult(id):
-            id
+        case let .primary(id): id
         }
-    }
-
-    var isPrimary: Bool {
-        if case .primary = self {
-            return true
-        }
-        return false
     }
 }
 
 final class LibraryListDiffableDataSource: UITableViewDiffableDataSource<LibraryListSection, LibraryListItem> {
-    var canEditRowHandler: ((IndexPath, LibraryListItem) -> Bool)?
     /// The letters beside the list, one per section; empty without an index.
     fileprivate(set) var letters: [String] = []
 
@@ -50,63 +39,45 @@ final class LibraryListDiffableDataSource: UITableViewDiffableDataSource<Library
         index
     }
 
-    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
-        guard let canEditRowHandler else {
-            return super.tableView(tableView, canEditRowAt: indexPath)
-        }
-        guard let item = itemIdentifier(for: indexPath) else { return false }
-        return canEditRowHandler(indexPath, item)
+    /// False for lists whose rows cannot be selected together or deleted.
+    var rowsAreEditable = true
+
+    override func tableView(_: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        rowsAreEditable && itemIdentifier(for: indexPath) != nil
     }
 }
 
 @MainActor
-class LibraryListViewController: UIViewController, UITableViewDelegate, UISearchResultsUpdating {
+class LibraryListViewController: UIViewController, UITableViewDelegate {
     struct Configuration {
         let emptyIcon: String
         let emptyTitle: String
         let emptySubtitle: String
-        let searchPlaceholder: String
         let estimatedRowHeight: CGFloat
         var menuAccessibilityLabel: String?
         var observesLibraryNotifications = false
         var observesCleanSongTitle = false
+        /// Rows can be selected together (Select, two-finger drag) and swiped.
+        var allowsEditingRows = true
     }
 
     let environment: AppEnvironment
     let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
     var dataSource: LibraryListDiffableDataSource!
     var cancellables: Set<AnyCancellable> = []
-    var currentQuery = ""
-    var debounceTask: Task<Void, Never>?
-    var searchTask: Task<Void, Never>?
 
     private let configuration: Configuration
     private var hasAppliedInitialSnapshot = false
     private var hasPreparedInitialData = false
     private let emptyStateView: EmptyStateView
-    private let noResultsView = EmptyStateView(
-        icon: "magnifyingglass",
-        title: String(localized: "No Results"),
-        subtitle: String(localized: "Try a different search term"),
-    ).then { $0.isHidden = true }
 
     lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
-    lazy var searchController = UISearchController(searchResultsController: nil).then {
-        $0.searchResultsUpdater = self
-        $0.obscuresBackgroundDuringPresentation = false
-        $0.searchBar.placeholder = configuration.searchPlaceholder
-    }
-
     lazy var finishSelectionButton = UIBarButtonItem(
         image: UIImage(systemName: "checkmark.circle"),
         primaryAction: UIAction { [weak self] _ in
             self?.setEditing(false, animated: true)
         },
     )
-
-    var isSearchActive: Bool {
-        searchController.isActive && !(searchController.searchBar.text?.isEmpty ?? true)
-    }
 
     init(environment: AppEnvironment, configuration: Configuration) {
         self.environment = environment
@@ -125,8 +96,6 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
     }
 
     deinit {
-        debounceTask?.cancel()
-        searchTask?.cancel()
         NotificationCenter.default.removeObserver(self, name: .libraryDidSync, object: nil)
         NotificationCenter.default.removeObserver(self, name: .artworkDidUpdate, object: nil)
         NotificationCenter.default.removeObserver(self, name: .playHistoryDidChange, object: nil)
@@ -139,7 +108,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         configureBaseTableView()
         configureTableCells()
         configureDataSource()
-        configureNavBar()
+        updateNavigationItems()
         configureObservers()
 
         hasPreparedInitialData = true
@@ -150,6 +119,11 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         super.viewWillAppear(animated)
         guard hasPreparedInitialData else { return }
         reloadContent(animatingDifferences: false)
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        tableView.updateSoftEdgeClearance(in: self)
     }
 
     override func setEditing(_ editing: Bool, animated: Bool) {
@@ -192,10 +166,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
     func selectedPrimaryIdentifiers() -> [String] {
         guard let selectedRows = tableView.indexPathsForSelectedRows else { return [] }
         return selectedRows.compactMap { indexPath in
-            guard let item = dataSource.itemIdentifier(for: indexPath),
-                  case let .primary(id) = item
-            else { return nil }
-            return id
+            dataSource.itemIdentifier(for: indexPath)?.identifier
         }
     }
 
@@ -211,7 +182,6 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
     /// cross-dissolve and the list starts at the top, instead of every row
     /// moving to its new place.
     func applyListSnapshot(
-        section: LibraryListSection,
         items: [LibraryListItem],
         letterSections: [LibraryIndexSection] = [],
         isNewOrder: Bool = false,
@@ -222,8 +192,8 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         var snapshot = NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>()
         let letterSections = LibraryLetterIndex.visibleSections(letterSections, rowCount: items.count)
         if letterSections.isEmpty {
-            snapshot.appendSections([section])
-            snapshot.appendItems(items, toSection: section)
+            snapshot.appendSections([.items])
+            snapshot.appendItems(items, toSection: .items)
         }
         for letterSection in letterSections {
             snapshot.appendSections([.letter(letterSection.letter)])
@@ -235,7 +205,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
 
         if hasAppliedInitialSnapshot, isNewOrder || togglesLetterIndex {
             replaceRows(with: snapshot, scrollsToTop: isNewOrder)
-            updateEmptyState(isSearch: section == .searchResults, isEmpty: items.isEmpty)
+            emptyStateView.isHidden = !items.isEmpty
             return
         }
 
@@ -255,7 +225,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
             tableView.reloadSectionIndexTitles()
         }
         hasAppliedInitialSnapshot = true
-        updateEmptyState(isSearch: section == .searchResults, isEmpty: items.isEmpty)
+        emptyStateView.isHidden = !items.isEmpty
     }
 
     private func replaceRows(
@@ -283,67 +253,15 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         dataSource.apply(snapshot, animatingDifferences: hasAppliedInitialSnapshot && view.window != nil)
     }
 
-    func scheduleSearch<Result: Sendable>(
-        query: String,
-        debounce: Bool,
-        perform: @escaping @Sendable () async -> Result?,
-        apply: @escaping @MainActor (Result) -> Void,
-    ) {
-        debounceTask?.cancel()
-        searchTask?.cancel()
-
-        let startSearch = { [weak self] in
-            guard let self else { return }
-            searchTask = Task { [weak self] in
-                let result: Result? = await Task.detached(priority: .userInitiated) {
-                    await perform()
-                }.value
-                guard !Task.isCancelled, let result else { return }
-                await MainActor.run { [weak self] in
-                    guard let self, !Task.isCancelled, currentQuery == query else { return }
-                    apply(result)
-                }
-            }
-        }
-
-        guard debounce else {
-            startSearch()
-            return
-        }
-
-        debounceTask = Task {
-            do {
-                try await Task.sleep(nanoseconds: 300_000_000)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            startSearch()
-        }
-    }
-
-    func cancelSearchTasks() {
-        debounceTask?.cancel()
-        debounceTask = nil
-        searchTask?.cancel()
-        searchTask = nil
-    }
-
     // MARK: - Subclass Hooks
 
     func configureTableCells() {}
-
-    func canEditRow(at _: IndexPath, item _: LibraryListItem) -> Bool? {
-        nil
-    }
 
     func dequeueCell(for _: UITableView, at _: IndexPath, item _: LibraryListItem) -> UITableViewCell {
         UITableViewCell()
     }
 
     func reloadContent(animatingDifferences _: Bool?) {}
-
-    func handleSearchQueryChange(_ _: String, debounce _: Bool, animatingDifferences _: Bool?) {}
 
     func makePrimaryMenu() -> UIMenu {
         UIMenu()
@@ -374,14 +292,6 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
     func artworkDidUpdate(trackIDs _: Set<String>) {}
 
     func playHistoryDidChange() {}
-
-    // MARK: - UISearchResultsUpdating
-
-    func updateSearchResults(for searchController: UISearchController) {
-        let query = searchController.searchBar.text ?? ""
-        currentQuery = query
-        handleSearchQueryChange(query, debounce: true, animatingDifferences: nil)
-    }
 
     // MARK: - UITableViewDelegate
 
@@ -415,7 +325,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
     }
 
     func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
-        !isSearchActive && dataSource.itemIdentifier(for: indexPath) != nil
+        configuration.allowsEditingRows && dataSource.itemIdentifier(for: indexPath) != nil
     }
 
     func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
@@ -482,10 +392,8 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
 
-        for stateView in [emptyStateView, noResultsView] {
-            view.addSubview(stateView)
-            stateView.snp.makeConstraints { $0.center.equalTo(view.safeAreaLayoutGuide) }
-        }
+        view.addSubview(emptyStateView)
+        emptyStateView.snp.makeConstraints { $0.center.equalTo(view.safeAreaLayoutGuide) }
         // Lists that load off the main thread must not flash "No Songs Yet"
         // before their first snapshot; `applyListSnapshot` reveals it.
         emptyStateView.isHidden = true
@@ -497,17 +405,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
             return dequeueCell(for: tableView, at: indexPath, item: item)
         }
         dataSource.defaultRowAnimation = .fade
-        dataSource.canEditRowHandler = { [weak self] indexPath, item in
-            guard let self else { return false }
-            return canEditRow(at: indexPath, item: item) ?? true
-        }
-    }
-
-    private func configureNavBar() {
-        navigationItem.searchController = searchController
-        navigationItem.hidesSearchBarWhenScrolling = false
-        definesPresentationContext = true
-        updateNavigationItems()
+        dataSource.rowsAreEditable = configuration.allowsEditingRows
     }
 
     private func configureObservers() {
@@ -536,11 +434,6 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
                 LibraryUI.reconfigureAllItems(in: self?.dataSource)
             }
         }
-    }
-
-    private func updateEmptyState(isSearch: Bool, isEmpty: Bool) {
-        emptyStateView.isHidden = isSearch || !isEmpty
-        noResultsView.isHidden = !isSearch || !isEmpty
     }
 
     @objc private func handleLibraryDidSyncNotification() {

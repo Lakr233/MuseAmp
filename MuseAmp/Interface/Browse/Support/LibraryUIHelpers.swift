@@ -34,7 +34,7 @@ enum ActivitySheetPresenter {
                 popover.sourceRect = sourceRect ?? resolvedSourceView.bounds
             }
         }
-        viewController.present(controller, animated: true)
+        viewController.presentOnTop(controller, animated: true)
     }
 }
 
@@ -63,7 +63,7 @@ enum CreatePlaylistAlertPresenter {
             }
             onCreated(playlist)
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 }
 
@@ -270,13 +270,13 @@ enum LibraryUI {
             switch result {
             case .alreadyQueued:
                 playbackController.next()
-            case .queued:
+            case .queued, .failed:
                 PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: [playbackTrack])
             default:
                 break
             }
-        } else {
-            await playbackController.play(track: playbackTrack, in: queue(), source: source)
+        } else if await !playbackController.play(track: playbackTrack, in: queue(), source: source) {
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Play"))
         }
     }
 }
@@ -323,60 +323,7 @@ final class CellTintHighlightView: UIView {
     }
 }
 
-// MARK: - Search Highlighting & Artwork Helpers
-
-extension AmSongCell {
-    func applySearchHighlight(
-        title: String? = nil,
-        subtitle: String? = nil,
-        query: String,
-        subtitleColor: UIColor = .secondaryLabel,
-    ) {
-        if let title {
-            setAttributedTitle(SearchHighlightHelper.attributedString(
-                text: title,
-                query: query,
-                font: .systemFont(ofSize: 16),
-                color: .label,
-            ))
-        }
-        setAttributedSubtitle(subtitle.flatMap(\.nilIfEmpty).map {
-            SearchHighlightHelper.attributedString(
-                text: $0,
-                query: query,
-                font: .systemFont(ofSize: 13),
-                color: subtitleColor,
-            )
-        })
-    }
-}
-
-extension AmMediaCell {
-    func applySearchHighlight(
-        title: String? = nil,
-        subtitle: String? = nil,
-        query: String,
-        subtitleFontSize: CGFloat = 13,
-        subtitleColor: UIColor = .secondaryLabel,
-    ) {
-        if let title {
-            setAttributedTitle(SearchHighlightHelper.attributedString(
-                text: title,
-                query: query,
-                font: .systemFont(ofSize: 16),
-                color: .label,
-            ))
-        }
-        if let subtitle {
-            setAttributedSubtitle(SearchHighlightHelper.attributedString(
-                text: subtitle,
-                query: query,
-                font: .systemFont(ofSize: subtitleFontSize),
-                color: subtitleColor,
-            ))
-        }
-    }
-}
+// MARK: - Detail Pages
 
 extension MediaDetailViewController {
     func observeDetailPlaybackTrackChange(

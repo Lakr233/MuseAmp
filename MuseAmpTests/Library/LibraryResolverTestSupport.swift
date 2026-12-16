@@ -125,6 +125,13 @@ final class LibraryResolverHarness {
         set { behaviourBox.songs = newValue }
     }
 
+    /// The `searchResult3` object every `search3` request gets, whatever
+    /// its query (keys `song`, `album`, `artist`).
+    var searchResult: [String: Any] {
+        get { behaviourBox.searchResult }
+        set { behaviourBox.searchResult = newValue }
+    }
+
     /// Seconds each answer waits, to overlap requests.
     var answerDelay: TimeInterval {
         get { behaviourBox.delay }
@@ -311,6 +318,7 @@ private final nonisolated class BehaviourBox: @unchecked Sendable {
     private var storedAlbums: [String: [String: Any]] = [:]
     private var storedSongs: [String: [String: Any]] = [:]
     private var storedDelay: TimeInterval = 0
+    private var storedSearchResult: [String: Any] = [:]
 
     var value: StubServerBehaviour {
         get { lock.withLock { storedValue } }
@@ -330,6 +338,11 @@ private final nonisolated class BehaviourBox: @unchecked Sendable {
     var delay: TimeInterval {
         get { lock.withLock { storedDelay } }
         set { lock.withLock { storedDelay = newValue } }
+    }
+
+    var searchResult: [String: Any] {
+        get { lock.withLock { storedSearchResult } }
+        set { lock.withLock { storedSearchResult = newValue } }
     }
 
     func reply(to request: URLRequest) throws -> (statusCode: Int, body: Data) {
@@ -358,6 +371,8 @@ private final nonisolated class BehaviourBox: @unchecked Sendable {
                 return try CatalogStubServer.failed(code: 70)
             }
             return try CatalogStubServer.ok(["song": song])
+        case "search3":
+            return try CatalogStubServer.ok(["searchResult3": searchResult])
         default:
             return try CatalogStubServer.failed(code: 0)
         }
@@ -365,8 +380,12 @@ private final nonisolated class BehaviourBox: @unchecked Sendable {
 }
 
 /// Waits for a condition the main actor can read, up to `timeout`.
+///
+/// Returns as soon as the condition holds; the long cap is for CI, where
+/// the whole suite runs in parallel on a few cores and one library read
+/// can wait several seconds for a thread.
 @MainActor
-func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
+func waitUntil(timeout: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition() {
         if Date() > deadline {

@@ -13,7 +13,10 @@ import MuseAmpPlayerKit
 import SnapKit
 import UIKit
 
-private nonisolated struct NowPlayingPresentationState: Equatable {
+/// What Now Playing shows of a playback snapshot. It is refreshed only when
+/// one of these values changes, so it leaves the queue out on purpose: read
+/// the queue from `playbackController.latestSnapshot`.
+nonisolated struct NowPlayingPresentationState: Equatable {
     let currentTrack: PlaybackTrack?
     let state: PlaybackState
     let isCurrentTrackLiked: Bool
@@ -35,10 +38,12 @@ class NowPlayingBaseViewController: UIViewController {
         backgroundView: backgroundView,
         logOwner: String(describing: type(of: self)),
         currentArtworkURL: { [weak self] in
-            self?.currentPlaybackSnapshot.currentTrack?.artworkURL
+            self?.currentPresentation.currentTrack?.artworkURL
         },
     )
-    let controlIslandViewModel = NowPlayingControlIslandViewModel()
+    /// Holds the selected page. The root passes the same one to the compact
+    /// and the relaxed controller, so a fold keeps the page that was open.
+    let controlIslandViewModel: NowPlayingControlIslandViewModel
     lazy var playlistMenuProvider = AddToPlaylistMenuProvider(
         playlistStore: environment.playlistStore,
         viewController: self,
@@ -50,7 +55,7 @@ class NowPlayingBaseViewController: UIViewController {
     )
 
     var cancellables: Set<AnyCancellable> = []
-    var currentPlaybackSnapshot = PlaybackSnapshot.empty
+    private(set) var currentPresentation = NowPlayingPresentationState(snapshot: .empty)
     private(set) var isInterfaceSuspended = false
     private(set) var isNowPlayingSurfaceVisible = false
 
@@ -76,8 +81,12 @@ class NowPlayingBaseViewController: UIViewController {
         false
     }
 
-    init(environment: AppEnvironment) {
+    init(
+        environment: AppEnvironment,
+        controlIslandViewModel: NowPlayingControlIslandViewModel = NowPlayingControlIslandViewModel(),
+    ) {
         self.environment = environment
+        self.controlIslandViewModel = controlIslandViewModel
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -121,7 +130,7 @@ class NowPlayingBaseViewController: UIViewController {
         bindApplicationLifecycle()
         bindCleanSongTitlePreference()
 
-        currentPlaybackSnapshot = environment.playbackController.snapshot
+        currentPresentation = NowPlayingPresentationState(snapshot: environment.playbackController.snapshot)
         applyCurrentPlaybackPresentation()
         bindPlaybackSnapshot()
     }
@@ -153,11 +162,11 @@ class NowPlayingBaseViewController: UIViewController {
     }
 
     func prepareForPopupOpen() {
-        AppLog.info(self, "prepareForPopupOpen isPlaying=\(currentPlaybackSnapshot.state == .playing)")
+        AppLog.info(self, "prepareForPopupOpen isPlaying=\(currentPresentation.state == .playing)")
         loadViewIfNeeded()
         refreshPlayingContent(animated: false)
         artworkBackgroundCoordinator.update(
-            using: NowPlayingContentMapper.makeBackgroundSource(from: currentPlaybackSnapshot),
+            using: NowPlayingContentMapper.makeBackgroundSource(for: currentPresentation.currentTrack),
         )
         hidePopupCloseButton()
     }
@@ -185,7 +194,7 @@ class NowPlayingBaseViewController: UIViewController {
     }
 
     func applyPresentationSnapshot(_ snapshot: PlaybackSnapshot) {
-        currentPlaybackSnapshot = snapshot
+        currentPresentation = NowPlayingPresentationState(snapshot: snapshot)
         guard !isInterfaceSuspended else { return }
 
         let nextTrackID = snapshot.currentTrack?.id
@@ -200,7 +209,7 @@ class NowPlayingBaseViewController: UIViewController {
 
         refreshPlayingContent(animated: trackDidChange)
         artworkBackgroundCoordinator.update(
-            using: NowPlayingContentMapper.makeBackgroundSource(from: snapshot),
+            using: NowPlayingContentMapper.makeBackgroundSource(for: snapshot.currentTrack),
         )
         animateTrackTransitionIfNeeded(shouldAnimate: trackDidChange)
     }
@@ -249,16 +258,16 @@ extension NowPlayingBaseViewController {
 }
 
 private extension NowPlayingBaseViewController {
-    /// Redraws the track and artwork background from `currentPlaybackSnapshot`
+    /// Redraws the track and artwork background from `currentPresentation`
     /// without animation. Snapshots arriving while suspended are only recorded,
     /// so this also runs when the interface resumes.
     func applyCurrentPlaybackPresentation() {
-        let snapshot = currentPlaybackSnapshot
-        lastPresentedTrackID = snapshot.currentTrack?.id
-        lastPresentedArtworkURL = snapshot.currentTrack?.artworkURL
+        let track = currentPresentation.currentTrack
+        lastPresentedTrackID = track?.id
+        lastPresentedArtworkURL = track?.artworkURL
         refreshPlayingContent(animated: false)
         artworkBackgroundCoordinator.update(
-            using: NowPlayingContentMapper.makeBackgroundSource(from: snapshot),
+            using: NowPlayingContentMapper.makeBackgroundSource(for: track),
         )
     }
 
@@ -266,7 +275,7 @@ private extension NowPlayingBaseViewController {
         artworkSectionView.onArtworkLoaded = { [weak self] url, image in
             guard let self else { return }
             artworkBackgroundCoordinator.updateFromDisplayedArtwork(url: url, image: image)
-            guard currentPlaybackSnapshot.currentTrack?.artworkURL == url else { return }
+            guard currentPresentation.currentTrack?.artworkURL == url else { return }
             popupItem.image = image
         }
     }
@@ -288,18 +297,16 @@ private extension NowPlayingBaseViewController {
             self?.environment.playbackController.skipToQueueTrack(at: queueIndex)
         }
         queueSectionView.onPlayNext = { [weak self] queueIndex in
-            guard let self, currentPlaybackSnapshot.queue.indices.contains(queueIndex) else { return }
-            let track = currentPlaybackSnapshot.queue[queueIndex]
-            Task {
-                _ = await self.environment.playbackController.playNext([track])
-            }
+            self?.playNext(fromQueueIndex: queueIndex)
         }
         queueSectionView.onCycleRepeatMode = { [weak self] in
             self?.environment.playbackController.cycleRepeatMode()
         }
         queueSectionView.navigationActions = { [weak self] queueIndex in
-            guard let self, currentPlaybackSnapshot.queue.indices.contains(queueIndex) else { return [] }
-            let track = currentPlaybackSnapshot.queue[queueIndex]
+            guard let self else { return [] }
+            let queue = environment.playbackController.latestSnapshot.queue
+            guard queue.indices.contains(queueIndex) else { return [] }
+            let track = queue[queueIndex]
             return [
                 UIAction(
                     title: String(localized: "Show in Album"),
@@ -326,7 +333,7 @@ private extension NowPlayingBaseViewController {
                 guard let self else { return }
                 AppLog.info(
                     self,
-                    "content selector changed selector=\(String(describing: selector)) trackID=\(currentPlaybackSnapshot.currentTrack?.id ?? "nil")",
+                    "content selector changed selector=\(String(describing: selector)) trackID=\(currentPresentation.currentTrack?.id ?? "nil")",
                 )
                 handleContentSelectorChange(selector)
                 refreshPlayingContent(animated: false)
@@ -379,7 +386,7 @@ private extension NowPlayingBaseViewController {
         .sink { [weak self] _ in
             guard let self else { return }
             let snapshot = environment.playbackController.snapshot
-            currentPlaybackSnapshot = snapshot
+            currentPresentation = NowPlayingPresentationState(snapshot: snapshot)
             AppLog.info(
                 self,
                 "clean-song-title preference changed queueCount=\(snapshot.queue.count) playerIndex=\(snapshot.playerIndex.map(String.init) ?? "nil")",
@@ -414,8 +421,17 @@ private extension NowPlayingBaseViewController {
         queueSectionView.setShuffleFeedbackActive(false)
     }
 
+    func playNext(fromQueueIndex queueIndex: Int) {
+        let queue = environment.playbackController.latestSnapshot.queue
+        guard queue.indices.contains(queueIndex) else { return }
+        let track = queue[queueIndex]
+        Task {
+            _ = await environment.playbackController.playNext([track])
+        }
+    }
+
     func shuffleQueueOnce() {
-        guard !currentPlaybackSnapshot.upcoming.isEmpty else { return }
+        guard environment.playbackController.latestSnapshot.upcoming.count > 1 else { return }
         cancelShuffleFeedback()
         queueSectionView.setShuffleFeedbackActive(true)
 

@@ -1162,6 +1162,40 @@ def rule_no_deferred_menu_cached(ctx: RepoContext) -> list[Violation]:
     )
 
 
+TARGETED_PREVIEW_HELPER = "MuseAmp/Backend/MenuProviders/MenuProviderHelpers.swift"
+
+
+def rule_targeted_preview_in_helper(ctx: RepoContext) -> list[Violation]:
+    # UITargetedPreview raises when its view has left the window, which is
+    # what a fold or size-class change does to an open menu's row. The
+    # helper checks for that once for every list.
+    return check_regex_on_swift(
+        ctx,
+        "targeted-preview-in-helper",
+        ctx.swift_files(*APP_TARGETS),
+        re.compile(r"\bUITargetedPreview\s*(?:\.\s*init\s*)?\("),
+        "Build context menu previews with `CellContextMenuPreviewHelper.targetedPreview`, "
+        "which returns nil for a view that is no longer in a window.",
+        exempt=frozenset({TARGETED_PREVIEW_HELPER}),
+    )
+
+
+def rule_present_from_topmost(ctx: RepoContext) -> list[Violation]:
+    # A presenter or coordinator is handed a controller, often the root,
+    # that may already present a sheet. UIKit then refuses the second
+    # presentation and only logs it, so the alert or picker never shows.
+    return check_regex_on_swift(
+        ctx,
+        "present-from-topmost",
+        ctx.swift_files(*APP_TARGETS),
+        re.compile(
+            r"\b(?:viewController|presenter|presentingViewController)\??\.present\(\s*[A-Za-z_][\w.]*\s*,\s*animated:"
+        ),
+        "Present on a handed-in controller with `.presentOnTop(_:animated:)`, "
+        "so a sheet that is already up does not swallow the presentation.",
+    )
+
+
 def rule_notification_namespace(ctx: RepoContext) -> list[Violation]:
     pat = re.compile(r"\bNotification\.Name\s*\(\s*(?:rawValue\s*:\s*)?")
     violations: list[Violation] = []
@@ -1801,6 +1835,36 @@ def rule_no_adhoc_concurrency_boxes(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_test_waits_allow_ci_load(ctx: RepoContext) -> list[Violation]:
+    # CI runs the whole app suite in parallel on three cores, where a wait for
+    # a background result can take well over 15 seconds. The shared waitUntil
+    # helpers allow 30 seconds for that; shorter limits failed CI three times
+    # (album page waits, the Now Playing palette, the search session).
+    patterns = (
+        re.compile(
+            r"\bwaitUntil\s*\((?:[^()]|\([^()]*\))*?\btimeout:\s*(?:\.seconds\(\s*)?(\d+(?:\.\d+)?)"
+        ),
+        re.compile(r"\bdeadline\s*=\s*Date\(\)\.addingTimeInterval\(\s*(\d+(?:\.\d+)?)\s*\)"),
+        re.compile(r"\bdeadline\s*=\s*ContinuousClock\.now\s*\+\s*\.seconds\(\s*(\d+(?:\.\d+)?)\s*\)"),
+        re.compile(r"\.wait\(\s*timeout:\s*\.now\(\)\s*\+\s*(\d+(?:\.\d+)?)\s*\)"),
+    )
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpTests"):
+        st = ctx.swift(rel_path)
+        for pat in patterns:
+            for m in pat.finditer(st.code_only):
+                if float(m.group(1)) < 30:
+                    violations.append(
+                        Violation(
+                            "test-waits-allow-ci-load",
+                            rel_path,
+                            st.line_of(m.start()),
+                            "Let a test wait up to 30 seconds (or use the shared waitUntil default); CI runs the suite in parallel on three cores.",
+                        )
+                    )
+    return violations
+
+
 def rule_no_optional_cooldown_date(ctx: RepoContext) -> list[Violation]:
     return check_regex_on_swift(
         ctx,
@@ -1958,6 +2022,149 @@ def rule_no_wcdb_nil_ternary(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def _named_function_bodies(code: str, name: str) -> list[tuple[int, int]]:
+    """Return `(open_brace, close_brace)` for every `func <name>(...)` body."""
+    spans: list[tuple[int, int]] = []
+    for m in re.finditer(rf"\bfunc\s+{re.escape(name)}\s*\(", code):
+        open_p = m.end() - 1
+        close_p = find_matching(code, open_p, "(", ")")
+        if close_p == -1:
+            continue
+        brace = code.find("{", close_p)
+        if brace == -1:
+            continue
+        end = find_matching(code, brace, "{", "}")
+        if end != -1:
+            spans.append((brace, end))
+    return spans
+
+
+def rule_playerkit_single_start_site(ctx: RepoContext) -> list[Violation]:
+    # The playback audio session does not mix with other apps, so turning it
+    # on stops their audio. Only the path that makes the engine audible may
+    # turn it on; a restore that stays paused must not.
+    rule = "playerkit-single-start-site"
+    play_re = re.compile(r"\bengine\s*\.\s*play\s*\(\s*\)")
+    activate_re = re.compile(r"(?<!func )\bactivateIfNeeded\s*\(\s*\)")
+    session_on_re = re.compile(r"\bsetActive\s*\(\s*true\b")
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpPlayerKit/Sources"):
+        st = ctx.swift(rel_path)
+        code = st.code_only
+        start_spans = _named_function_bodies(code, "startEngine")
+        activate_spans = _named_function_bodies(code, "activateIfNeeded")
+
+        def inside(pos: int, spans: list[tuple[int, int]]) -> bool:
+            return any(open_b < pos < close_b for open_b, close_b in spans)
+
+        for m in play_re.finditer(code):
+            if not inside(m.start(), start_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Call `engine.play()` only from `startEngine()`, which turns the audio session on first.",
+                    )
+                )
+        for m in activate_re.finditer(code):
+            if not inside(m.start(), start_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Turn the audio session on only from `startEngine()`: a paused or restored player must not stop other apps' audio.",
+                    )
+                )
+        for m in session_on_re.finditer(code):
+            if not inside(m.start(), activate_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Turn the audio session on only through `AudioSessionManager.activateIfNeeded()`.",
+                    )
+                )
+        for open_b, close_b in start_spans:
+            body = code[open_b:close_b]
+            if play_re.search(body) and not activate_re.search(body):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(open_b),
+                        "`startEngine()` must call `sessionManager.activateIfNeeded()` before `engine.play()`.",
+                    )
+                )
+    return violations
+
+
+def rule_no_dictionary_order_pick(ctx: RepoContext) -> list[Violation]:
+    # A Dictionary's `.values` and `.keys` have no stable order, so `.first`
+    # picks an arbitrary element (downloads once started in random order).
+    return check_regex_on_swift(
+        ctx,
+        "no-dictionary-order-pick",
+        ctx.swift_files(*SWIFT_TARGETS_ALL),
+        re.compile(r"\.(?:values|keys)\s*\.\s*(?:first|last|randomElement)\b"),
+        "Dictionary `.values`/`.keys` have no order; pick with `min(by:)`/`max(by:)` on an explicit key instead of `.first`/`.last`.",
+    )
+
+
+def rule_next_availability_single_source(ctx: RepoContext) -> list[Violation]:
+    # Next on the last song with repeat off clears the queue, so every Next
+    # button has to ask the same question (one once ignored repeat modes).
+    mapper = "MuseAmp/Interface/NowPlaying/ViewModel/ControlIsland/NowPlayingControlIslandViewModel.swift"
+    return check_regex_on_swift(
+        ctx,
+        "next-availability-single-source",
+        [p for p in ctx.swift_files(*UI_TARGETS) if p != mapper],
+        re.compile(r"\bupcoming\s*\.\s*isEmpty\b"),
+        "Decide whether Next is available with `NowPlayingContentMapper.isNextAvailable(for:)`, not from `upcoming.isEmpty`.",
+    )
+
+
+def rule_fold_api_through_helper(ctx: RepoContext) -> list[Violation]:
+    # Both APIs misbehave on a view that has left its window while folding;
+    # the helper holds the checks for that.
+    helper = "MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift"
+    return check_regex_on_swift(
+        ctx,
+        "fold-api-through-helper",
+        [p for p in ctx.swift_files(*APP_TARGETS) if p != helper],
+        re.compile(r"\breservedRegions\s*\(|\bUIHingeInteraction\b"),
+        "Use `activeVerticalFold()` and `observeHinge(_:)` from UIView+VerticalFold.swift for the iPhone Duo fold.",
+    )
+
+
+def rule_playerkit_queue_change_through_publish(ctx: RepoContext) -> list[Violation]:
+    # The lock screen, Control Center and CarPlay enable Next from the queue,
+    # and Next on the last song with repeat off clears the queue. Queue edits
+    # once told only the delegate, so those controls kept a stale Next.
+    rule = "playerkit-queue-change-through-publish"
+    call_re = re.compile(r"\bdidChangeQueue\s*:")
+    allowed = ("publishQueueChange", "finalizeTransition", "stop")
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpPlayerKit/Sources"):
+        st = ctx.swift(rel_path)
+        code = st.code_only
+        spans = [span for name in allowed for span in _named_function_bodies(code, name)]
+        for m in call_re.finditer(code):
+            if any(open_b < m.start() < close_b for open_b, close_b in spans):
+                continue
+            violations.append(
+                Violation(
+                    rule,
+                    rel_path,
+                    st.line_of(m.start()),
+                    "Report a queue change with `publishQueueChange()`, which also refreshes the system Next and Previous controls.",
+                )
+            )
+    return violations
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -1985,6 +2192,8 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("sink-store-in-cancellables", rule_sink_store_in_cancellables),
     ("no-reload-items", rule_no_reload_items),
     ("no-deferred-menu-cached", rule_no_deferred_menu_cached),
+    ("targeted-preview-in-helper", rule_targeted_preview_in_helper),
+    ("present-from-topmost", rule_present_from_topmost),
     ("notification-namespace", rule_notification_namespace),
     ("notification-name-nonisolated", rule_notification_name_nonisolated),
     ("notification-userinfo-keys", rule_notification_userinfo_keys),
@@ -2006,12 +2215,18 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-visual-state-in-viewwillappear", rule_no_visual_state_in_viewwillappear),
     ("no-adhoc-concurrency-boxes", rule_no_adhoc_concurrency_boxes),
     ("no-optional-cooldown-date", rule_no_optional_cooldown_date),
+    ("test-waits-allow-ci-load", rule_test_waits_allow_ci_load),
     ("no-date-ge-le", rule_no_date_ge_le),
     ("no-wcdb-nil-ternary", rule_no_wcdb_nil_ternary),
     ("no-sensitive-applog", rule_no_sensitive_applog),
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),
     ("no-legacy-agent-dumps", rule_no_legacy_agent_dumps),
+    ("playerkit-single-start-site", rule_playerkit_single_start_site),
+    ("no-dictionary-order-pick", rule_no_dictionary_order_pick),
+    ("next-availability-single-source", rule_next_availability_single_source),
+    ("fold-api-through-helper", rule_fold_api_through_helper),
+    ("playerkit-queue-change-through-publish", rule_playerkit_queue_change_through_publish),
 )
 
 RULE_MAP = dict(RULES)
@@ -2248,6 +2463,15 @@ def run_self_test() -> int:
     check("deferred-menu-bad", "no-deferred-menu-cached", {"MuseAmp/A.swift": "UIDeferredMenuElement { $0([]) }\n"}, True)
     check("deferred-menu-paren-bad", "no-deferred-menu-cached", {"MuseAmp/A.swift": "UIDeferredMenuElement({ $0([]) })\n"}, True)
     check("deferred-menu-ok", "no-deferred-menu-cached", {"MuseAmp/A.swift": "UIDeferredMenuElement.uncached { $0([]) }\n"}, False)
+    check("targeted-preview-bad", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "return UITargetedPreview(view: cell)\n"}, True)
+    check("targeted-preview-init-bad", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "return UITargetedPreview.init(view: cell)\n"}, True)
+    check("targeted-preview-helper-ok", "targeted-preview-in-helper", {"MuseAmp/Backend/MenuProviders/MenuProviderHelpers.swift": "return UITargetedPreview(view: cell)\n"}, False)
+    check("targeted-preview-type-ok", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "func f() -> UITargetedPreview? { nil }\n"}, False)
+    check("present-handed-in-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "viewController.present(alert, animated: true)\n"}, True)
+    check("present-optional-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "presenter?.present(nav, animated: false)\n"}, True)
+    check("present-on-top-ok", "present-from-topmost", {"MuseAmp/Interface/A.swift": "viewController.presentOnTop(alert, animated: true)\n"}, False)
+    check("present-self-ok", "present-from-topmost", {"MuseAmp/Interface/A.swift": "present(alert, animated: true)\n"}, False)
+    check("present-other-method-ok", "present-from-topmost", {"MuseAmp/Interface/A.swift": "presenter.present(items: items)\n"}, False)
 
     check("notif-ns-ok", "notification-namespace", {"MuseAmp/A.swift": 'Notification.Name("amusic.didSync")\n'}, False)
     check("notif-ns-bad", "notification-namespace", {"MuseAmp/A.swift": 'Notification.Name("other.didSync")\n'}, True)
@@ -2347,6 +2571,116 @@ def run_self_test() -> int:
 
     check("box-bad", "no-adhoc-concurrency-boxes", {"MuseAmp/A.swift": "final class MyBox: @unchecked Sendable {}\n"}, True)
     check("cooldown-bad", "no-optional-cooldown-date", {"MuseAmp/A.swift": "var lastTapDate: Date?\n"}, True)
+    check("wait-short-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "try await waitUntil(timeout: 15, done)\n"}, True)
+    check("wait-short-duration-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "await waitUntil(\"x\", timeout: .seconds(5)) { f(a) }\n"}, True)
+    check("wait-default-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "try await waitUntil(colors(of: v) != idle)\nfunc waitUntil(timeout: TimeInterval = 30, _ c: () -> Bool) {}\n"}, False)
+    check("wait-long-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "await waitUntil(timeout: 60) { done }\n"}, False)
+    check("wait-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(10)\n"}, True)
+    check("wait-clock-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = ContinuousClock.now + .seconds(5)\n"}, True)
+    check("wait-semaphore-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "_ = opened.wait(timeout: .now() + 10)\n"}, True)
+    check("wait-deadline-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(30)\nlet stale = Date().addingTimeInterval(-3600)\nlet deadline2 = Date().addingTimeInterval(timeout)\n"}, False)
+
+    start_site_ok = (
+        "func startEngine() {\n"
+        "    sessionManager.activateIfNeeded()\n"
+        "    engine.play()\n"
+        "}\n"
+        "func activateIfNeeded() {\n"
+        "    setActive(true)\n"
+        "}\n"
+        "func stop() { setActive(false) }\n"
+    )
+    check(
+        "start-site-ok",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok},
+        False,
+    )
+    check(
+        "start-site-play-elsewhere",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func play() { engine.play() }\n"},
+        True,
+    )
+    check(
+        "start-site-activate-in-restore",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func restore() { sessionManager.activateIfNeeded() }\n"},
+        True,
+    )
+    check(
+        "start-site-session-on-elsewhere",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func prepare() { sessionManager.setActive(true) }\n"},
+        True,
+    )
+    check(
+        "start-site-missing-activation",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": "func startEngine() {\n    engine.play()\n}\n"},
+        True,
+    )
+    check(
+        "start-site-comment-ok",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": "// engine.play() is called from startEngine()\n"},
+        False,
+    )
+
+    check(
+        "dictionary-pick-bad",
+        "no-dictionary-order-pick",
+        {"MuseAmp/A.swift": "let t = tasks.values\n    .first(where: { $0.isWaiting })\n"},
+        True,
+    )
+    check("dictionary-pick-keys-bad", "no-dictionary-order-pick", {"MuseAmpTV/A.swift": "let k = map.keys.first\n"}, True)
+    check(
+        "dictionary-pick-min-ok",
+        "no-dictionary-order-pick",
+        {"MuseAmp/A.swift": "let t = tasks.values.min { $0.order < $1.order }\nlet a = items.first\n"},
+        False,
+    )
+    check("next-availability-bad", "next-availability-single-source", {"MuseAmp/Interface/A.swift": "b.isEnabled = !snapshot.upcoming.isEmpty\n"}, True)
+    check(
+        "next-availability-ok",
+        "next-availability-single-source",
+        {
+            "MuseAmp/Interface/A.swift": "let canShuffle = snapshot.upcoming.count > 1\n",
+            "MuseAmp/Interface/NowPlaying/ViewModel/ControlIsland/NowPlayingControlIslandViewModel.swift": "!snapshot.upcoming.isEmpty\n",
+        },
+        False,
+    )
+    check("fold-api-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "for r in view.reservedRegions(kind: .division) {}\n"}, True)
+    check("fold-hinge-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "let i = UIHingeInteraction { _, _ in }\n"}, True)
+    check(
+        "fold-api-helper-ok",
+        "fold-api-through-helper",
+        {"MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift": "reservedRegions(kind: .division)\n"},
+        False,
+    )
+    queue_publish_ok = (
+        "func publishQueueChange() {\n"
+        "    remoteCommandManager.updateEnabledCommands(queue: queue)\n"
+        "    delegate?.musicPlayer(self, didChangeQueue: queue)\n"
+        "}\n"
+        "func stop() { delegate?.musicPlayer(self, didChangeQueue: queue) }\n"
+        "protocol P { func musicPlayer(_ player: MusicPlayer, didChangeQueue snapshot: QueueSnapshot) }\n"
+    )
+    check(
+        "queue-publish-ok",
+        "playerkit-queue-change-through-publish",
+        {"MuseAmpPlayerKit/Sources/A.swift": queue_publish_ok},
+        False,
+    )
+    check(
+        "queue-publish-bad",
+        "playerkit-queue-change-through-publish",
+        {
+            "MuseAmpPlayerKit/Sources/A.swift": queue_publish_ok
+            + "func addToQueue() {\n    delegate?.musicPlayer(self, didChangeQueue: queue)\n}\n"
+        },
+        True,
+    )
     check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
     check("date-le-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = blockedUntil <= Date()\n"}, True)
     check("date-now-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = Date.now >= other\n"}, True)

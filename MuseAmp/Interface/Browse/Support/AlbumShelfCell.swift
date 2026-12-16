@@ -317,10 +317,8 @@ final class AlbumShelfItemCell: UICollectionViewCell {
         return text
     }
 
-    func coverPreview() -> UITargetedPreview {
-        let parameters = UIPreviewParameters()
-        parameters.visiblePath = UIBezierPath(roundedRect: artworkView.bounds, cornerRadius: 8)
-        return UITargetedPreview(view: artworkView, parameters: parameters)
+    func coverPreview() -> UITargetedPreview? {
+        CellContextMenuPreviewHelper.targetedPreview(for: artworkView, cornerRadius: 8)
     }
 
     override func prepareForReuse() {

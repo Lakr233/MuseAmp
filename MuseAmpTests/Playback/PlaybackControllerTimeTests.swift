@@ -130,6 +130,7 @@ struct PlaybackControllerTimeTests {
 
         var emissions: [(TimeInterval, TimeInterval)] = []
         let cancellable = controller.playbackTimeSubject
+            .dropFirst()
             .sink { emissions.append(($0.currentTime, $0.duration)) }
 
         controller.musicPlayer(MusicPlayer(), didUpdateTime: 15, duration: 200)

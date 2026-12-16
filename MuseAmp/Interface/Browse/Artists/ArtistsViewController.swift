@@ -41,10 +41,10 @@ final class ArtistsViewController: LibraryListViewController {
                 emptyIcon: ArtistMenuProvider.symbol,
                 emptyTitle: String(localized: "No Artists Yet"),
                 emptySubtitle: String(localized: "Artists appear here when you add music to your library."),
-                searchPlaceholder: String(localized: "Search Local Library"),
                 estimatedRowHeight: 60,
                 menuAccessibilityLabel: String(localized: "Library Actions"),
                 observesLibraryNotifications: true,
+                allowsEditingRows: false,
             ),
         )
         title = String(localized: "Artists")
@@ -57,18 +57,11 @@ final class ArtistsViewController: LibraryListViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // Nothing to search or select here: Search finds artists, and there
-        // is nothing to do with several artists at once.
-        navigationItem.searchController = nil
         view.accessibilityIdentifier = "library.artists"
     }
 
     override func configureTableCells() {
         tableView.register(AmMediaCell.self, forCellReuseIdentifier: AmMediaCell.reuseID)
-    }
-
-    override func canEditRow(at _: IndexPath, item _: LibraryListItem) -> Bool? {
-        false
     }
 
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
@@ -174,7 +167,6 @@ final class ArtistsViewController: LibraryListViewController {
             return .primary(artist.key)
         }
         applyListSnapshot(
-            section: .items,
             items: artists.map { .primary($0.key) },
             letterSections: letterSections,
             isNewOrder: isNewOrder,

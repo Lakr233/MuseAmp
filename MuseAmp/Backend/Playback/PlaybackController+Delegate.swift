@@ -27,13 +27,14 @@ extension PlaybackController: MusicPlayerDelegate {
             "didTransitionTo from=\(fromID) to=\(toID) reason=\(String(describing: reason))",
         )
         beginPlayHistoryPlay(for: item)
+        // A seek in progress was for the item just left.
+        pendingSeekSnapshotTime = nil
 
         if shouldResetCurrentTimeForTrackRepeatTransition(
             player: player,
             item: item,
             reason: reason,
         ) {
-            pendingSeekSnapshotTime = 0
             refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
             return
         }
@@ -51,9 +52,12 @@ extension PlaybackController: MusicPlayerDelegate {
 
     func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didUpdateTime currentTime: TimeInterval, duration: TimeInterval) {
         updatePlayHistoryTime(duration: duration)
-        guard !isUIPublishingSuspended else { return }
-        latestSnapshot = latestSnapshot.withTime(currentTime, duration: duration)
-        playbackTimeSubject.send((currentTime, duration))
+        guard !isUIPublishingSuspended, pendingSeekSnapshotTime == nil else { return }
+        latestSnapshot = latestSnapshot.withTime(
+            currentTime,
+            duration: resolvedSnapshotDuration(explicitDuration: duration, currentTrack: latestSnapshot.currentTrack),
+        )
+        playbackTimeSubject.send((latestSnapshot.currentTime, latestSnapshot.duration))
     }
 
     func musicPlayer(_: MuseAmpPlayerKit.MusicPlayer, didFailItem item: PlayerItem, error: any Error) {
