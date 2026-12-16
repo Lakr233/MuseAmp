@@ -12,15 +12,6 @@ import UIKit
 /// incoming one gets new pages built from the outgoing one's values.
 @MainActor
 enum RouteReplay {
-    enum ScrollRestoration {
-        /// Restore every page, loading the views of new pages so they can
-        /// be scrolled once they appear. For the section on screen.
-        case allPages
-        /// Restore only pages whose views are already loaded. For hidden
-        /// sections, so they start no loading of their own.
-        case loadedPagesOnly
-    }
-
     /// The stack's pages above its first controller, up to the first page
     /// without a route, and how far each was scrolled.
     static func capture(_ navigationController: UINavigationController) -> SectionNavigationState {
@@ -40,11 +31,16 @@ enum RouteReplay {
     /// Makes the stack show `state` above its first controller without
     /// animation. Pages that already match keep their controllers; the
     /// rest are built from their routes.
+    ///
+    /// On screen, every page gets its scroll position back, and new pages
+    /// load their views so they can be scrolled once they appear. A hidden
+    /// section restores only pages already loaded, so it starts no loading
+    /// of its own.
     static func replay(
         _ state: SectionNavigationState,
         on navigationController: UINavigationController,
         environment: AppEnvironment,
-        scrollRestoration: ScrollRestoration,
+        isOnScreen: Bool,
     ) {
         let controllers = navigationController.viewControllers
         guard let root = controllers.first else { return }
@@ -68,13 +64,8 @@ enum RouteReplay {
 
         let positions = [state.rootScroll] + state.pages.map(\.scroll)
         for (controller, position) in zip(stack, positions) {
-            guard let position else { continue }
-            switch scrollRestoration {
-            case .allPages:
-                controller.loadViewIfNeeded()
-            case .loadedPagesOnly:
-                guard controller.isViewLoaded else { continue }
-            }
+            guard let position, isOnScreen || controller.isViewLoaded else { continue }
+            controller.loadViewIfNeeded()
             ScrollPositionKeeper.restore(position, in: controller)
         }
     }

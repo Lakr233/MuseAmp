@@ -6,35 +6,34 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct ServerProfileImportTests {
-    @Test
-    func `typographic quotes in a pasted profile are read as straight quotes`() throws {
+    /// Typographic quotes in a pasted profile are read as straight quotes,
+    /// but valid JSON keeps them inside its values.
+    @Test(arguments: [
+        (
+            "{\u{201C}serverURL\u{201D}:\u{201E}https://music.example.com\u{201D},"
+                + "\u{201C}username\u{201D}:\u{201C}demo\u{201D},\u{201C}password\u{201D}:\u{201C}it\u{2019}s\u{201D}}",
+            "it's",
+        ),
+        (
+            "{\"serverURL\":\"https://music.example.com\",\"username\":\"demo\",\"password\":\"a\u{201C}b\u{2019}\"}",
+            "a\u{201C}b\u{2019}",
+        ),
+    ])
+    func `a pasted profile is read with typographic quotes only where JSON needs quotes`(
+        pasted: String,
+        password: String,
+    ) throws {
         let sandbox = TestLibrarySandbox()
         let coordinator = ServerProfileImportCoordinator(
             viewController: nil,
             environment: sandbox.makeEnvironment(),
         )
-        let pasted = "{\u{201C}serverURL\u{201D}:\u{201E}https://music.example.com\u{201D},"
-            + "\u{201C}username\u{201D}:\u{201C}demo\u{201D},\u{201C}password\u{201D}:\u{201C}it\u{2019}s\u{201D}}"
 
         let configuration = try coordinator.parseServerProfile(from: ServerProfileText.jsonData(from: pasted))
 
         #expect(configuration.baseURL.absoluteString == "https://music.example.com/rest")
         #expect(configuration.username == "demo")
-        #expect(configuration.password == "it's")
-    }
-
-    @Test
-    func `valid JSON keeps typographic quotes inside its values`() throws {
-        let sandbox = TestLibrarySandbox()
-        let coordinator = ServerProfileImportCoordinator(
-            viewController: nil,
-            environment: sandbox.makeEnvironment(),
-        )
-        let pasted = "{\"serverURL\":\"https://music.example.com\",\"username\":\"demo\",\"password\":\"a\u{201C}b\u{2019}\"}"
-
-        let configuration = try coordinator.parseServerProfile(from: ServerProfileText.jsonData(from: pasted))
-
-        #expect(configuration.password == "a\u{201C}b\u{2019}")
+        #expect(configuration.password == password)
     }
 
     @Test

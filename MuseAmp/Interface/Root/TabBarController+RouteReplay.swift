@@ -32,7 +32,7 @@ extension TabBarController {
                 sectionState,
                 on: navigationController,
                 environment: environment,
-                scrollRestoration: .loadedPagesOnly,
+                isOnScreen: false,
             )
         }
         if let navigationController = navigationController(for: state.selectedSection, creating: true) {
@@ -40,7 +40,7 @@ extension TabBarController {
                 state.selectedState,
                 on: navigationController,
                 environment: environment,
-                scrollRestoration: .allPages,
+                isOnScreen: true,
             )
         }
         selectRootDestination(state.selectedSection)

@@ -195,9 +195,9 @@ struct PlaylistCoverArtworkCacheTests {
         #expect(receivedTrackIDs.contains("track-3"))
     }
 
-    @Test
-    func `Playlist without artwork has no cover and stores nothing`() async throws {
-        let playlist = makePlaylist(songCount: 4)
+    @Test(arguments: [4, 0])
+    func `Playlist without artwork has no cover and stores nothing`(songCount: Int) async throws {
+        let playlist = makePlaylist(songCount: songCount)
         let localArtworkResolver = Self.makeLocalArtworkResolver(artworkDirectory: artworkDirectory)
         // No artwork files written — resolver returns nil for all
 
@@ -208,28 +208,23 @@ struct PlaylistCoverArtworkCacheTests {
         #expect(storedFiles.isEmpty)
     }
 
-    @Test
-    func `Empty playlist has no cover`() async {
-        let playlist = makePlaylist(songCount: 0)
-        let localArtworkResolver = Self.makeLocalArtworkResolver(artworkDirectory: artworkDirectory)
-
-        let image = await cache.image(for: playlist, sideLength: 100, scale: 1, urlResolver: localArtworkResolver)
-
-        #expect(image == nil)
-    }
-
     // MARK: - Covers that were rendered too early
 
     @Test
-    func `Cover appears once the songs' artwork is there`() async throws {
+    func `Cover appears once the songs' artwork is there and follows it when replaced at the same path`() async throws {
         let playlist = makePlaylist(songCount: 1)
         let resolver = Self.makeLocalArtworkResolver(artworkDirectory: artworkDirectory)
-        _ = await cache.image(for: playlist, sideLength: 20, scale: 1, urlResolver: resolver)
+        #expect(await cache.image(for: playlist, sideLength: 20, scale: 1, urlResolver: resolver) == nil)
+
+        try writeTestArtwork(for: "track-0", color: .blue)
+        let blue = try #require(await cache.image(for: playlist, sideLength: 20, scale: 1, urlResolver: resolver))
+        #expect(!blue.isRed())
 
         try writeTestArtwork(for: "track-0", color: .red)
-
         let image = try #require(await cache.image(for: playlist, sideLength: 20, scale: 1, urlResolver: resolver))
         #expect(image.isRed())
+        let files = try diskCacheFiles()
+        #expect(files.count == 1)
     }
 
     @Test
@@ -250,21 +245,6 @@ struct PlaylistCoverArtworkCacheTests {
 
         #expect(image.isRed())
         #expect(!FileManager.default.fileExists(atPath: blankFile.path))
-    }
-
-    @Test
-    func `Cover follows artwork that is replaced at the same path`() async throws {
-        let playlist = makePlaylist(songCount: 1)
-        let resolver = Self.makeLocalArtworkResolver(artworkDirectory: artworkDirectory)
-        try writeTestArtwork(for: "track-0", color: .blue)
-        _ = await cache.image(for: playlist, sideLength: 20, scale: 1, urlResolver: resolver)
-
-        try writeTestArtwork(for: "track-0", color: .red)
-
-        let image = try #require(await cache.image(for: playlist, sideLength: 20, scale: 1, urlResolver: resolver))
-        #expect(image.isRed())
-        let files = try diskCacheFiles()
-        #expect(files.count == 1)
     }
 
     @Test

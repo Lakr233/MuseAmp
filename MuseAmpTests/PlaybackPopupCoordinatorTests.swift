@@ -33,36 +33,7 @@ struct PlaybackPopupCoordinatorTests {
     }
 
     @Test
-    func `the mini player loads artwork again after a load was cut off`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let environment = sandbox.makeEnvironment()
-        let container = UIViewController()
-        let coordinator = makeCoordinator(environment: environment, container: container)
-        let loader = HeldArtworkLoader()
-        coordinator.loadRemoteArtwork = { await loader.load($0) }
-        environment.playbackController.snapshot = try makeSnapshot(
-            queue: [makeRemoteArtworkTrack()],
-            playerIndex: 0,
-        )
-        coordinator.bind()
-        defer { coordinator.unbind() }
-        coordinator.prepareContent()
-        try await waitUntil(loader.requestCount == 1)
-
-        // Folding the iPhone Duo releases one layout's Now Playing while its
-        // artwork is still loading.
-        coordinator.releaseContent()
-        loader.finish(with: nil)
-        coordinator.prepareContent()
-        try await waitUntil(loader.requestCount == 2)
-        let artwork = makeImage()
-        loader.finish(with: artwork)
-
-        try await waitUntil(container.popupBar.popupItem?.image === artwork)
-    }
-
-    @Test
-    func `the mini player loads artwork again after a load failed`() async throws {
+    func `the mini player loads artwork again after a load failed or was cut off`() async throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let container = UIViewController()
@@ -75,15 +46,22 @@ struct PlaybackPopupCoordinatorTests {
         defer { coordinator.unbind() }
         coordinator.prepareContent()
         try await waitUntil(loader.requestCount == 1)
-        loader.finish(with: nil)
 
-        let artwork = makeImage()
+        loader.finish(with: nil)
         let deadline = Date().addingTimeInterval(30)
         while loader.requestCount < 2, Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
             coordinator.updateItem(using: snapshot)
         }
         try #require(loader.requestCount == 2)
+
+        // Folding the iPhone Duo releases one layout's Now Playing while its
+        // artwork is still loading.
+        coordinator.releaseContent()
+        loader.finish(with: nil)
+        coordinator.prepareContent()
+        try await waitUntil(loader.requestCount == 3)
+        let artwork = UIImage.solid(.red)
         loader.finish(with: artwork)
 
         try await waitUntil(container.popupBar.popupItem?.image === artwork)
@@ -135,15 +113,6 @@ struct PlaybackPopupCoordinatorTests {
             isCurrentTrackLiked: false,
             outputDevice: nil,
         )
-    }
-
-    private func makeImage() -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
-            UIColor.systemRed.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
-            UIColor.systemBlue.setFill()
-            context.fill(CGRect(x: 0, y: 32, width: 64, height: 32))
-        }
     }
 }
 

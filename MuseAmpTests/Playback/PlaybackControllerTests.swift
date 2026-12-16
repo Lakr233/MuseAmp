@@ -107,67 +107,28 @@ struct PlaybackControllerTests {
 
     @Test
     func `PlaybackController refuses a chosen track that is not downloaded and keeps what is playing`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
-        try locations.ensureDirectoriesExist()
-        let database = try sandbox.makeDatabase()
-        let playlistStore = PlaylistStore(database: database)
+        let harness = try await PlaybackHarness.playing()
+        let controller = harness.controller
+        let local = try makeSilentTracks(count: 1, in: harness.sandbox, prefix: "local")[0]
+        let tracks = [local, PlaybackTrack(id: "remote-track", title: "Remote Track", artistName: "Artist")]
 
-        let controller = PlaybackController(
-            database: database,
-            metadataReader: EmbeddedMetadataReader(),
-            paths: locations,
-            playlistStore: playlistStore,
-            player: makePlayer(),
-        )
-        controller.setUIPublishingSuspended(false)
-
-        let playingURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/Playing.wav")
-        let localURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/Local.wav")
-        let playing = PlaybackTrack(id: "playing", title: "Playing", artistName: "Artist", localFileURL: playingURL)
-        _ = await controller.play(tracks: [playing], source: .library)
-
-        let tracks = [
-            PlaybackTrack(id: "local-before", title: "Local Before", artistName: "Artist", localFileURL: localURL),
-            PlaybackTrack(id: "remote-track", title: "Remote Track", artistName: "Artist"),
-        ]
-
-        let startedAtRemote = await controller.play(tracks: tracks, startAt: 1, source: .playlist(UUID()))
-        let startedFromList = await controller.play(track: tracks[1], in: tracks, source: .playlist(UUID()))
-
-        #expect(startedAtRemote == false)
-        #expect(startedFromList == false)
-        #expect(controller.latestSnapshot.currentTrack?.id == "playing")
-        #expect(controller.latestSnapshot.queue.map(\.id) == ["playing"])
+        #expect(await controller.play(tracks: tracks, startAt: 1, source: .playlist(UUID())) == false)
+        #expect(await controller.play(track: tracks[1], in: tracks, source: .playlist(UUID())) == false)
+        #expect(controller.latestSnapshot.currentTrack?.id == "track-0")
+        #expect(controller.latestSnapshot.queue.map(\.id) == ["track-0"])
     }
 
     @Test
     func `PlaybackController plays a track missing from its list on its own`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
-        try locations.ensureDirectoriesExist()
-        let database = try sandbox.makeDatabase()
-        let playlistStore = PlaylistStore(database: database)
-
-        let controller = PlaybackController(
-            database: database,
-            metadataReader: EmbeddedMetadataReader(),
-            paths: locations,
-            playlistStore: playlistStore,
-            player: makePlayer(),
-        )
+        let harness = try PlaybackHarness()
+        let controller = harness.controller
         controller.setUIPublishingSuspended(false)
+        let list = try makeSilentTracks(count: 1, in: harness.sandbox, prefix: "list")
+        let chosen = try makeSilentTracks(count: 1, in: harness.sandbox, prefix: "chosen")[0]
 
-        let listURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/List.wav")
-        let chosenURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/Chosen.wav")
-        let list = [PlaybackTrack(id: "list", title: "List", artistName: "Artist", localFileURL: listURL)]
-        let chosen = PlaybackTrack(id: "chosen", title: "Chosen", artistName: "Artist", localFileURL: chosenURL)
-
-        let started = await controller.play(track: chosen, in: list, source: .library)
-
-        #expect(started == true)
-        #expect(controller.latestSnapshot.currentTrack?.id == "chosen")
-        #expect(controller.latestSnapshot.queue.map(\.id) == ["chosen"])
+        #expect(await controller.play(track: chosen, in: list, source: .library))
+        #expect(controller.latestSnapshot.currentTrack?.id == "chosen-0")
+        #expect(controller.latestSnapshot.queue.map(\.id) == ["chosen-0"])
     }
 
     @Test
@@ -272,11 +233,9 @@ struct PlaybackControllerTests {
 
     @Test
     func `PlaybackController persists library paths of tracks without a file URL`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
-        try locations.ensureDirectoriesExist()
-        let database = try sandbox.makeDatabase()
-        let playlistStore = PlaylistStore(database: database)
+        let harness = try PlaybackHarness()
+        let controller = harness.controller
+        controller.setUIPublishingSuspended(false)
         var ingested: [AudioTrackRecord] = []
         for index in 0 ..< 3 {
             let record = makeMockTrack(
@@ -284,31 +243,19 @@ struct PlaybackControllerTests {
                 relativePath: "Artist/Album/Library \(index).m4a",
                 title: "Library \(index)",
             )
-            try await ingested.append(sandbox.ingestTrack(record, into: database))
+            try await ingested.append(harness.sandbox.ingestTrack(record, into: controller.database))
         }
-
-        let sessionStore = PlaybackSessionStore(fileURL: locations.playbackStateURL)
-        let controller = PlaybackController(
-            database: database,
-            metadataReader: EmbeddedMetadataReader(),
-            paths: locations,
-            playlistStore: playlistStore,
-            player: makePlayer(),
-            sessionStore: sessionStore,
-        )
-        controller.setUIPublishingSuspended(false)
 
         // No file URLs: playback and the saved session both find the files
         // through the library's path lookup.
         let tracks = ingested.map {
             PlaybackTrack(id: $0.trackID, title: $0.title, artistName: $0.artistName, albumName: $0.albumTitle)
         }
-        let started = await controller.play(tracks: tracks, startAt: 0, source: .library)
-        #expect(started == true)
+        #expect(await controller.play(tracks: tracks, startAt: 0, source: .library))
 
         controller.persistPlaybackState()
 
-        let data = try Data(contentsOf: locations.playbackStateURL)
+        let data = try Data(contentsOf: controller.paths.playbackStateURL)
         let decoded = try JSONDecoder().decode(PersistedPlaybackSession.self, from: data)
         #expect(decoded.queue.map(\.id) == ingested.map(\.trackID))
         #expect(decoded.queue.map(\.localRelativePath) == ingested.map { Optional($0.relativePath) })
