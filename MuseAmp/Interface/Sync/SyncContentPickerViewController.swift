@@ -139,7 +139,7 @@ private extension SyncContentPickerViewController {
         view.addSubview(segmentControl)
         segmentControl.snp.makeConstraints { make in
             make.top.equalTo(view.safeAreaLayoutGuide).offset(8)
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide).inset(16)
         }
     }
 
@@ -178,7 +178,7 @@ private extension SyncContentPickerViewController {
 
                 let subtitle = [
                     album.artistName,
-                    songCountText(album.trackCount),
+                    LibrarySummaryText.songCount(album.trackCount),
                 ].joinedForDisplay
 
                 cell.configure(
@@ -218,7 +218,7 @@ private extension SyncContentPickerViewController {
 
                 cell.configure(
                     with: playlist,
-                    subtitle: songCountText(playlist.songs.count),
+                    subtitle: LibrarySummaryText.songCount(playlist.songs.count),
                     apiClient: environment.apiClient,
                     artworkCache: environment.playlistCoverArtworkCache,
                     paths: environment.paths,
@@ -240,12 +240,6 @@ private extension SyncContentPickerViewController {
                 apply(cacheURL)
             }
         }
-    }
-
-    func songCountText(_ count: Int) -> String {
-        count == 1
-            ? String(localized: "1 song")
-            : String(localized: "\(count) songs")
     }
 }
 

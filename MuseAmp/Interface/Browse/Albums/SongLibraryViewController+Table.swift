@@ -28,7 +28,7 @@ extension SongLibraryViewController {
         else { return nil }
 
         let delete = UIContextualAction(style: .destructive, title: String(localized: "Delete")) { [weak self] _, _, completion in
-            self?.deleteAlbum(album)
+            self?.confirmDeleteAlbums([album])
             completion(true)
         }
         return UISwipeActionsConfiguration(actions: [delete])
@@ -78,7 +78,7 @@ extension SongLibraryViewController {
             attributes: .destructive,
         ) { [weak self] _ in
             guard let self, let album = albumsByID[album.id] else { return }
-            deleteAlbum(album)
+            confirmDeleteAlbums([album])
         }
 
         var sections: [UIMenuElement] = []
@@ -129,15 +129,9 @@ extension SongLibraryViewController {
     }
 
     func albumSubtitle(for album: AlbumGroup) -> String {
-        let songSummary = album.trackCount == 1
-            ? String(localized: "1 song")
-            : String(localized: "\(album.trackCount) songs")
-        let durationMinutes = Int((album.totalDurationSeconds / 60).rounded())
-
-        var subtitleParts = [album.artistName, songSummary]
-        if durationMinutes > 0 {
-            subtitleParts.append(String(localized: "\(durationMinutes) min"))
-        }
-        return subtitleParts.joinedForDisplay
+        [
+            album.artistName,
+            LibrarySummaryText.songsAndDuration(count: album.trackCount, seconds: album.totalDurationSeconds),
+        ].joinedForDisplay
     }
 }

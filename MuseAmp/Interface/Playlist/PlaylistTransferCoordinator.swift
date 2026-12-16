@@ -303,7 +303,7 @@ private final class PlaylistPickerCell: TableBaseCell {
     func configure(name: String, songCount: Int) {
         var content = defaultContentConfiguration()
         content.text = name
-        content.secondaryText = String(localized: "\(songCount) songs")
+        content.secondaryText = LibrarySummaryText.songCount(songCount)
         content.image = UIImage(systemName: "music.note.list")
         contentConfiguration = content
     }

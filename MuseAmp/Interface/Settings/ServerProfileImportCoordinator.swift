@@ -48,7 +48,7 @@ final class ServerProfileImportCoordinator: NSObject {
     }
 
     func importServerProfile(fromJSONText text: String) async {
-        await importServerProfile(from: Data(text.utf8))
+        await importServerProfile(from: ServerProfileText.jsonData(from: text))
     }
 
     func importServerProfile(fromFileURL url: URL) async {

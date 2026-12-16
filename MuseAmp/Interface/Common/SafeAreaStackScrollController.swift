@@ -26,6 +26,11 @@ class SafeAreaStackScrollController: StackScrollController {
         pinStackViewToSafeArea()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        scrollView.updateSoftEdgeClearance(in: self)
+    }
+
     private func pinStackViewToSafeArea() {
         let horizontalEdges = contentView.constraints.filter { constraint in
             constraint.firstItem === stackView
