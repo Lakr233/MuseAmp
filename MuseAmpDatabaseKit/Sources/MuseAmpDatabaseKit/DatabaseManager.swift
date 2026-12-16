@@ -42,6 +42,8 @@ public struct RuntimeDependencies: Sendable {
 public final class DatabaseManager: @unchecked Sendable {
     public let paths: LibraryPaths
     public let lyricsCacheStore: LyricsCacheStore
+    /// Server metadata stored for offline pages and search.
+    public let catalogCache: CatalogMetadataCache
 
     private let initializationLock = NSLock()
 
@@ -93,6 +95,9 @@ public final class DatabaseManager: @unchecked Sendable {
         events = subject.eraseToAnyPublisher()
         changeCoalescer = coalescer
         changes = coalescer.publisher
+        let catalogLink = CatalogProtectionLink()
+        catalogCache = Self.makeCatalogCache(paths: paths, logSink: logSink, link: catalogLink)
+        catalogLink.manager = self
     }
 
     /// The kit's write counter: it grows with every committed write. Read it
