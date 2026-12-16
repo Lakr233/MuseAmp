@@ -18,7 +18,26 @@ nonisolated protocol SearchCatalogClient: Sendable {
     ) async throws -> ServerSearchResults
 }
 
-extension APIClient: SearchCatalogClient {}
+extension APIClient: SearchCatalogClient {
+    nonisolated func searchCatalog(
+        query: String,
+        songs: SearchPageRequest,
+        albums: SearchPageRequest,
+        artists: SearchPageRequest,
+    ) async throws -> ServerSearchResults {
+        let results = try await searchCatalog(
+            query: query,
+            songs: SearchPageWindow(count: songs.limit, offset: songs.offset),
+            albums: SearchPageWindow(count: albums.limit, offset: albums.offset),
+            artists: SearchPageWindow(count: artists.limit, offset: artists.offset),
+        )
+        return ServerSearchResults(
+            songs: results.songs?.data ?? [],
+            albums: results.albums?.data ?? [],
+            artists: results.artists?.data ?? [],
+        )
+    }
+}
 
 nonisolated enum ServerSearchKind: CaseIterable, Hashable, Sendable {
     case songs, albums, artists

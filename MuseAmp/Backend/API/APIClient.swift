@@ -113,30 +113,26 @@ final class APIClient: @unchecked Sendable {
     }
 
     /// One `search3` request for songs, albums and artists together. A zero
-    /// limit leaves that type out. Never served from a cached answer. Logs
-    /// the query's length only.
+    /// count leaves that type out. Never served from a cached answer. Logs
+    /// the query's length only. (The tvOS app shares this file; the search
+    /// types it maps to live in the iOS app's `SearchCatalogClient`.)
     nonisolated func searchCatalog(
         query: String,
-        songs: SearchPageRequest,
-        albums: SearchPageRequest,
-        artists: SearchPageRequest,
-    ) async throws -> ServerSearchResults {
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
+    ) async throws -> SearchResults {
         try await performLogged(
             "searchCatalog",
-            details: "queryLength=\(query.count) songs=\(songs.limit)@\(songs.offset) albums=\(albums.limit)@\(albums.offset) artists=\(artists.limit)@\(artists.offset)",
-            success: { "returned songs=\($0.songs.count) albums=\($0.albums.count) artists=\($0.artists.count)" },
+            details: "queryLength=\(query.count) songs=\(songs.count)@\(songs.offset) albums=\(albums.count)@\(albums.offset) artists=\(artists.count)@\(artists.offset)",
+            success: { "returned songs=\($0.songs?.data.count ?? 0) albums=\($0.albums?.data.count ?? 0) artists=\($0.artists?.data.count ?? 0)" },
         ) {
-            let response = try await synchronizedState().service.searchCatalog(
+            try await synchronizedState().service.searchCatalog(
                 query: query,
-                songs: SearchPageWindow(count: songs.limit, offset: songs.offset),
-                albums: SearchPageWindow(count: albums.limit, offset: albums.offset),
-                artists: SearchPageWindow(count: artists.limit, offset: artists.offset),
-            )
-            return ServerSearchResults(
-                songs: response.results.songs?.data ?? [],
-                albums: response.results.albums?.data ?? [],
-                artists: response.results.artists?.data ?? [],
-            )
+                songs: songs,
+                albums: albums,
+                artists: artists,
+            ).results
         }
     }
 
