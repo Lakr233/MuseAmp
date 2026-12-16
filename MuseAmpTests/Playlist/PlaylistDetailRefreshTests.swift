@@ -21,6 +21,51 @@ struct PlaylistDetailRefreshTests {
         }
     }
 
+    /// The table view of the Mac test host loads its rows again after every
+    /// change. The one on iOS does not, so this looks at the snapshot itself.
+    @Test
+    func `rows that stay are configured again`() async throws {
+        try await withPlaylistPage { controller, environment, _ in
+            let current = controller.dataSource.snapshot()
+            let songItems = current.itemIdentifiers(inSection: .tracks)
+            var playlist = try #require(controller.playlist)
+            playlist.songs.removeFirst()
+            playlist.songs.append(PlaylistEntry(trackID: "added", title: "Added", artistName: "Artist"))
+            _ = try environment.playlistStore.send(.importLegacyPlaylists([playlist]))
+            environment.playlistStore.reload()
+
+            let snapshot = controller.makeSnapshot(replacing: current)
+
+            #expect(snapshot.itemIdentifiers(inSection: .tracks).count == 3)
+            #expect(snapshot.reconfiguredItemIdentifiers == songItems.dropFirst() + [.footer])
+        }
+    }
+
+    @Test
+    func `a row and the footer follow song details that change in place`() async throws {
+        try await withPlaylistPage { controller, environment, _ in
+            await waitUntil("the footer is shown") { !footerTexts(of: controller).isEmpty }
+            var playlist = try #require(controller.playlist)
+            let song = playlist.songs[0]
+            playlist.songs[0] = PlaylistEntry(
+                entryID: song.entryID,
+                trackID: song.trackID,
+                title: "Corrected Title",
+                artistName: song.artistName,
+                durationMillis: 240_000,
+            )
+
+            _ = try environment.playlistStore.send(.importLegacyPlaylists([playlist]))
+
+            await waitUntil("the row shows the new title") {
+                controller.tableView.visibleCells.contains { $0.labelTexts.contains("Corrected Title") }
+            }
+            await waitUntil("the footer adds up the new length") {
+                footerTexts(of: controller) == [LibrarySummaryText.songsAndDuration(count: 3, seconds: 360)]
+            }
+        }
+    }
+
     @Test
     func `removing a song from the page removes its row once`() async throws {
         try await withPlaylistPage { controller, environment, _ in

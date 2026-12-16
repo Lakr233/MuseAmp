@@ -16,6 +16,12 @@ struct LibrarySummaryTextTests {
     }
 
     @Test
+    func `one song is not counted in the plural`() {
+        #expect(LibrarySummaryText.songCount(1) == String(localized: "1 song"))
+        #expect(LibrarySummaryText.songCount(2) == String(localized: "\(2) songs"))
+    }
+
+    @Test
     func `an album and a playlist of the same songs read the same`() {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()

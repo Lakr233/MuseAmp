@@ -322,19 +322,33 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
-    /// Rows that stay are configured again: their entry IDs do not tell
-    /// whether a song's details or the song count changed.
     func applySnapshot() {
         let current = dataSource.snapshot()
-        let songItems = playlist?.songs.map { song in
-            PlaylistDetailItem.song(entryID: song.entryID, trackID: song.trackID)
-        } ?? []
+        let snapshot = makeSnapshot(replacing: current)
 
+        // A removed song fades out. Every other change, such as a reorder the
+        // table view has already shown, applies in place.
+        let songItems = snapshot.itemIdentifiers(inSection: .tracks)
+        let remainingItems = Set(songItems)
+        let keptItems = current.indexOfSection(.tracks) == nil
+            ? []
+            : current.itemIdentifiers(inSection: .tracks).filter(remainingItems.contains)
+        let onlyRemovesSongs = keptItems == songItems && current.numberOfItems > snapshot.numberOfItems
+        dataSource.apply(snapshot, animatingDifferences: onlyRemovesSongs && viewIfLoaded?.window != nil)
+    }
+
+    /// Rows that stay are configured again: their entry IDs do not tell
+    /// whether a song's details or the song count changed.
+    func makeSnapshot(
+        replacing current: NSDiffableDataSourceSnapshot<PlaylistDetailSection, PlaylistDetailItem>,
+    ) -> NSDiffableDataSourceSnapshot<PlaylistDetailSection, PlaylistDetailItem> {
         var snapshot = NSDiffableDataSourceSnapshot<PlaylistDetailSection, PlaylistDetailItem>()
         snapshot.appendSections([.header])
         snapshot.appendItems([.header], toSection: .header)
         snapshot.appendSections([.tracks])
-        snapshot.appendItems(songItems, toSection: .tracks)
+        if let songs = playlist?.songs {
+            snapshot.appendItems(songs.map { .song(entryID: $0.entryID, trackID: $0.trackID) }, toSection: .tracks)
+        }
         if footerText() != nil {
             snapshot.appendSections([.footer])
             snapshot.appendItems([.footer], toSection: .footer)
@@ -342,15 +356,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
 
         let currentItems = Set(current.itemIdentifiers)
         snapshot.reconfigureItems(snapshot.itemIdentifiers.filter { $0 != .header && currentItems.contains($0) })
-
-        // A removed song fades out. Every other change, such as a reorder the
-        // table view has already shown, applies in place.
-        let remainingItems = Set(songItems)
-        let keptItems = current.indexOfSection(.tracks) == nil
-            ? []
-            : current.itemIdentifiers(inSection: .tracks).filter(remainingItems.contains)
-        let onlyRemovesSongs = keptItems == songItems && current.numberOfItems > snapshot.numberOfItems
-        dataSource.apply(snapshot, animatingDifferences: onlyRemovesSongs && viewIfLoaded?.window != nil)
+        return snapshot
     }
 }
 
