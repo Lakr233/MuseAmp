@@ -14,8 +14,10 @@ extension AlbumDetailViewController {
         tracks.map { $0.playbackTrack(apiClient: apiClient) }
     }
 
+    /// The downloaded songs in album order, from one library query.
     func downloadedAlbumPlaybackTracks() -> [PlaybackTrack] {
-        tracks.compactMap(downloadedPlaybackTrack(for:))
+        let downloaded = environment.downloadStore.downloadedTrackIDs(among: tracks.map(\.id))
+        return tracks.filter { downloaded.contains($0.id) }.map { $0.playbackTrack(apiClient: apiClient) }
     }
 
     func downloadedPlaybackTrack(for track: CatalogSong) -> PlaybackTrack? {
@@ -25,12 +27,14 @@ extension AlbumDetailViewController {
         return track.playbackTrack(apiClient: apiClient)
     }
 
+    /// Plays the downloaded songs; a partly downloaded album plays what it
+    /// has (UI 7.2).
     func playAlbum(shuffle: Bool = false) {
-        guard areAllTracksDownloaded else {
+        let playbackTracks = downloadedAlbumPlaybackTracks()
+        guard !playbackTracks.isEmpty else {
             presentDownloadAllTracksAlert()
             return
         }
-        let playbackTracks = downloadedAlbumPlaybackTracks()
         Task { @MainActor [weak self] in
             guard let self else { return }
             let didPlay = await environment.playbackController.play(

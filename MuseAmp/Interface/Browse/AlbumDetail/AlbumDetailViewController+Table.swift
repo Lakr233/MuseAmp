@@ -14,9 +14,28 @@ extension AlbumDetailViewController: UITableViewDelegate {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let item = dataSource.itemIdentifier(for: indexPath),
               case let .track(id) = item,
-              let index = rowIndex(forItemID: id)
+              let index = rowIndex(forItemID: id),
+              let selected = row(at: indexPath)
         else { return }
-        playTrack(at: index)
+        // UI 7.3: what a tap does follows the row's mark.
+        switch trackMark(for: selected.row) {
+        case .downloading:
+            openDownloads()
+        case .failed:
+            environment.downloadManager.retryFailed(trackID: selected.row.songID)
+        case .none, .notDownloaded:
+            playTrack(at: index)
+        }
+    }
+
+    func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        guard let number = discNumber(forSection: section) else {
+            return nil
+        }
+        let inset = tableView.traitCollection.horizontalSizeClass == .regular
+            ? InterfaceStyle.Spacing.medium
+            : 16
+        return AlbumDiscHeaderView(number: number, inset: inset)
     }
 
     func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {

@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%1$lld of %2$lld downloaded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载 %1$lld 首，共 %2$lld 首"
+          }
+        }
+      }
+    },
     "%1$lld of %2$lld songs could not be prepared and were excluded from this transfer." : {
       "localizations" : {
         "en" : {
@@ -333,22 +349,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 首歌曲"
-          }
-        }
-      }
-    },
-    "%lld songs, %lld minutes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld songs, %lld minutes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 首歌曲，%lld 分钟"
           }
         }
       }
@@ -2193,6 +2193,22 @@
         }
       }
     },
+    "Disc %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disc %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "光盘 %lld"
+          }
+        }
+      }
+    },
     "Dolby Atmos" : {
       "localizations" : {
         "en" : {
@@ -2237,6 +2253,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载"
+          }
+        }
+      }
+    },
+    "Download %lld More" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download %lld More"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载其余 %lld 首"
           }
         }
       }
@@ -4367,6 +4399,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未能准备"
+          }
+        }
+      }
+    },
+    "Not downloaded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未下载"
           }
         }
       }
