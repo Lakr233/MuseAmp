@@ -112,31 +112,16 @@ struct LibrarySearchEngineTests {
 
     // MARK: Fuzzy gate
 
-    @Test
-    func `two exact hits open the fuzzy tier and its hits rank last`() async throws {
-        let source = FakeLibrarySearchSource(tracks: [
-            searchTrack("t1", title: "Yesterday", artist: "A", album: "One"),
-            searchTrack("t2", title: "Yesterday", artist: "B", album: "Two"),
-            searchTrack("t3", title: "Yesterdey", artist: "C", album: "Three"),
-        ])
-        let engine = await makeReadyEngine(source)
+    /// Fewer than three exact hits open the fuzzy tier; its hits rank last.
+    @Test(arguments: [2, 3])
+    func `the fuzzy tier opens below three exact hits`(exactCount: Int) async throws {
+        let exact = (1 ... exactCount).map { searchTrack("t\($0)", title: "Yesterday", artist: "A\($0)", album: "Album \($0)") }
+        let typo = searchTrack("typo", title: "Yesterdey", artist: "C", album: "Three")
+        let engine = await makeReadyEngine(FakeLibrarySearchSource(tracks: exact + [typo]))
         let results = try await engine.search(searchQuery("yesterday"), scope: .all)
-        #expect(results.isFuzzy)
-        #expect(results.rowIDs(.songs) == [.song("t1"), .song("t2"), .song("t3")])
-    }
-
-    @Test
-    func `three exact hits keep the fuzzy tier closed`() async throws {
-        let source = FakeLibrarySearchSource(tracks: [
-            searchTrack("t1", title: "Yesterday", artist: "A", album: "One"),
-            searchTrack("t2", title: "Yesterday", artist: "B", album: "Two"),
-            searchTrack("t4", title: "Yesterday", artist: "D", album: "Four"),
-            searchTrack("t3", title: "Yesterdey", artist: "C", album: "Three"),
-        ])
-        let engine = await makeReadyEngine(source)
-        let results = try await engine.search(searchQuery("yesterday"), scope: .all)
-        #expect(!results.isFuzzy)
-        #expect(!results.rowIDs(.songs).contains(.song("t3")))
+        let opens = exactCount < 3
+        #expect(results.isFuzzy == opens)
+        #expect(results.rowIDs(.songs) == exact.map { .song($0.trackID) } + (opens ? [.song("typo")] : []))
     }
 
     @Test

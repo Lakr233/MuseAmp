@@ -72,14 +72,10 @@ final class SearchSectionHeaderView: UITableViewHeaderFooterView {
 extension SearchSectionKind {
     var title: String {
         switch self {
-        case .artists: String(localized: "Artists")
-        case .songs: String(localized: "Songs")
-        case .albums: String(localized: "Albums")
-        case .playlists: String(localized: "Playlists")
-        case .lyrics: String(localized: "Lyrics")
         case .serverSongs: String(localized: "Songs on Server")
         case .serverAlbums: String(localized: "Albums on Server")
         case .serverArtists: String(localized: "Artists on Server")
+        case .artists, .songs, .albums, .playlists, .lyrics: scope.title
         }
     }
 }

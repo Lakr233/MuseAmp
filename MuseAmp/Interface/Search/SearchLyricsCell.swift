@@ -166,9 +166,7 @@ final class SearchLyricsPassageView: UIView {
 
 /// A song with its best matching lines.
 @MainActor
-final class SearchLyricsCell: TableBaseCell {
-    private let highlightView = CellTintHighlightView()
-
+final class SearchLyricsCell: SearchTintedCell {
     private let artworkView = MuseAmpImageView().then {
         $0.configure(placeholder: "music.note", cornerRadius: 6)
     }
@@ -185,7 +183,6 @@ final class SearchLyricsCell: TableBaseCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        highlightView.install(in: contentView)
 
         let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel]).then {
             $0.axis = .vertical
@@ -224,13 +221,7 @@ final class SearchLyricsCell: TableBaseCell {
         accessibilityLabel = [hit.title.text, hit.artist.text, hit.best.accessibilityText].joinedForDisplay
     }
 
-    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
-        super.setHighlighted(highlighted, animated: animated)
-        highlightView.setHighlighted(highlighted)
-    }
-
     override func prepareForReuse() {
-        highlightView.reset()
         artworkView.reset()
         super.prepareForReuse()
     }
@@ -238,13 +229,11 @@ final class SearchLyricsCell: TableBaseCell {
 
 /// Another passage of the song above it.
 @MainActor
-final class SearchLyricsPassageCell: TableBaseCell {
-    private let highlightView = CellTintHighlightView()
+final class SearchLyricsPassageCell: SearchTintedCell {
     private let passageView = SearchLyricsPassageView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        highlightView.install(in: contentView)
         contentView.addSubview(passageView)
         passageView.snp.makeConstraints { make in
             make.top.equalToSuperview().inset(6)
@@ -258,23 +247,11 @@ final class SearchLyricsPassageCell: TableBaseCell {
         passageView.configure(passage: passage, width: passageWidth)
         accessibilityLabel = passage.accessibilityText
     }
-
-    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
-        super.setHighlighted(highlighted, animated: animated)
-        highlightView.setHighlighted(highlighted)
-    }
-
-    override func prepareForReuse() {
-        highlightView.reset()
-        super.prepareForReuse()
-    }
 }
 
 /// "Show 3 More Lines", under the passages of one song.
 @MainActor
-final class SearchMoreLyricsCell: TableBaseCell {
-    private let highlightView = CellTintHighlightView()
-
+final class SearchMoreLyricsCell: SearchTintedCell {
     private let label = UILabel().then {
         $0.font = .scaled(15, relativeTo: .subheadline)
         $0.adjustsFontForContentSizeCategory = true
@@ -284,7 +261,6 @@ final class SearchMoreLyricsCell: TableBaseCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        highlightView.install(in: contentView)
         contentView.addSubview(label)
         label.snp.makeConstraints { make in
             make.leading.equalToSuperview().inset(SearchLyricsLayout.textInset)
@@ -299,16 +275,6 @@ final class SearchMoreLyricsCell: TableBaseCell {
             ? String(localized: "Show 1 More Line")
             : String(localized: "Show \(count) More Lines")
         accessibilityLabel = label.text
-    }
-
-    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
-        super.setHighlighted(highlighted, animated: animated)
-        highlightView.setHighlighted(highlighted)
-    }
-
-    override func prepareForReuse() {
-        highlightView.reset()
-        super.prepareForReuse()
     }
 }
 

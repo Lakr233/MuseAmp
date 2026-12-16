@@ -10,7 +10,6 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
 
     private let lock = NSLock()
     private var trackList: [AudioTrackRecord] = []
-    private var albumOverride: [AlbumGroup]?
     private var playlistList: [Playlist] = []
     private var artistList: [LibraryArtist] = []
     private var artistReadCount = 0
@@ -67,10 +66,6 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
         lock.withLock { artistReadCount }
     }
 
-    func setAlbums(_ albums: [AlbumGroup]?) {
-        lock.withLock { albumOverride = albums }
-    }
-
     func setFailsReads(_ fails: Bool) {
         lock.withLock { failsReads = fails }
     }
@@ -124,7 +119,7 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
             guard !failsReads else {
                 throw ReadFailure()
             }
-            return albumOverride ?? Self.albums(from: trackList)
+            return Self.albums(from: trackList)
         }
     }
 

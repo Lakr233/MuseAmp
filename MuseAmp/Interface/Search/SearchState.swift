@@ -7,20 +7,10 @@
 
 import Foundation
 
+/// Recent searches in user defaults; the session keeps them in order.
 struct SearchHistoryStore {
-    private let defaults: UserDefaults
-    private let key: String
-    private let limit: Int
-
-    init(
-        defaults: UserDefaults = .standard,
-        key: String = "SearchHistory",
-        limit: Int = 20,
-    ) {
-        self.defaults = defaults
-        self.key = key
-        self.limit = limit
-    }
+    var key = "SearchHistory"
+    let defaults = UserDefaults.standard
 
     func load() -> [String] {
         defaults.stringArray(forKey: key) ?? []
@@ -32,19 +22,5 @@ struct SearchHistoryStore {
 
     func clear() {
         defaults.removeObject(forKey: key)
-    }
-
-    func record(_ query: String, in currentHistory: [String]) -> [String] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return currentHistory }
-
-        var updatedHistory = currentHistory
-        updatedHistory.removeAll { $0 == trimmed }
-        updatedHistory.insert(trimmed, at: 0)
-        if updatedHistory.count > limit {
-            updatedHistory = Array(updatedHistory.prefix(limit))
-        }
-        save(updatedHistory)
-        return updatedHistory
     }
 }

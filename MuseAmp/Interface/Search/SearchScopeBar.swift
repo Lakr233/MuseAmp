@@ -20,7 +20,6 @@ final class SearchScopeBar: UIView {
 
     fileprivate nonisolated static let touchHeight: CGFloat = 44
 
-    let scopes: [SearchScope]
     var onSelect: (SearchScope) -> Void = { _ in }
     private(set) var selectedScope: SearchScope = .all
 
@@ -42,8 +41,7 @@ final class SearchScopeBar: UIView {
     /// The width of the bar and of its capsules at the last layout.
     private var shownSize = CGSize.zero
 
-    init(scopes: [SearchScope]) {
-        self.scopes = scopes
+    init() {
         super.init(frame: .zero)
 
         addSubview(scrollView)
@@ -58,7 +56,7 @@ final class SearchScopeBar: UIView {
             make.height.equalTo(scrollView.frameLayoutGuide)
             make.height.greaterThanOrEqualTo(Self.touchHeight)
         }
-        for scope in scopes {
+        for scope in SearchScope.allCases {
             let button = makeButton(for: scope)
             buttons[scope] = button
             stack.addArrangedSubview(button)
