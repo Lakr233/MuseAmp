@@ -2,7 +2,9 @@ import Foundation
 @testable import MuseAmp
 import Testing
 
-struct SearchQueryTests {
+/// Pure functions, off the main actor so a long property run never holds
+/// up the main-actor suites running beside it.
+nonisolated struct SearchQueryTests {
     private func query(_ text: String) throws -> SearchQuery {
         try #require(SearchQuery(text))
     }

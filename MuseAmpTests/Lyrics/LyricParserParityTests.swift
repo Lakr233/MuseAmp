@@ -2,7 +2,9 @@ import Foundation
 @testable import MuseAmp
 import Testing
 
-struct LyricParserParityTests {
+/// Pure functions, off the main actor so a long property run never holds
+/// up the main-actor suites running beside it.
+nonisolated struct LyricParserParityTests {
     @Test
     func `the scanner agrees with the regex parser on generated files`() {
         var generator = SeededGenerator(seed: 0x1EC0)

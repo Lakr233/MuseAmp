@@ -33,7 +33,9 @@ private nonisolated func ranges(_ pairs: (Int, Int)...) -> [NSRange] {
     pairs.map { NSRange(location: $0.0, length: $0.1) }
 }
 
-struct SearchMatcherTests {
+/// Pure functions, off the main actor so a long property run never holds
+/// up the main-actor suites running beside it.
+nonisolated struct SearchMatcherTests {
     nonisolated static let exampleRows: [SearchExampleRow] = [
         .init("台湾", "臺灣的歌", .exact(ranges((0, 2)))),
         .init("後來", "皇后来了", .exact(ranges((1, 2)))),

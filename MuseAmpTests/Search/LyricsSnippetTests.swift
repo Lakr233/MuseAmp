@@ -2,7 +2,9 @@ import Foundation
 @testable import MuseAmp
 import Testing
 
-struct LyricsSnippetTests {
+/// Pure functions, off the main actor so a long property run never holds
+/// up the main-actor suites running beside it.
+nonisolated struct LyricsSnippetTests {
     private func passages(_ query: String, _ lyrics: String, tier: SearchMatchTier = .exact) throws -> [LyricsPassage] {
         let query = try #require(SearchQuery(query))
         return LyricsSnippetBuilder.passages(in: LyricsSnippetBuilder.displayLines(fromLyrics: lyrics), query: query, tier: tier)

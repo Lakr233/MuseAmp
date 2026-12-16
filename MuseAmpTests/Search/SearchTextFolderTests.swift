@@ -2,7 +2,9 @@ import Foundation
 @testable import MuseAmp
 import Testing
 
-struct SearchTextFolderTests {
+/// Pure functions, off the main actor so a long property run never holds
+/// up the main-actor suites running beside it.
+nonisolated struct SearchTextFolderTests {
     private func folded(_ text: String) -> String {
         String(decoding: SearchTextFolder.fold(text), as: UTF16.self)
     }

@@ -6,8 +6,12 @@ import Testing
 /// are generous so a busy CI machine does not fail them; the numbers are
 /// printed for comparison. Release timings come from a `-O` build of the
 /// same sources (see the S2 handoff).
+///
+/// Off the main actor: building the synthetic library takes seconds in a
+/// debug build, and on the main actor it held up every main-actor test that
+/// ran beside it until their waits timed out.
 @Suite(.serialized, .timeLimit(.minutes(5)))
-struct SearchPerformanceTests {
+nonisolated struct SearchPerformanceTests {
     private static func milliseconds(since start: ContinuousClock.Instant) -> Double {
         let elapsed = ContinuousClock.now - start
         return Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15
