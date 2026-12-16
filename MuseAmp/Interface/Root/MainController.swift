@@ -253,6 +253,9 @@ class MainController: UIViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            contentSizeCategoryDidChange()
+        }
         guard previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass else { return }
         updateLayoutModeIfNeeded()
     }
