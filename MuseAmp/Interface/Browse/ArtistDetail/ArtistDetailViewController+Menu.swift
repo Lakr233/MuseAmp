@@ -9,7 +9,7 @@ import MuseAmpDatabaseKit
 import UIKit
 
 extension ArtistDetailViewController {
-    /// The (...) menu: Play Next, Add to Queue, Add to Playlist, Copy Name
+    /// The (...) menu: Play Next, Add to Queue, Add to Playlist, Copy Artist Name
     /// (UI 4). No "download everything": one tap could queue hundreds of
     /// files.
     func buildNavigationMenu() -> UIMenu {
@@ -30,7 +30,7 @@ extension ArtistDetailViewController {
         }
         sections.append(UIMenu(options: .displayInline, children: [
             CopyMenuProvider.copyAction(
-                title: String(localized: "Copy Name"),
+                title: String(localized: "Copy Artist Name"),
                 symbol: "square.on.square",
                 value: artist.displayName,
             ),

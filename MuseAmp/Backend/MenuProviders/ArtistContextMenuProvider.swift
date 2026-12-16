@@ -9,10 +9,10 @@ import MuseAmpDatabaseKit
 import UIKit
 
 /// The menu of an artist in the library, the same in the Artists list and
-/// in Search (UI 3): Open Artist, the play actions and Copy Name. The songs
-/// are read when the menu opens, through `artistPlaybackQueue(key:)`, so
-/// both screens play the same order; the play actions are left out when
-/// none of them is downloaded.
+/// in Search (UI 3): Open Artist, the play actions and Copy Artist Name.
+/// The songs are read when the menu opens, through
+/// `artistPlaybackQueue(key:)`, so both screens play the same order; the
+/// play actions are left out when none of them is downloaded.
 @MainActor
 final class ArtistContextMenuProvider {
     private let environment: AppEnvironment
@@ -32,7 +32,7 @@ final class ArtistContextMenuProvider {
         }
         let name = artist.name.nilIfEmpty ?? String(localized: "Unknown Artist")
         let copy = CopyMenuProvider.copyAction(
-            title: String(localized: "Copy Name"),
+            title: String(localized: "Copy Artist Name"),
             symbol: "square.on.square",
             value: name,
         )

@@ -35,7 +35,7 @@ final class ArtistsViewController: LibraryListViewController {
             configuration: Configuration(
                 emptyIcon: ArtistMenuProvider.symbol,
                 emptyTitle: String(localized: "No Artists Yet"),
-                emptySubtitle: String(localized: "Artists appear here when you add music to your library."),
+                emptySubtitle: String(localized: "Artists will appear here when you add music to your library"),
                 estimatedRowHeight: 60,
                 observesLibraryNotifications: true,
                 allowsEditingRows: false,

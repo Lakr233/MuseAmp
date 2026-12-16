@@ -1260,7 +1260,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "找不到艺人"
+            "value" : "未找到艺人"
           }
         }
       }
@@ -1281,22 +1281,6 @@
         }
       }
     },
-    "Artists appear here when you add music to your library." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Artists appear here when you add music to your library."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将音乐添加到资料库后，艺人会显示在这里。"
-          }
-        }
-      }
-    },
     "Artists on Server" : {
       "localizations" : {
         "en" : {
@@ -1309,6 +1293,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器上的艺人"
+          }
+        }
+      }
+    },
+    "Artists will appear here when you add music to your library" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artists will appear here when you add music to your library"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将音乐添加到资料库后，艺人会显示在这里"
           }
         }
       }
@@ -2013,22 +2013,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制此行"
-          }
-        }
-      }
-    },
-    "Copy Name" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy Name"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷贝名称"
           }
         }
       }
