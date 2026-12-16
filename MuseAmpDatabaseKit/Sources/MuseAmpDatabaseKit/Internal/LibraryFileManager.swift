@@ -52,7 +52,12 @@ struct LibraryFileManager {
     }
 
     func removeEmptyDirectoryIfNeeded(_ directory: URL) throws {
-        guard directory.path != paths.audioDirectory.path else {
+        // A folder that is already gone is not an error: removing a song
+        // whose file and folder were deleted outside the app must still
+        // remove its row.
+        guard directory.path != paths.audioDirectory.path,
+              FileManager.default.fileExists(atPath: directory.path)
+        else {
             return
         }
         let contents = try FileManager.default.contentsOfDirectory(
