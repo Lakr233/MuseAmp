@@ -74,7 +74,7 @@ struct RepoInvariantsTests {
     }
 
     @Test
-    func `AlbumDetailViewController plays the downloaded songs of a partly downloaded album`() async throws {
+    func `AlbumDetailViewController finds the downloaded songs of a partly downloaded album in album order`() async throws {
         try await withAsyncEnvironment { sandbox, environment in
             let songs = (1 ... 3).map { makeCatalogSong(id: "track-\($0)", name: "Track \($0)") }
             let controller = makeAlbumDetailController(environment: environment, tracks: songs)
@@ -91,7 +91,7 @@ struct RepoInvariantsTests {
                 )
             }
 
-            // Album order, only what plays now (UI 7.2).
+            // One query (downloadedTrackIDs(among:)), album order kept.
             #expect(controller.downloadedAlbumPlaybackTracks().map(\.id) == ["track-2", "track-3"])
         }
     }
