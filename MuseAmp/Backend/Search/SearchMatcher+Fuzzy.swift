@@ -21,7 +21,7 @@ nonisolated extension SearchMatcher {
     /// nil when it does not match within its tolerance.
     static func fuzzyEdits(of term: SearchTerm, in field: [UInt16], isLastTerm: Bool, inLyrics: Bool) -> Int? {
         field.withUnsafeBufferPointer { text in
-            fuzzyOccurrences(of: term, in: text, isLastTerm: isLastTerm, inLyrics: inLyrics, firstOnly: false)
+            fuzzyOccurrences(of: term, in: text, isLastTerm: isLastTerm, inLyrics: inLyrics)
                 .map(\.edits)
                 .min()
         }
@@ -29,23 +29,17 @@ nonisolated extension SearchMatcher {
 
     /// Fuzzy occurrences of `term` that do not overlap, left to right. For
     /// spaced terms each range covers whole words.
-    static func fuzzyOccurrences(
-        of term: SearchTerm,
-        in text: Units,
-        isLastTerm: Bool,
-        inLyrics: Bool,
-        firstOnly: Bool = false,
-    ) -> [FuzzyOccurrence] {
+    static func fuzzyOccurrences(of term: SearchTerm, in text: Units, isLastTerm: Bool, inLyrics: Bool) -> [FuzzyOccurrence] {
         let tolerance = term.fuzzyTolerance(inLyrics: inLyrics)
         guard tolerance > 0, !text.isEmpty else {
             return []
         }
         if !term.isUnspaced {
-            return spacedFuzzyOccurrences(of: term, in: text, isLastTerm: isLastTerm, tolerance: tolerance, firstOnly: firstOnly)
+            return spacedFuzzyOccurrences(of: term, in: text, isLastTerm: isLastTerm, tolerance: tolerance)
         }
         if term.length == 3 {
             return term.joinedUnits.withUnsafeBufferPointer { pattern in
-                replacedCharacterOccurrences(of: pattern, in: text, firstOnly: firstOnly)
+                replacedCharacterOccurrences(of: pattern, in: text)
             }
         }
         guard term.units.count <= MyersScanner.maximumPatternLength else {
@@ -54,7 +48,7 @@ nonisolated extension SearchMatcher {
             return []
         }
         return term.units.withUnsafeBufferPointer { pattern in
-            approximateOccurrences(of: pattern, in: text, tolerance: tolerance, firstOnly: firstOnly)
+            approximateOccurrences(of: pattern, in: text, tolerance: tolerance)
         }
     }
 }
@@ -83,13 +77,7 @@ nonisolated extension SearchMatcher {
         return words
     }
 
-    static func spacedFuzzyOccurrences(
-        of term: SearchTerm,
-        in text: Units,
-        isLastTerm: Bool,
-        tolerance: Int,
-        firstOnly: Bool,
-    ) -> [FuzzyOccurrence] {
+    static func spacedFuzzyOccurrences(of term: SearchTerm, in text: Units, isLastTerm: Bool, tolerance: Int) -> [FuzzyOccurrence] {
         let termWords = term.units.split(separator: SearchCharacterTable.separator).map(Array.init)
         guard let firstWord = termWords.first else {
             return []
@@ -112,9 +100,6 @@ nonisolated extension SearchMatcher {
                    edits > 0
                 {
                     found.append(FuzzyOccurrence(range: start ..< index, edits: edits))
-                    if firstOnly {
-                        break
-                    }
                 }
             }
             return found
@@ -141,9 +126,6 @@ nonisolated extension SearchMatcher {
             if matched, edits > 0 {
                 let range = words[wordIndex].lowerBound ..< words[wordIndex + termWords.count - 1].upperBound
                 found.append(FuzzyOccurrence(range: range, edits: edits))
-                if firstOnly {
-                    break
-                }
                 wordIndex += termWords.count
             } else {
                 wordIndex += 1
@@ -244,7 +226,7 @@ nonisolated extension SearchMatcher {
 nonisolated extension SearchMatcher {
     /// Three-character windows that start and end on a word boundary and
     /// differ from `pattern` in exactly one character.
-    static func replacedCharacterOccurrences(of pattern: Units, in text: Units, firstOnly: Bool) -> [FuzzyOccurrence] {
+    static func replacedCharacterOccurrences(of pattern: Units, in text: Units) -> [FuzzyOccurrence] {
         guard pattern.count == 3, text.count >= 3 else {
             return []
         }
@@ -268,9 +250,6 @@ nonisolated extension SearchMatcher {
             }
             if differences == 1 {
                 found.append(FuzzyOccurrence(range: start ..< start + 3, edits: 1))
-                if firstOnly {
-                    break
-                }
                 start += 2
             }
         }
@@ -279,8 +258,8 @@ nonisolated extension SearchMatcher {
 
     /// Approximate occurrences with at most `tolerance` edits that do not
     /// overlap, each at a local minimum of the edit count.
-    static func approximateOccurrences(of pattern: Units, in text: Units, tolerance: Int, firstOnly: Bool) -> [FuzzyOccurrence] {
-        let ends = approximateEnds(of: pattern, in: text, tolerance: tolerance)
+    static func approximateOccurrences(of pattern: Units, in text: Units, tolerance: Int) -> [FuzzyOccurrence] {
+        let ends = MyersScanner(pattern: pattern).ends(in: text, tolerance: tolerance)
         var found: [FuzzyOccurrence] = []
         var index = 0
         var lastEnd = 0
@@ -306,17 +285,8 @@ nonisolated extension SearchMatcher {
             }
             found.append(FuzzyOccurrence(range: alignment.start ..< best.end, edits: alignment.edits))
             lastEnd = best.end
-            if firstOnly {
-                break
-            }
         }
         return found
-    }
-
-    /// Ends (exclusive) of substrings within `tolerance` edits of `pattern`
-    /// (at most 64 units), with their edit counts, in text order.
-    static func approximateEnds(of pattern: Units, in text: Units, tolerance: Int) -> [(end: Int, edits: Int)] {
-        MyersScanner(pattern: pattern).ends(in: text, tolerance: tolerance)
     }
 
     /// Sellers alignment of `pattern` to a substring of `text` that ends at

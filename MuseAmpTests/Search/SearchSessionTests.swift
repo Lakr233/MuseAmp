@@ -7,23 +7,11 @@ import Testing
 
 @MainActor
 final class FakeSearchAvailability: SearchServerAvailability {
-    private let subject: CurrentValueSubject<SearchNetworkState, Never>
+    let availabilityPublisher = CurrentValueSubject<CatalogAvailability, Never>(.available)
     private(set) var finishedRequests: [Bool] = []
 
-    init(_ state: SearchNetworkState = .online) {
-        subject = CurrentValueSubject(state)
-    }
-
-    var networkState: SearchNetworkState {
-        subject.value
-    }
-
-    var networkStatePublisher: AnyPublisher<SearchNetworkState, Never> {
-        subject.eraseToAnyPublisher()
-    }
-
-    func set(_ state: SearchNetworkState) {
-        subject.send(state)
+    func set(_ state: CatalogAvailability) {
+        availabilityPublisher.send(state)
     }
 
     func serverRequestSucceeded() {
@@ -263,7 +251,7 @@ final class SearchSessionTests {
         #expect(await settle(session) { $0.activity == .offline && $0.hasAnswer })
         #expect(client.calls.isEmpty)
 
-        availability.set(.online)
+        availability.set(.available)
         #expect(await settle(session) { $0.activity == .none && $0.sections.contains { $0.kind == .serverSongs } })
     }
 
@@ -390,7 +378,7 @@ final class SearchSessionTests {
     @Test
     func `the last rows of a server scope load the next page`() async {
         client.setResponder { call in
-            let count = call.songs.limit == 0 ? 0 : (call.songs.offset == 0 ? 25 : 3)
+            let count = call.songs.count == 0 ? 0 : (call.songs.offset == 0 ? 25 : 3)
             return ServerSearchResults(songs: (0 ..< count).map { catalogSong("s\(call.songs.offset + $0)", title: "Rain \($0)") })
         }
         let session = await makeSession()
@@ -400,13 +388,13 @@ final class SearchSessionTests {
 
         session.loadMoreIfNeeded(after: .serverSong("s24"))
         #expect(await settle(session) { _ in self.rowIDs(session, .serverSongs).count == 28 })
-        #expect(client.calls.last?.songs == SearchPageRequest(limit: 25, offset: 25))
+        #expect(client.calls.last?.songs == SearchPageWindow(count: 25, offset: 25))
     }
 
     @Test
     func `All offers Show All while the server may have more`() async {
         client.setResponder { call in
-            ServerSearchResults(songs: (0 ..< (call.songs.limit == 0 ? 0 : 25)).map { catalogSong("s\($0)", title: "Rain \($0)") })
+            ServerSearchResults(songs: (0 ..< (call.songs.count == 0 ? 0 : 25)).map { catalogSong("s\($0)", title: "Rain \($0)") })
         }
         let session = await makeSession()
         session.updateText("rain", isComposing: false)

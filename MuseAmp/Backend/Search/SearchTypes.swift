@@ -25,6 +25,7 @@ nonisolated struct HighlightedText: Hashable, Sendable {
 
 // MARK: - Scopes and sections
 
+/// SEARCH_DESIGN 1.3: the scope bar shows every case, in this order.
 nonisolated enum SearchScope: String, CaseIterable, Hashable, Sendable {
     case all
     case songs
@@ -296,19 +297,6 @@ nonisolated struct ServerSearchResults: Sendable, Equatable {
     var isEmpty: Bool {
         songs.isEmpty && albums.isEmpty && artists.isEmpty
     }
-}
-
-/// One kind in a `search3` request. A zero limit leaves that kind out.
-nonisolated struct SearchPageRequest: Hashable, Sendable {
-    let limit: Int
-    let offset: Int
-
-    init(limit: Int, offset: Int = 0) {
-        self.limit = max(0, limit)
-        self.offset = max(0, offset)
-    }
-
-    static let none = SearchPageRequest(limit: 0)
 }
 
 // MARK: - Session state

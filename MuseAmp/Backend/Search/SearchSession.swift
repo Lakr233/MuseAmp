@@ -42,10 +42,6 @@ final class SearchSession {
     private let historyStore: SearchHistoryStore
     private let catalogCache: any SearchCatalogCache
     private let serverDelay: Duration
-    /// Debug builds only: the launch variable `MUSEAMP_SEARCH_STATE`
-    /// (pending, failed, offline, preparing, loading) holds the screen in
-    /// one state for screenshots, and nothing is sent to the server.
-    private let forcedState: String?
 
     private let notificationCenter: NotificationCenter
     private let subject: CurrentValueSubject<SearchViewState, Never>
@@ -71,9 +67,6 @@ final class SearchSession {
     private(set) var serverPhase: ServerPhase = .idle
 
     private var localTask: Task<Void, Never>?
-    /// Debug builds log how long each new query waited for its first local
-    /// answer (SEARCH_DESIGN 4.5: 50 ms from keystroke to results).
-    private var queryStartedAt: ContinuousClock.Instant?
     private var storedTask: Task<Void, Never>?
     private var serverTask: Task<Void, Never>?
     private var pagingTask: Task<Void, Never>?
@@ -81,27 +74,6 @@ final class SearchSession {
 
     /// Scroll position to carry over when the layout changes.
     var scrollAnchor: SearchRowID?
-
-    /// The app's session: the shared availability monitor, stored server
-    /// metadata, and the Clean Song Titles setting.
-    convenience init(
-        engine: LibrarySearchEngine,
-        apiClient: APIClient,
-        availability: ServerAvailabilityMonitor,
-        history: SearchHistoryStore,
-        catalogCache: any SearchCatalogCache,
-        titleSettingChanges: AnyPublisher<Void, Never>,
-    ) {
-        self.init(
-            engine: engine,
-            client: apiClient,
-            serverKey: { apiClient.catalogServerKey },
-            availability: availability,
-            history: history,
-            catalogCache: catalogCache,
-            titleSettingChanges: titleSettingChanges,
-        )
-    }
 
     /// `serverKey` is nil while no server is configured; nothing is then
     /// sent. `.serverConfigurationDidChange` is observed on
@@ -127,18 +99,13 @@ final class SearchSession {
         self.catalogCache = catalogCache
         self.serverDelay = serverDelay
         self.notificationCenter = notificationCenter
-        #if DEBUG
-            forcedState = ProcessInfo.processInfo.environment["MUSEAMP_SEARCH_STATE"]
-        #else
-            forcedState = nil
-        #endif
         subject = CurrentValueSubject(SearchViewState(history: history.load()))
 
         observeIndexUpdates()
-        availability.networkStatePublisher
+        availability.availabilityPublisher
             .dropFirst()
             .sink { [weak self] state in
-                self?.networkStateDidChange(state)
+                self?.availabilityDidChange(state)
             }
             .store(in: &cancellables)
         titleSettingChanges
@@ -316,16 +283,7 @@ final class SearchSession {
 
 private extension SearchSession {
     func start(_ query: SearchQuery, text: String) {
-        queryStartedAt = .now
-        queryGeneration += 1
-        serverGeneration += 1
-        requestGeneration += 1
-        cancelWork()
-        local = nil
-        stored = ServerSearchResults()
-        serverPage = nil
-        reconciliation = ServerReconciliation(results: ServerSearchResults())
-        expandedLyrics = []
+        dropAnswers()
         // The old rows stay until the new local results replace them.
         update {
             $0.text = text
@@ -338,21 +296,17 @@ private extension SearchSession {
     }
 
     func reset(text: String) {
-        queryGeneration += 1
-        serverGeneration += 1
-        requestGeneration += 1
-        cancelWork()
-        local = nil
-        stored = ServerSearchResults()
-        serverPage = nil
-        reconciliation = ServerReconciliation(results: ServerSearchResults())
-        expandedLyrics = []
+        dropAnswers()
         serverPhase = .idle
         scrollAnchor = nil
         subject.send(SearchViewState(text: text, history: state.history))
     }
 
-    func cancelWork() {
+    /// Stops all work for the shown query and forgets its answers.
+    func dropAnswers() {
+        queryGeneration += 1
+        serverGeneration += 1
+        requestGeneration += 1
         for task in [localTask, storedTask, serverTask, pagingTask, reconcileTask] {
             task?.cancel()
         }
@@ -361,6 +315,11 @@ private extension SearchSession {
         serverTask = nil
         pagingTask = nil
         reconcileTask = nil
+        local = nil
+        stored = ServerSearchResults()
+        serverPage = nil
+        reconciliation = ServerReconciliation(results: ServerSearchResults())
+        expandedLyrics = []
     }
 
     func runLocal() {
@@ -376,22 +335,12 @@ private extension SearchSession {
             }
             // A newer search of the same query (after a library change or a
             // title setting change) replaced this one; it may finish first.
-            guard let self, !Task.isCancelled, generation == queryGeneration, scope == state.scope,
-                  forcedState != "loading"
-            else {
+            guard let self, !Task.isCancelled, generation == queryGeneration, scope == state.scope else {
                 return
             }
             local = results
             localScope = scope
             publish()
-            #if DEBUG
-                if let startedAt = queryStartedAt {
-                    queryStartedAt = nil
-                    let elapsed = ContinuousClock.now - startedAt
-                    let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
-                    AppLog.info(self, "first local answer ms=\(String(format: "%.1f", milliseconds)) fuzzy=\(results.isFuzzy)")
-                }
-            #endif
         }
     }
 
@@ -453,12 +402,12 @@ private extension SearchSession {
         serverTask?.cancel()
         pagingTask?.cancel()
         pagingTask = nil
-        guard let query = state.query, let key = serverKey(), forcedState == nil else {
+        guard let query = state.query, let key = serverKey() else {
             serverPhase = .idle
             publish()
             return
         }
-        if !ignoringNetworkState, availability.networkState == .offline {
+        if !ignoringNetworkState, availability.availabilityPublisher.value == .offline {
             serverPhase = .offline
             publish()
             return
@@ -501,7 +450,7 @@ private extension SearchSession {
             }
             AppLog.warning(self, "server search failed, keeping shown rows error=\(error)")
             availability.serverRequestFailed(error)
-            serverPhase = availability.networkState == .offline ? .offline : .failed
+            serverPhase = availability.availabilityPublisher.value == .offline ? .offline : .failed
             publish()
         }
     }
@@ -541,24 +490,24 @@ private extension SearchSession {
         }
     }
 
-    func networkStateDidChange(_ networkState: SearchNetworkState) {
+    func availabilityDidChange(_ value: CatalogAvailability) {
         guard state.query != nil else {
             return
         }
-        switch networkState {
+        switch value {
         case .offline:
             if serverPhase == .waiting {
                 serverTask?.cancel()
                 serverPhase = .offline
                 publish()
             }
-        case .online:
+        case .available:
             // Retries by itself when the network returns, or when another
             // request (an album page) reached the server again.
             if serverPhase == .offline || serverPhase == .failed {
                 startServer(after: .zero)
             }
-        case .unknown, .unreachable:
+        case .notConfigured, .unknown, .unreachable:
             break
         }
     }
@@ -631,13 +580,6 @@ private extension SearchSession {
     /// The last row: server trouble first, then a pending server answer,
     /// then lyrics still being read.
     var currentActivity: SearchActivity {
-        switch forcedState {
-        case "pending": return .searchingServer
-        case "failed": return .serverFailed
-        case "offline": return .offline
-        case "preparing": return .preparingLyrics
-        default: break
-        }
         switch serverPhase {
         case .offline:
             return .offline

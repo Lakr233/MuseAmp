@@ -1,21 +1,17 @@
 import Foundation
 
 /// How a query matched lyrics, best last (SEARCH_DESIGN 3.6).
-nonisolated enum LyricsMatchKind: Int, Comparable, Sendable {
+nonisolated enum LyricsMatchKind: Comparable, Sendable {
     /// Some terms matched the lyrics, the others the title, artist or album.
     case termsWithMetadata
     case termsInTwoLines
     case termsInLine
     case phraseAcrossLines
     case phraseInLine
-
-    static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
 }
 
 /// One place where a query matches lyrics.
-nonisolated struct SearchLyricsMatch: Sendable, Equatable {
+nonisolated struct SearchLyricsMatch: SearchMatchRanking, Equatable {
     /// 2 to 0, SEARCH_DESIGN 3.6.
     let band: Int
     let kind: LyricsMatchKind
@@ -27,9 +23,10 @@ nonisolated struct SearchLyricsMatch: Sendable, Equatable {
     /// Folded position of the first matched unit; orders matches in a song.
     let position: Int
 
-    /// Orders matches inside one song and inside a band: kind, then a match
-    /// at the start of a line, then fewer edits, then earlier.
-    static func isBetter(_ lhs: Self, than rhs: Self) -> Bool {
+    /// Band, then phrase in one line, phrase across lines, terms in one
+    /// line, terms in two lines, terms partly in metadata; then a match at
+    /// the start of a line, then fewer edits.
+    static func ranks(_ lhs: Self, before rhs: Self) -> Bool? {
         if lhs.band != rhs.band {
             return lhs.band > rhs.band
         }
@@ -39,10 +36,12 @@ nonisolated struct SearchLyricsMatch: Sendable, Equatable {
         if lhs.isAtLineStart != rhs.isAtLineStart {
             return lhs.isAtLineStart
         }
-        if lhs.edits != rhs.edits {
-            return lhs.edits < rhs.edits
-        }
-        return lhs.position < rhs.position
+        return lhs.edits == rhs.edits ? nil : lhs.edits < rhs.edits
+    }
+
+    /// Orders matches inside one song: by rank, then earlier first.
+    static func isBetter(_ lhs: Self, than rhs: Self) -> Bool {
+        ranks(lhs, before: rhs) ?? (lhs.position < rhs.position)
     }
 }
 

@@ -8,29 +8,25 @@
 import Foundation
 import SubsonicClientKit
 
-/// The one server call search makes. `APIClient` is the real one.
+/// The one server call search makes, one `search3` request; a zero count
+/// leaves that kind out. `APIClient` is the real one.
 nonisolated protocol SearchCatalogClient: Sendable {
     func searchCatalog(
         query: String,
-        songs: SearchPageRequest,
-        albums: SearchPageRequest,
-        artists: SearchPageRequest,
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
     ) async throws -> ServerSearchResults
 }
 
 extension APIClient: SearchCatalogClient {
     nonisolated func searchCatalog(
         query: String,
-        songs: SearchPageRequest,
-        albums: SearchPageRequest,
-        artists: SearchPageRequest,
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
     ) async throws -> ServerSearchResults {
-        let results = try await searchCatalog(
-            query: query,
-            songs: SearchPageWindow(count: songs.limit, offset: songs.offset),
-            albums: SearchPageWindow(count: albums.limit, offset: albums.offset),
-            artists: SearchPageWindow(count: artists.limit, offset: artists.offset),
-        )
+        let results: SearchResults = try await searchCatalog(query: query, songs: songs, albums: albums, artists: artists)
         return ServerSearchResults(
             songs: results.songs?.data ?? [],
             albums: results.albums?.data ?? [],
@@ -41,14 +37,6 @@ extension APIClient: SearchCatalogClient {
 
 nonisolated enum ServerSearchKind: CaseIterable, Hashable, Sendable {
     case songs, albums, artists
-
-    var sectionKind: SearchSectionKind {
-        switch self {
-        case .songs: .serverSongs
-        case .albums: .serverAlbums
-        case .artists: .serverArtists
-        }
-    }
 
     init?(_ kind: SearchSectionKind) {
         switch kind {
@@ -143,9 +131,6 @@ nonisolated struct ServerSearchService: Sendable {
 
     /// The query as typed, then its Simplified and Traditional Chinese
     /// versions when they differ. Servers do not fold scripts.
-    ///
-    /// `ChineseScriptSearchNormalizer.searchForms` is not used: it drops
-    /// forms that fold to the same Simplified key, which is every form.
     static func forms(for query: SearchQuery) -> [String] {
         var forms: [String] = []
         for form in [
@@ -184,11 +169,11 @@ nonisolated struct ServerSearchService: Sendable {
         let answers = await withTaskGroup(of: (Int, Result<ServerSearchResults, any Error>).self) { group in
             for form in forms {
                 group.addTask {
-                    func window(_ kind: ServerSearchKind) -> SearchPageRequest {
+                    func window(_ kind: ServerSearchKind) -> SearchPageWindow {
                         guard kinds.contains(kind) else {
                             return .none
                         }
-                        return SearchPageRequest(limit: Self.pageSize, offset: snapshot.cursors[form][kind]?.offset ?? 0)
+                        return SearchPageWindow(count: Self.pageSize, offset: snapshot.cursors[form][kind]?.offset ?? 0)
                     }
                     do {
                         let answer = try await client.searchCatalog(
@@ -243,7 +228,8 @@ extension ServerSearchService {
                     SearchMatcher.matchMetadata(fields(item), query: query, tier: .exact).map { (item, $0) }
                 }
                 .sorted { lhs, rhs in
-                    LibrarySearchEngine.isOrderedBefore(lhs.1, title(lhs.0), id(lhs.0), rhs.1, title(rhs.0), id(rhs.0))
+                    SearchMetadataMatch.ranks(lhs.1, before: rhs.1)
+                        ?? LibrarySearchEngine.isTitleOrderedBefore(title(lhs.0), id(lhs.0), title(rhs.0), id(rhs.0))
                 }
                 .map(\.0)
         }

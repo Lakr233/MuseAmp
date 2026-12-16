@@ -1,7 +1,7 @@
 import Foundation
 
 /// How well a term matches a field, best last (SEARCH_DESIGN 3.3).
-nonisolated enum SearchMatchQuality: Int, Comparable, Sendable {
+nonisolated enum SearchMatchQuality: Comparable, Sendable {
     /// Matched in the fuzzy tier only.
     case fuzzy
     /// Matched with the separators of the field ignored: "acdc" in "AC/DC".
@@ -12,10 +12,6 @@ nonisolated enum SearchMatchQuality: Int, Comparable, Sendable {
     case prefix
     /// The whole field.
     case exact
-
-    static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
 }
 
 /// What a field is to the entity it belongs to, for ranking.
@@ -34,12 +30,9 @@ nonisolated enum SearchFieldRole: Sendable {
 nonisolated struct SearchFieldText: Sendable, Equatable {
     let role: SearchFieldRole
     let units: [UInt16]
+}
 
-    init(role: SearchFieldRole, units: [UInt16]) {
-        self.role = role
-        self.units = units
-    }
-
+nonisolated extension SearchFieldText {
     init(role: SearchFieldRole, text: String) {
         self.init(role: role, units: SearchTextFolder.fold(text))
     }
@@ -53,8 +46,16 @@ nonisolated enum SearchMatchTier: Sendable {
     case fuzzy
 }
 
+/// A match that ranks against others of its kind (SEARCH_DESIGN 3.6).
+nonisolated protocol SearchMatchRanking: Sendable {
+    /// Higher ranks first; 0 is the fuzzy tier.
+    var band: Int { get }
+    /// Whether `lhs` ranks first; nil on a tie.
+    static func ranks(_ lhs: Self, before rhs: Self) -> Bool?
+}
+
 /// The result of matching a song, album, artist or playlist by its fields.
-nonisolated struct SearchMetadataMatch: Sendable, Equatable {
+nonisolated struct SearchMetadataMatch: SearchMatchRanking, Equatable {
     /// 3 to 0, SEARCH_DESIGN 3.6.
     let band: Int
     /// The phrase's quality on the name when it occurs there, otherwise the
@@ -67,6 +68,20 @@ nonisolated struct SearchMetadataMatch: Sendable, Equatable {
 
     var isFuzzy: Bool {
         band == 0
+    }
+
+    /// Band, quality, fewer edits, share of the field covered.
+    static func ranks(_ lhs: Self, before rhs: Self) -> Bool? {
+        if lhs.band != rhs.band {
+            return lhs.band > rhs.band
+        }
+        if lhs.quality != rhs.quality {
+            return lhs.quality > rhs.quality
+        }
+        if lhs.edits != rhs.edits {
+            return lhs.edits < rhs.edits
+        }
+        return lhs.coverage == rhs.coverage ? nil : lhs.coverage > rhs.coverage
     }
 }
 

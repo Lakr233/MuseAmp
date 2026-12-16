@@ -388,9 +388,9 @@ nonisolated func catalogArtist(_ id: String, name: String) -> CatalogArtist {
 final nonisolated class FakeSearchCatalogClient: SearchCatalogClient, @unchecked Sendable {
     nonisolated struct Call: Hashable, Sendable {
         let query: String
-        let songs: SearchPageRequest
-        let albums: SearchPageRequest
-        let artists: SearchPageRequest
+        let songs: SearchPageWindow
+        let albums: SearchPageWindow
+        let artists: SearchPageWindow
     }
 
     nonisolated struct Failure: Error {}
@@ -413,9 +413,9 @@ final nonisolated class FakeSearchCatalogClient: SearchCatalogClient, @unchecked
 
     func searchCatalog(
         query: String,
-        songs: SearchPageRequest,
-        albums: SearchPageRequest,
-        artists: SearchPageRequest,
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
     ) async throws -> ServerSearchResults {
         let call = Call(query: query, songs: songs, albums: albums, artists: artists)
         let respond = lock.withLock {

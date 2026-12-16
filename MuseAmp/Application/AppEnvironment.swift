@@ -131,7 +131,8 @@ final class AppEnvironment {
         searchEngine = LibrarySearchEngine(source: DatabaseLibrarySearchSource(databaseManager: databaseManager))
         searchSession = SearchSession(
             engine: searchEngine,
-            apiClient: apiClient,
+            client: catalogClient,
+            serverKey: { catalogClient.catalogServerKey },
             availability: serverAvailability,
             history: SearchHistoryStore(),
             catalogCache: CatalogMetadataSearchCache(cache: databaseManager.catalogCache, apiClient: apiClient),
