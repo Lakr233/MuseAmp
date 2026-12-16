@@ -363,4 +363,16 @@ nonisolated struct SearchMatcherTests {
         let simplified = SearchMatcher.highlight("好\u{2B8B8}心", query: traditionalQuery)
         #expect(simplified.ranges == ranges((1, 3)))
     }
+
+    /// Rare Han characters of one block share their first UTF-16 unit, so a
+    /// fuzzy match must not count a different character as equal.
+    @Test
+    func `a fuzzy highlight leaves out a different character outside the BMP`() throws {
+        let query = try #require(SearchQuery("𠀀𠀁𠀂𠀃"))
+        let field = [SearchFieldText(role: .name, text: "𠀀𠀁𠀂𠀄")]
+        #expect(SearchMatcher.matchMetadata(field, query: query, tier: .exact) == nil)
+        #expect(SearchMatcher.matchMetadata(field, query: query, tier: .fuzzy)?.isFuzzy == true)
+        let highlighted = SearchMatcher.highlight("𠀀𠀁𠀂𠀄", query: query, allowsFuzzy: true)
+        #expect(highlighted.ranges == ranges((0, 6)))
+    }
 }

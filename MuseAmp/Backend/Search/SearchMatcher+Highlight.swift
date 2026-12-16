@@ -84,8 +84,21 @@ private nonisolated extension SearchMatcher {
                 align(pattern, in: units, window: occurrence.range).equal
             }
         }
+        // A character outside the BMP is equal only when both of its units
+        // are: rare Han characters of one block share their first unit.
+        let equalPositions = Set(equal)
+        let wholeCharacters = equal.filter { position in
+            let unit = units[position]
+            if UTF16.isLeadSurrogate(unit) {
+                return equalPositions.contains(position + 1)
+            }
+            if UTF16.isTrailSurrogate(unit) {
+                return equalPositions.contains(position - 1)
+            }
+            return true
+        }
         var runs: [Range<Int>] = []
-        for position in equal {
+        for position in wholeCharacters {
             if let last = runs.last, last.upperBound == position {
                 runs[runs.count - 1] = last.lowerBound ..< position + 1
             } else {
