@@ -108,14 +108,14 @@ class NowPlayingRelaxedController: NowPlayingBaseViewController {
     }
 
     override func refreshPlayingContent(animated: Bool) {
-        let snapshot = currentPlaybackSnapshot
-        let currentTrackID = snapshot.currentTrack?.id ?? "nil"
-        let artworkDescription = snapshot.currentTrack?.artworkURL?.redactedLogDescription ?? "nil"
+        let track = currentPresentation.currentTrack
+        let currentTrackID = track?.id ?? "nil"
+        let artworkDescription = track?.artworkURL?.redactedLogDescription ?? "nil"
         AppLog.info(
             self,
             "refreshPlayingContent panel=\(String(describing: currentRightPanel)) trackID=\(currentTrackID) artwork=\(artworkDescription) animated=\(animated)",
         )
-        relaxedTransportView.setSongMenu(snapshot.currentTrack.map(makeBaseTransportSongMenu(for:)))
+        relaxedTransportView.setSongMenu(track.map(makeBaseTransportSongMenu(for:)))
     }
 
     func switchRightPanel(to panel: NowPlayingRelaxedPanel, animated: Bool) {

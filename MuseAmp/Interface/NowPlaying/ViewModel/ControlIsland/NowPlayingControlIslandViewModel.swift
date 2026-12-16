@@ -45,9 +45,9 @@ enum NowPlayingContentMapper {
     }
 
     nonisolated static func makeBackgroundSource(
-        from snapshot: PlaybackSnapshot,
+        for track: PlaybackTrack?,
     ) -> NowPlayingControlIslandViewModel.BackgroundSource {
-        guard let artworkURL = snapshot.currentTrack?.artworkURL else {
+        guard let artworkURL = track?.artworkURL else {
             return .idle
         }
         return .artwork(url: artworkURL)

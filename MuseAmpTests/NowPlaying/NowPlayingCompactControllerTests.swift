@@ -37,7 +37,7 @@ struct NowPlayingCompactControllerTests {
         controller.applyPresentationSnapshot(firstSnapshot)
         controller.applyPresentationSnapshot(secondSnapshot)
 
-        #expect(controller.currentPlaybackSnapshot.currentTrack?.id == "track-2")
+        #expect(controller.currentPresentation.currentTrack?.id == "track-2")
         #expect(controller.artworkBackgroundCoordinator.lastBackgroundSource == .artwork(url: secondArtworkURL))
     }
 
@@ -65,7 +65,7 @@ struct NowPlayingCompactControllerTests {
 
         controller.setInterfaceSuspended(false)
         #expect(controller.artworkBackgroundCoordinator.lastBackgroundSource == .idle)
-        #expect(controller.currentPlaybackSnapshot.currentTrack == nil)
+        #expect(controller.currentPresentation.currentTrack == nil)
     }
 }
 
