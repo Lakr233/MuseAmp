@@ -35,6 +35,14 @@ public extension SongResponse {
     }
 }
 
+public typealias ArtistResponse = ResourceList<CatalogArtist>
+
+public extension ArtistResponse {
+    var firstArtist: CatalogArtist? {
+        data.first
+    }
+}
+
 public enum SearchType: String, Sendable {
     case song
     case album

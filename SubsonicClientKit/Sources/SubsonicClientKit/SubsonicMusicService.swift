@@ -21,6 +21,7 @@ public final class SubsonicMusicService: Sendable {
     private let searchCache = ResponseCache<SearchResponse>()
     private let songCache = ResponseCache<SongResponse>()
     private let albumCache = ResponseCache<AlbumResponse>()
+    private let artistCache = ResponseCache<ArtistResponse>()
     private let playbackCache = ResponseCache<PlaybackInfo>()
     private let lyricsCache = ResponseCache<LyricsResponse>()
     private let coalescer = RequestCoalescer()
@@ -66,35 +67,54 @@ public final class SubsonicMusicService: Sendable {
                 type: type,
                 limit: limit,
                 offset: offset,
-                artworkBuilder: { self.artworkTemplateURL(coverArtID: $0) },
+                artworkBuilder: self.artworkTemplateURL,
             )
         }
     }
 
-    public func album(id: String) async throws -> AlbumResponse {
-        try await perform(.album(id: id), cache: albumCache) { (payload: SubsonicAlbumPayload) in
+    /// `bypassCache` sends a new request even when a response is cached
+    /// (a refresh), but still shares a request already in flight. The new
+    /// response replaces the cached one; a failure leaves it in place.
+    public func album(id: String, bypassCache: Bool = false) async throws -> AlbumResponse {
+        try await perform(.album(id: id), cache: albumCache, bypassCache: bypassCache) { (payload: SubsonicAlbumPayload) in
             guard let album = payload.album else {
                 return AlbumResponse(href: nil, next: nil, data: [])
             }
-            let mapped = Self.mapAlbum(
-                album,
-                artworkURL: self.artworkTemplateURL(coverArtID: album.coverArt),
-            )
-            return AlbumResponse(href: nil, next: nil, data: [mapped])
+            return AlbumResponse(href: nil, next: nil, data: [Self.mapAlbum(album, artworkBuilder: self.artworkTemplateURL)])
         }
     }
 
-    public func song(id: String) async throws -> SongResponse {
-        try await perform(.song(id: id), cache: songCache) { (payload: SubsonicSongPayload) in
+    /// See `album(id:bypassCache:)`.
+    public func song(id: String, bypassCache: Bool = false) async throws -> SongResponse {
+        try await perform(.song(id: id), cache: songCache, bypassCache: bypassCache) { (payload: SubsonicSongPayload) in
             guard let song = payload.song else {
                 return SongResponse(href: nil, next: nil, data: [])
             }
             let mapped = Self.mapSong(
                 song,
-                artworkURL: self.artworkTemplateURL(coverArtID: song.coverArt),
+                coverArtID: song.coverArt,
+                artworkBuilder: self.artworkTemplateURL,
             )
             return SongResponse(href: nil, next: nil, data: [mapped])
         }
+    }
+
+    /// `getArtist`: the artist with its albums in
+    /// `relationships.albums`. See `album(id:bypassCache:)` for the cache.
+    public func artist(id: String, bypassCache: Bool = false) async throws -> ArtistResponse {
+        try await perform(.artist(id: id), cache: artistCache, bypassCache: bypassCache) { (payload: SubsonicArtistPayload) in
+            guard let artist = payload.artist else {
+                return ArtistResponse(href: nil, next: nil, data: [])
+            }
+            return ArtistResponse(href: nil, next: nil, data: [Self.mapArtist(artist, artworkBuilder: self.artworkTemplateURL)])
+        }
+    }
+
+    /// The cover URL for a cover art ID, signed for the current session.
+    /// It carries the user name and a token: build it when it is shown and
+    /// never store it.
+    public func artworkURL(coverArtID: String) -> String? {
+        artworkTemplateURL(coverArtID: coverArtID)
     }
 
     public func playback(id: String) async throws -> PlaybackInfo {
@@ -106,7 +126,7 @@ public final class SubsonicMusicService: Sendable {
         guard let rawSong = try await fetchSubsonicSong(id: id) else {
             throw APIError.invalidResponse
         }
-        let song = Self.mapSong(rawSong, artworkURL: nil)
+        let song = Self.mapSong(rawSong, coverArtID: nil, artworkBuilder: { _ in nil })
 
         let info = try PlaybackInfo(
             playbackURL: endpointURL(for: .stream(id: id), authMode: currentAuthMode()).absoluteString,
@@ -354,12 +374,14 @@ public final class SubsonicMusicService: Sendable {
 }
 
 private extension SubsonicMusicService {
+    typealias ArtworkBuilder = (_ coverArtID: String?) -> String?
+
     static func mapSearchResponse(
         _ result: SubsonicSearchResult?,
         type: SearchType,
         limit: Int,
         offset: Int,
-        artworkBuilder: (String?) -> String?,
+        artworkBuilder: ArtworkBuilder,
     ) -> SearchResponse {
         let result = result ?? SubsonicSearchResult(songs: [], albums: [], artists: [])
         let nextOffset = offset + limit
@@ -381,21 +403,40 @@ private extension SubsonicMusicService {
 
         return SearchResponse(
             results: SearchResults(
-                songs: mapList(result.songs, target: .song) { mapSong($0, artworkURL: artworkBuilder($0.coverArt)) },
-                albums: mapList(result.albums, target: .album) { mapAlbum($0, artworkURL: artworkBuilder($0.coverArt)) },
-                artists: mapList(result.artists, target: .artist) { mapArtist($0, artworkURL: artworkBuilder($0.coverArt)) },
+                songs: mapList(result.songs, target: .song) {
+                    mapSong($0, coverArtID: $0.coverArt, artworkBuilder: artworkBuilder)
+                },
+                albums: mapList(result.albums, target: .album) { mapAlbum($0, artworkBuilder: artworkBuilder) },
+                artists: mapList(result.artists, target: .artist) { mapArtist($0, artworkBuilder: artworkBuilder) },
             ),
         )
     }
 
-    static func mapSong(_ song: SubsonicSong, artworkURL: String?) -> CatalogSong {
-        let artist = mapArtistPlaceholder(id: song.artistId, name: song.artist, artworkURL: artworkURL)
+    static func artwork(coverArtID: String?, artworkBuilder: ArtworkBuilder) -> Artwork {
+        let coverArtID = coverArtID.flatMap { $0.isEmpty ? nil : $0 }
+        return Artwork(width: nil, height: nil, url: artworkBuilder(coverArtID), coverArtID: coverArtID)
+    }
+
+    /// `coverArtID` is the cover the song is shown with: its own, or the
+    /// album's when it comes inside an album answer (as before).
+    static func mapSong(_ song: SubsonicSong, coverArtID: String?, artworkBuilder: ArtworkBuilder) -> CatalogSong {
+        let artwork = artwork(coverArtID: coverArtID, artworkBuilder: artworkBuilder)
+        let artists = artistList(
+            references: song.artists,
+            fallbackID: song.artistId,
+            fallbackName: song.artist,
+            artworkURL: artwork.url,
+        )
+        let albumArtists = song.albumArtists.isEmpty
+            ? nil
+            : artistList(references: song.albumArtists, fallbackID: nil, fallbackName: nil, artworkURL: nil)
         let album = mapAlbumPlaceholder(
             id: song.albumId,
             name: song.album,
             artistName: song.artist,
-            artworkURL: artworkURL,
+            artwork: artwork,
         )
+        let genres = song.genres.isEmpty ? song.genre.map { [$0] } : song.genres
 
         return CatalogSong(
             id: song.id,
@@ -411,18 +452,28 @@ private extension SubsonicMusicService {
                 releaseDate: song.year.map(String.init),
                 composerName: nil,
                 hasLyrics: true,
-                artwork: Artwork(width: nil, height: nil, url: artworkURL),
+                artwork: artwork,
+                genreNames: genres,
             ),
             relationships: CatalogSongRelationships(
-                artists: artist.map { ResourceList(href: nil, next: nil, data: [$0]) },
+                artists: artists,
                 albums: album.map { ResourceList(href: nil, next: nil, data: [$0]) },
+                albumArtists: albumArtists,
             ),
         )
     }
 
-    static func mapAlbum(_ album: SubsonicAlbum, artworkURL: String?) -> CatalogAlbum {
-        let artist = mapArtistPlaceholder(id: album.artistId, name: album.artist, artworkURL: artworkURL)
-        let tracks = album.songs.map { mapSong($0, artworkURL: artworkURL) }
+    static func mapAlbum(_ album: SubsonicAlbum, artworkBuilder: ArtworkBuilder) -> CatalogAlbum {
+        let artwork = artwork(coverArtID: album.coverArt, artworkBuilder: artworkBuilder)
+        let artists = artistList(
+            references: album.artists,
+            fallbackID: album.artistId,
+            fallbackName: album.artist,
+            artworkURL: artwork.url,
+        )
+        // Songs inside an album are shown with the album's cover (as before).
+        let tracks = album.songs.map { mapSong($0, coverArtID: album.coverArt, artworkBuilder: artworkBuilder) }
+        let genres = album.genres.isEmpty ? album.genre.map { [$0] } : album.genres
 
         return CatalogAlbum(
             id: album.id,
@@ -433,36 +484,74 @@ private extension SubsonicMusicService {
                 name: album.name,
                 trackCount: album.songCount ?? tracks.count,
                 releaseDate: album.year.map(String.init),
-                genreNames: album.genre.map { [$0] },
-                artwork: Artwork(width: nil, height: nil, url: artworkURL),
+                genreNames: genres,
+                artwork: artwork,
+                sortName: album.sortName,
             ),
             relationships: CatalogAlbumRelationships(
-                artists: artist.map { ResourceList(href: nil, next: nil, data: [$0]) },
+                artists: artists,
                 tracks: tracks.isEmpty ? nil : ResourceList(href: nil, next: nil, data: tracks),
             ),
         )
     }
 
-    static func mapArtist(_ artist: SubsonicArtist, artworkURL: String?) -> CatalogArtist {
-        CatalogArtist(
+    static func mapArtist(_ artist: SubsonicArtist, artworkBuilder: ArtworkBuilder) -> CatalogArtist {
+        let albums = artist.albums.map { mapAlbum($0, artworkBuilder: artworkBuilder) }
+        return CatalogArtist(
             id: artist.id,
             type: "artists",
             href: nil,
             attributes: CatalogArtistAttributes(
                 name: artist.name,
-                artwork: Artwork(width: nil, height: nil, url: artworkURL),
+                artwork: artwork(coverArtID: artist.coverArt, artworkBuilder: artworkBuilder),
+                albumCount: artist.albumCount,
+                sortName: artist.sortName,
+            ),
+            relationships: albums.isEmpty ? nil : CatalogArtistRelationships(
+                albums: ResourceList(href: nil, next: nil, data: albums),
             ),
         )
+    }
+
+    /// The OpenSubsonic list when the server sent one, else the single
+    /// `artistId`/`artist` pair. Entries keep the artwork URL the old
+    /// placeholder had, but never a cover ID: it is not the artist's own.
+    static func artistList(
+        references: [SubsonicArtistReference],
+        fallbackID: String?,
+        fallbackName: String?,
+        artworkURL: String?,
+    ) -> ResourceList<CatalogArtist>? {
+        let artists: [CatalogArtist] = if references.isEmpty {
+            mapArtistPlaceholder(id: fallbackID, name: fallbackName, artworkURL: artworkURL).map { [$0] } ?? []
+        } else {
+            references.map { reference in
+                CatalogArtist(
+                    id: reference.id ?? "",
+                    attributes: CatalogArtistAttributes(
+                        name: reference.name,
+                        artwork: Artwork(width: nil, height: nil, url: artworkURL),
+                    ),
+                )
+            }
+        }
+        return artists.isEmpty ? nil : ResourceList(href: nil, next: nil, data: artists)
     }
 
     static func mapArtistPlaceholder(id: String?, name: String?, artworkURL: String?) -> CatalogArtist? {
         guard let id, let name, !name.isEmpty else {
             return nil
         }
-        return mapArtist(SubsonicArtist(id: id, name: name, coverArt: nil), artworkURL: artworkURL)
+        return CatalogArtist(
+            id: id,
+            attributes: CatalogArtistAttributes(
+                name: name,
+                artwork: Artwork(width: nil, height: nil, url: artworkURL),
+            ),
+        )
     }
 
-    static func mapAlbumPlaceholder(id: String?, name: String?, artistName: String?, artworkURL: String?) -> CatalogAlbum? {
+    static func mapAlbumPlaceholder(id: String?, name: String?, artistName: String?, artwork: Artwork) -> CatalogAlbum? {
         guard let id, let name, !name.isEmpty else {
             return nil
         }
@@ -473,7 +562,7 @@ private extension SubsonicMusicService {
             attributes: CatalogAlbumAttributes(
                 artistName: artistName ?? "",
                 name: name,
-                artwork: Artwork(width: nil, height: nil, url: artworkURL),
+                artwork: artwork,
             ),
             relationships: nil,
         )
