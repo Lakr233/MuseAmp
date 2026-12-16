@@ -620,7 +620,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "找不到专辑"
+            "value" : "未找到专辑"
           }
         }
       }
