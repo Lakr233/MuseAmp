@@ -97,6 +97,22 @@ public extension MusicPlayer {
         log(.verbose, "queue after removeFromQueue id=\(id) \(describe(queue: queue))")
     }
 
+    /// Removes every item but the current one for which `shouldRemove` is
+    /// true: played, upcoming, and those passed over when playback started
+    /// mid-list. Returns how many were removed.
+    @discardableResult
+    func removeFromQueue(where shouldRemove: (PlayerItem) -> Bool) -> Int {
+        let removed = playbackQueue.removeAll(where: shouldRemove)
+        guard !removed.isEmpty else {
+            return 0
+        }
+        log(.info, "removeFromQueue matching count=\(removed.count)")
+        preloadNextItem()
+        delegate?.musicPlayer(self, didChangeQueue: queue)
+        log(.verbose, "queue after removeFromQueue matching \(describe(queue: queue))")
+        return removed.count
+    }
+
     func replaceUpcomingQueue(_ items: [PlayerItem]) {
         log(.info, "replaceUpcomingQueue count=\(items.count)")
         playbackQueue.clearUpcoming()

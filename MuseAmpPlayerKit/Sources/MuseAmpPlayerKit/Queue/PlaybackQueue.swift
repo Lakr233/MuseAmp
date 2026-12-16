@@ -299,6 +299,20 @@ struct PlaybackQueue {
         return item
     }
 
+    /// Removes every item but the current one that matches, wherever it is:
+    /// played, upcoming, or passed over because playback started mid-list
+    /// (a wrap to the start would reach those). Returns the removed items.
+    @discardableResult
+    mutating func removeAll(where shouldRemove: (PlayerItem) -> Bool) -> [PlayerItem] {
+        let currentCanonical = currentCanonicalIndex
+        let targets = items.indices.filter { $0 != currentCanonical && shouldRemove(items[$0]) }
+        let removed = targets.map { items[$0] }
+        for canonicalIndex in targets.reversed() {
+            removeCanonicalIndex(canonicalIndex)
+        }
+        return removed
+    }
+
     mutating func clearUpcoming() {
         guard let ci = currentIndex else { return }
 

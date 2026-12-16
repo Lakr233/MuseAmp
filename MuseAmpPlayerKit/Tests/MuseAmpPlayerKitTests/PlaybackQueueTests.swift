@@ -213,6 +213,38 @@ struct PlaybackQueueTests {
         #expect(removed == nil) // can't remove currently playing
     }
 
+    @Test func `remove all matching drops played, upcoming and passed-over items but keeps the current one`() {
+        var queue = PlaybackQueue()
+        let items = Self.makeItems(5)
+        queue.load(items: items, startIndex: 2, shuffle: false)
+        _ = queue.advance() // current items[3], history [items[2]], items[0...1] passed over
+
+        let doomed: Set = ["track-0", "track-2", "track-3", "track-4"]
+        let removed = queue.removeAll { doomed.contains($0.id) }
+
+        #expect(Set(removed.map(\.id)) == ["track-0", "track-2", "track-4"])
+        #expect(queue.nowPlaying == items[3])
+        #expect(queue.history.isEmpty)
+        #expect(queue.upcoming.isEmpty)
+        #expect(queue.items == [items[1], items[3]])
+    }
+
+    @Test func `remove all matching keeps a shuffled queue pointing at the current item`() {
+        var queue = PlaybackQueue()
+        let items = Self.makeItems(6)
+        queue.load(items: items, startIndex: 0, shuffle: true)
+        _ = queue.advance()
+        _ = queue.advance()
+        let current = queue.nowPlaying
+        let played = queue.history
+
+        queue.removeAll { $0.id == played[0].id || $0.id == "track-5" }
+
+        #expect(queue.nowPlaying == current)
+        #expect(queue.history == Array(played.dropFirst()).filter { $0.id != "track-5" })
+        #expect(!queue.items.contains { $0.id == played[0].id })
+    }
+
     @Test func `clear upcoming empties only upcoming`() {
         var queue = PlaybackQueue()
         let items = Self.makeItems(4)

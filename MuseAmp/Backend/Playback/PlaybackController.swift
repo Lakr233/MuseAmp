@@ -268,17 +268,14 @@ final class PlaybackController {
         }
     }
 
+    /// Takes the tracks out of the whole queue, played songs included, as
+    /// when they are deleted from the library: a played row would otherwise
+    /// point at a file that no longer exists.
     func removeTracksFromQueue(trackIDs: Set<String>) {
         guard !trackIDs.isEmpty else { return }
 
-        let upcoming = player.queue.upcoming
-        var removedCount = 0
-        for item in upcoming {
-            let sourceID = Self.sourceTrackID(for: item.id)
-            if trackIDs.contains(sourceID) {
-                player.removeFromQueue(id: item.id)
-                removedCount += 1
-            }
+        var removedCount = player.removeFromQueue { item in
+            trackIDs.contains(Self.sourceTrackID(for: item.id))
         }
 
         if let currentItem = player.currentItem {

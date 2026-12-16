@@ -7,6 +7,10 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct PlaybackControllerRemoveTracksTests {
+    /// Lives as long as the test, so the audio files stay on disk while the
+    /// player loads them: the sandbox deletes its folder when released.
+    private let sandbox = TestLibrarySandbox()
+
     @Test
     func `removeTracksFromQueue removes upcoming track`() async throws {
         let (controller, tracks) = try await makeControllerPlaying(trackCount: 3)
@@ -79,10 +83,37 @@ struct PlaybackControllerRemoveTracksTests {
         #expect(controller.latestSnapshot.upcoming.count == 1)
     }
 
+    @Test
+    func `removeTracksFromQueue removes played tracks from history`() async throws {
+        let (controller, tracks) = try await makeControllerPlaying(trackCount: 3)
+        controller.next()
+        #expect(controller.latestSnapshot.history.map(\.id) == [tracks[0].id])
+
+        controller.removeTracksFromQueue(trackIDs: [tracks[0].id])
+
+        #expect(controller.latestSnapshot.history.isEmpty)
+        #expect(controller.latestSnapshot.currentTrack?.id == tracks[1].id)
+        #expect(controller.latestSnapshot.upcoming.map(\.id) == [tracks[2].id])
+    }
+
+    @Test
+    func `removeTracksFromQueue removes tracks passed over when playback started mid-list`() async throws {
+        let (controller, tracks) = try await makeControllerPlaying(trackCount: 3, startAt: 2)
+        controller.setRepeatMode(.queue)
+
+        controller.removeTracksFromQueue(trackIDs: [tracks[0].id])
+        controller.next()
+
+        #expect(controller.latestSnapshot.currentTrack?.id == tracks[1].id)
+        #expect(!controller.latestSnapshot.queue.map(\.id).contains(tracks[0].id))
+    }
+
     // MARK: - Helpers
 
-    private func makeControllerPlaying(trackCount: Int) async throws -> (PlaybackController, [PlaybackTrack]) {
-        let sandbox = TestLibrarySandbox()
+    private func makeControllerPlaying(
+        trackCount: Int,
+        startAt startIndex: Int? = nil,
+    ) async throws -> (PlaybackController, [PlaybackTrack]) {
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
         let database = try sandbox.makeDatabase()
@@ -110,7 +141,7 @@ struct PlaybackControllerRemoveTracksTests {
             ))
         }
 
-        let started = await controller.play(tracks: tracks, source: .library)
+        let started = await controller.play(tracks: tracks, startAt: startIndex, source: .library)
         #expect(started == true)
 
         return (controller, tracks)
