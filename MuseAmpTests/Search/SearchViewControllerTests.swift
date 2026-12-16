@@ -185,6 +185,61 @@ struct SearchViewControllerTests {
     }
 
     @Test
+    func `Every album, song and lyrics result opens its album page`() async throws {
+        try await withSearchScreen { controller, _ in
+            let navigationController = try #require(controller.navigationController)
+            // Pages are pushed with an animation; each check waits for it
+            // to end, so the next pop and push are not swallowed.
+            func opened(_ open: () -> Void) async throws -> AlbumDetailViewController {
+                navigationController.popToRootViewController(animated: false)
+                await waitUntil { navigationController.topViewController === controller }
+                open()
+                await waitUntil {
+                    navigationController.topViewController is AlbumDetailViewController
+                        && navigationController.transitionCoordinator == nil
+                }
+                return try #require(navigationController.topViewController as? AlbumDetailViewController)
+            }
+
+            let localAlbum = try await opened { controller.open(albumRow()) }
+            #expect(localAlbum.reference.albumID == "album-1")
+
+            let serverAlbum = try await opened { controller.open(serverAlbumRow()) }
+            #expect(serverAlbum.reference.albumID == "server-album")
+
+            let serverSong = try await opened { controller.open(serverSongRow(albumID: "server-album")) }
+            #expect(serverSong.reference.albumID == "server-album")
+            #expect(serverSong.reference.highlightSongIDs == ["server-song"])
+
+            // Songs and lyrics play when tapped; Show in Album opens them.
+            // No embedded cover, so the page loads no artwork file the
+            // sandbox does not have.
+            let track = AudioTrackRecord(
+                trackID: "song-3",
+                albumID: "album-3",
+                fileExtension: "m4a",
+                relativePath: "album-3/song-3.m4a",
+                fileSizeBytes: 1024,
+                fileModifiedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                durationSeconds: 200,
+                title: "Harbor",
+                artistName: "Artist",
+                albumTitle: "Album",
+            )
+            let passage = LyricsPassage(index: 0, lines: [
+                LyricsSnippetLine(text: HighlightedText(text: "carry your lantern"), time: 84, isMatch: true),
+            ])
+            let showInAlbum = try #require(
+                controller.accessibilityActions(track: track, passage: passage)
+                    .first { $0.name == String(localized: "Show in Album") },
+            )
+            let lyrics = try await opened { _ = showInAlbum.actionHandler?(showInAlbum) }
+            #expect(lyrics.reference.songID == "song-3")
+            #expect(lyrics.reference.albumID == "album-3")
+        }
+    }
+
+    @Test
     func `Artist rows can be shown as soon as their scope is`() throws {
         let sandbox = TestLibrarySandbox()
         let controller = SearchViewController(environment: sandbox.makeEnvironment())
@@ -438,14 +493,26 @@ private extension SearchViewControllerTests {
         ], canShowAll: false)
     }
 
-    func serverSongRow() -> SearchRow {
+    func serverSongRow(albumID: String? = nil) -> SearchRow {
         .serverSong(ServerSongHit(
             song: CatalogSong(
                 id: "server-song",
                 type: "songs",
                 href: nil,
                 attributes: CatalogSongAttributes(name: "Lantern", artistName: "Artist"),
-                relationships: nil,
+                relationships: albumID.map { albumID in
+                    CatalogSongRelationships(albums: ResourceList(
+                        href: nil,
+                        next: nil,
+                        data: [CatalogAlbum(
+                            id: albumID,
+                            type: "albums",
+                            href: nil,
+                            attributes: CatalogAlbumAttributes(artistName: "Artist", name: "Lantern"),
+                            relationships: nil,
+                        )],
+                    ))
+                },
             ),
             title: HighlightedText(text: "Lantern"),
             artist: HighlightedText(text: "Artist"),

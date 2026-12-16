@@ -72,6 +72,9 @@ final class SearchSession {
     private(set) var serverPhase: ServerPhase = .idle
 
     private var localTask: Task<Void, Never>?
+    /// Debug builds log how long each new query waited for its first local
+    /// answer (SEARCH_DESIGN 4.5: 50 ms from keystroke to results).
+    private var queryStartedAt: ContinuousClock.Instant?
     private var storedTask: Task<Void, Never>?
     private var serverTask: Task<Void, Never>?
     private var pagingTask: Task<Void, Never>?
@@ -319,6 +322,7 @@ final class SearchSession {
 
 private extension SearchSession {
     func start(_ query: SearchQuery, text: String) {
+        queryStartedAt = .now
         queryGeneration += 1
         serverGeneration += 1
         requestGeneration += 1
@@ -382,6 +386,14 @@ private extension SearchSession {
             local = results
             localScope = scope
             publish()
+            #if DEBUG
+                if let startedAt = queryStartedAt {
+                    queryStartedAt = nil
+                    let elapsed = ContinuousClock.now - startedAt
+                    let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
+                    AppLog.info(self, "first local answer ms=\(String(format: "%.1f", milliseconds)) fuzzy=\(results.isFuzzy)")
+                }
+            #endif
         }
     }
 
