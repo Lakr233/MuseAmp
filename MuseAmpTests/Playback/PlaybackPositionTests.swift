@@ -124,7 +124,7 @@ struct PlaybackPositionTests {
     // MARK: - Views built while paused
 
     @Test
-    func `the time row built while paused shows the position and the time left`() async throws {
+    func `the time row built while paused shows the position and follows a paused seek`() async throws {
         let harness = try await PlaybackHarness.playing()
         harness.tick(to: 65)
         harness.controller.pause()
@@ -133,17 +133,7 @@ struct PlaybackPositionTests {
 
         try await waitUntil(row.elapsedLabel.text == formattedPlaybackTime(65))
         #expect(row.remainingLabel.text == "-\(formattedPlaybackTime(PlaybackHarness.trackDuration - 65))")
-    }
-
-    @Test
-    func `the time row follows a seek made while paused`() async throws {
-        let harness = try await PlaybackHarness.playing()
-        harness.tick(to: 65)
-        harness.controller.pause()
-        let row = NowPlayingPlaybackTimeRowView(playbackController: harness.controller)
-
         harness.controller.seek(to: 120)
-
         try await waitUntil(row.elapsedLabel.text == formattedPlaybackTime(120))
     }
 
@@ -158,8 +148,11 @@ struct PlaybackPositionTests {
         try await waitUntil(abs(scrubber.progress - 0.25) < 0.001)
     }
 
-    @Test
-    func `lyrics built while paused highlight the line at the position`() async throws {
+    /// The view is built before or after the paused position is published,
+    /// as when Now Playing opens on a paused song or a session is restored
+    /// under it.
+    @Test(arguments: [(50.0, "Second", true), (130.0, "Third", false)])
+    func `lyrics show the line at a paused position`(time: TimeInterval, line: String, publishedFirst: Bool) async throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let track = try #require(makeSilentTracks(count: 1, in: sandbox).first)
@@ -167,31 +160,20 @@ struct PlaybackPositionTests {
             "[00:00.00]First\n[00:40.00]Second\n[02:00.00]Third",
             for: track.id,
         )
-        environment.playbackController.snapshot = makePausedSnapshot(of: track, at: 50)
-        environment.playbackController.playbackTimeSubject.send((50, PlaybackHarness.trackDuration))
-
+        let publish = {
+            environment.playbackController.snapshot = makePausedSnapshot(of: track, at: time)
+            environment.playbackController.playbackTimeSubject.send((time, PlaybackHarness.trackDuration))
+        }
+        if publishedFirst {
+            publish()
+        }
         let view = LyricTimelineView(environment: environment)
         view.frame = CGRect(x: 0, y: 0, width: 320, height: 600)
+        if !publishedFirst {
+            publish()
+        }
 
-        try await waitUntil(activeLines(in: view) == ["Second"])
-    }
-
-    @Test
-    func `lyrics of a session restored after the view was built start at the saved line`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let environment = sandbox.makeEnvironment()
-        let track = try #require(makeSilentTracks(count: 1, in: sandbox).first)
-        try environment.lyricsCacheStore.saveLyrics(
-            "[00:00.00]First\n[00:40.00]Second\n[02:00.00]Third",
-            for: track.id,
-        )
-        let view = LyricTimelineView(environment: environment)
-        view.frame = CGRect(x: 0, y: 0, width: 320, height: 600)
-
-        environment.playbackController.snapshot = makePausedSnapshot(of: track, at: 130)
-        environment.playbackController.playbackTimeSubject.send((130, PlaybackHarness.trackDuration))
-
-        try await waitUntil(activeLines(in: view) == ["Third"])
+        try await waitUntil(activeLines(in: view) == [line])
     }
 
     // MARK: - Helpers
