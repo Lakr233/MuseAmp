@@ -28,29 +28,18 @@ struct LibrarySortOrderBrowseTests {
         let database = try sandbox.makeDatabase()
         let manager = database.databaseManager
         for (index, title) in ["beta", "Alpha", "gamma"].enumerated() {
-            var track = makeMockTrack(trackID: "t\(index)", relativePath: "a\(index)/t\(index).m4a", title: title)
-            track = AudioTrackRecord(
-                trackID: track.trackID,
+            let track = AudioTrackRecord(
+                trackID: "t\(index)",
                 albumID: "album-\(index)",
-                fileExtension: track.fileExtension,
-                relativePath: track.relativePath,
-                fileSizeBytes: track.fileSizeBytes,
-                fileModifiedAt: track.fileModifiedAt,
+                fileExtension: "m4a",
+                relativePath: "a\(index)/t\(index).m4a",
+                fileSizeBytes: 1024,
+                fileModifiedAt: Date(timeIntervalSince1970: 1_700_000_000),
                 durationSeconds: Double(100 + index * 50),
                 title: title,
                 artistName: "Artist",
                 albumTitle: "Album \(title)",
-                albumArtistName: nil,
-                trackNumber: 1,
-                discNumber: 1,
-                genreName: nil,
-                composerName: nil,
-                releaseDate: nil,
-                hasEmbeddedLyrics: false,
-                hasEmbeddedArtwork: false,
-                sourceKind: .unknown,
-                createdAt: track.createdAt,
-                updatedAt: track.updatedAt,
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(index)),
             )
             try await sandbox.ingestTrack(track, into: database)
         }
