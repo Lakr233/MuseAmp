@@ -533,3 +533,15 @@ final class ArtistDetailViewController: MediaDetailViewController {
         }
     }
 }
+
+/// A rebuilt artist page shows the library after its first read, so a fold
+/// restores its scroll position only once its rows are in.
+extension ArtistDetailViewController: ScrollRestoreReadiness {
+    var isReadyForScrollRestore: Bool {
+        guard hasAppliedInitialData else { return false }
+        if case .loading = model.state.content {
+            return false
+        }
+        return true
+    }
+}

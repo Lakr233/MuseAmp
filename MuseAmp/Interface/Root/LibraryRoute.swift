@@ -16,6 +16,10 @@ import Foundation
 /// A new case needs its two halves in `LibraryRoute+Pages.swift`: reading
 /// the value off a page in `route(of:)`, and building the page in
 /// `makePage(for:environment:)`.
+///
+/// Show All under an artist's albums lists what the artist page below it
+/// merged, so it has no value of its own: a fold returns to the artist
+/// page.
 nonisolated enum LibraryRoute: Equatable, Sendable {
     /// An album page, by the album ID, or by the song it was opened from
     /// while the album is still unknown. The reference carries what the
@@ -24,8 +28,31 @@ nonisolated enum LibraryRoute: Equatable, Sendable {
     /// so it needs no network. Two references to the same album are equal
     /// whatever their hints.
     case album(AlbumReference)
+    /// An artist page, by the artist key, with the name it showed and the
+    /// server ID it found as hints. Its model shows the library first, so
+    /// it needs no network. Two references to the same artist are equal
+    /// whatever their hints.
+    case artist(ArtistReference)
+    /// Show All under an artist's songs: the library's songs of that
+    /// artist.
+    case artistSongs(ArtistReference)
     case playlist(UUID)
     case downloads
+
+    static func == (lhs: LibraryRoute, rhs: LibraryRoute) -> Bool {
+        switch (lhs, rhs) {
+        case let (.album(lhs), .album(rhs)):
+            lhs == rhs
+        case let (.artist(lhs), .artist(rhs)), let (.artistSongs(lhs), .artistSongs(rhs)):
+            lhs.key == rhs.key
+        case let (.playlist(lhs), .playlist(rhs)):
+            lhs == rhs
+        case (.downloads, .downloads):
+            true
+        default:
+            false
+        }
+    }
 }
 
 /// How far a page was scrolled: the first row at the top of the visible

@@ -162,6 +162,44 @@ struct RouteReplayTests {
     }
 
     @Test
+    func `An artist page and its songs are rebuilt by key and the album list is not`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let reference = ArtistReference(name: "Lantern Choir", serverID: "ar-1")
+        let artistPage = ArtistDetailViewController(reference: reference, environment: environment)
+        let route = try #require(LibraryRoutePages.route(of: artistPage))
+        #expect(route == .artist(reference))
+        let rebuilt = try #require(
+            LibraryRoutePages.makePage(for: route, environment: environment) as? ArtistDetailViewController,
+        )
+        #expect(rebuilt.reference == reference)
+
+        let songs = SongsViewController(environment: environment, artist: reference)
+        let songsRoute = try #require(LibraryRoutePages.route(of: songs))
+        #expect(songsRoute == .artistSongs(reference))
+        let rebuiltSongs = try #require(
+            LibraryRoutePages.makePage(for: songsRoute, environment: environment) as? SongsViewController,
+        )
+        #expect(rebuiltSongs.artist == reference)
+
+        #expect(LibraryRoutePages.route(of: SongsViewController(environment: environment)) == nil)
+        let albumList = ArtistAlbumListViewController(
+            title: "Albums",
+            section: .albums,
+            albums: [],
+            environment: environment,
+            artistKey: reference.key,
+        )
+        #expect(LibraryRoutePages.route(of: albumList) == nil)
+
+        // A spelling or an ID the page learned later keeps it the same page.
+        let respelled = ArtistReference(key: reference.key, name: "LANTERN CHOIR", serverID: nil)
+        #expect(LibraryRoute.artist(respelled) == .artist(reference))
+        #expect(LibraryRoute.artist(reference) != .artistSongs(reference))
+        #expect(LibraryRoute.artist(reference) != .artist(ArtistReference(name: "Paper Lanterns")))
+    }
+
+    @Test
     func `A scrolled list keeps the same row at the top at another width`() throws {
         let page = RowsViewController(rowHeight: 44, rowCount: 100)
         let navigationController = UINavigationController(rootViewController: page)
@@ -297,6 +335,37 @@ struct RootSwapNavigationTests {
         let sidebarAlbums = mainController.contentNavigationController(for: .albums)
         let rebuilt = try #require(sidebarAlbums.topViewController as? AlbumDetailViewController)
         #expect(rebuilt.album.id == "al-9")
+    }
+
+    @Test
+    func `An artist page and its songs survive a fold and an unfold`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let mainController = MainController(environment: environment)
+        mainController.loadViewIfNeeded()
+
+        mainController.transitionToMode(.compact)
+        let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
+        tabBar.selectRootDestination(.albums)
+        let tabAlbums = try #require(tabBar.navigationController(for: .albums, creating: true))
+        let reference = ArtistReference(name: "Lantern Choir")
+        let artistPage = ArtistDetailViewController(reference: reference, environment: environment)
+        let songsPage = SongsViewController(environment: environment, artist: reference)
+        tabAlbums.pushViewController(artistPage, animated: false)
+        tabAlbums.pushViewController(songsPage, animated: false)
+
+        mainController.transitionToMode(.relaxed)
+        let sidebarAlbums = mainController.contentNavigationController(for: .albums)
+        #expect(sidebarAlbums.viewControllers.count == 3)
+        let sidebarArtist = try #require(sidebarAlbums.viewControllers.dropFirst().first as? ArtistDetailViewController)
+        #expect(sidebarArtist.reference.key == reference.key)
+        let sidebarSongs = try #require(sidebarAlbums.topViewController as? SongsViewController)
+        #expect(sidebarSongs.artist?.key == reference.key)
+
+        mainController.transitionToMode(.compact)
+        #expect(tabAlbums.viewControllers.count == 3)
+        #expect(tabAlbums.viewControllers.dropFirst().first === artistPage)
+        #expect(tabAlbums.topViewController === songsPage)
     }
 
     @Test
