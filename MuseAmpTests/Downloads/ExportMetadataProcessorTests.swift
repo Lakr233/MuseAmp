@@ -473,7 +473,9 @@ struct ExportMetadataProcessorTests {
 struct DownloadArtworkProcessorTimeoutTests {
     /// Asserts the timeout does not wait for the work, rather than a
     /// wall-clock bound: on a loaded CI runner the utility-QoS timer itself
-    /// can start seconds late.
+    /// can start seconds late. The flag is read after the test resumes, and
+    /// on a starved runner that resume has come more than 5 s after the
+    /// timeout, so the work runs far longer than any such delay.
     @Test
     func `overall timeout returns promptly for non-cooperative work`() async {
         let workFinished = OSAllocatedUnfairLock(initialState: false)
@@ -482,15 +484,17 @@ struct DownloadArtworkProcessorTimeoutTests {
             try await DownloadArtworkProcessor.withOverallTimeout(seconds: 0.05) {
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     DispatchQueue.global(qos: .utility).async {
-                        Thread.sleep(forTimeInterval: 5)
+                        Thread.sleep(forTimeInterval: 60)
                         workFinished.withLock { $0 = true }
                         continuation.resume()
                     }
                 }
             }
             Issue.record("Expected timeout")
-        } catch {
+        } catch DownloadArtworkProcessor.ProcessingError.exportTimedOut {
             #expect(!workFinished.withLock { $0 })
+        } catch {
+            Issue.record("Expected a timeout, got \(error)")
         }
     }
 
