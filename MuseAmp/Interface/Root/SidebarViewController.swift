@@ -261,8 +261,9 @@ final class SidebarViewController: UIViewController {
         notificationObservers.append(observer)
     }
 
-    /// Downloads shows only while the download queue has tasks, so the item
-    /// comes and goes as the queue fills and empties.
+    /// Downloads shows while the download queue has tasks or its page is open
+    /// (`isDownloadsListed`), so the item comes as the queue fills and goes
+    /// once the queue is empty and the page is left.
     private func observeDownloadTasks() {
         environment.downloadManager.tasksPublisher
             .map { !$0.isEmpty }
