@@ -95,6 +95,36 @@ struct LibrarySearchIndexUpdateTests {
     }
 
     @Test
+    func `a search that read lyrics before they changed does not keep the old lines`() async throws {
+        let source = FakeLibrarySearchSource(
+            tracks: [searchTrack("t1", title: "Quiet")],
+            lyrics: ["t1": "[00:01.00]rain on the old roof"],
+        )
+        let engine = await makeReadyEngine(source)
+        // An older search reads the old lyrics and stops there.
+        let gate = source.holdNextLyricsRead(of: "t1")
+        let older = Task { try await engine.search(searchQuery("rain"), scope: .lyrics) }
+        #expect(await eventually { gate.isHolding })
+
+        source.setLyrics("[00:01.00]rain on the new roof", for: "t1")
+        engine.handle(LibraryChange(lyricsTrackIDs: ["t1"]))
+        #expect(await eventually { await lyricLines(engine, "new roof") == ["rain on the new roof"] })
+
+        // It finishes after the change; later searches show the new lines.
+        gate.open()
+        _ = try await older.value
+        #expect(await lyricLines(engine, "rain") == ["rain on the new roof"])
+    }
+
+    private func lyricLines(_ engine: LibrarySearchEngine, _ text: String) async -> [String] {
+        let results = try? await engine.search(searchQuery(text), scope: .lyrics)
+        return results?.section(.lyrics)?.rows.flatMap { row -> [String] in
+            guard case let .lyrics(hit) = row else { return [] }
+            return hit.best.lines.filter(\.isMatch).map(\.text.text)
+        } ?? []
+    }
+
+    @Test
     func `removed lyrics stop matching`() async {
         let source = FakeLibrarySearchSource(
             tracks: [searchTrack("t1", title: "Quiet")],

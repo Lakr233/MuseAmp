@@ -173,6 +173,32 @@ final class SearchSessionTests {
     }
 
     @Test
+    func `a search cancelled by a library change never replaces the newer answer`() async {
+        let session = await makeSession()
+        // The first search stops while it reads the lyrics of its hit.
+        let gate = source.holdNextLyricsRead(of: "t1")
+        session.updateText("rain", isComposing: false)
+        #expect(await eventually { gate.isHolding })
+
+        // The song is renamed: the session searches again and shows it.
+        source.upsert(searchTrack("t1", title: "Rainy Night", artist: "Local Band", album: "Weather"))
+        engine?.handle(LibraryChange(updatedTrackIDs: ["t1"]))
+        #expect(await settle(session) { _ in self.songTitles(session) == ["Rainy Night"] })
+
+        // The cancelled search finishes late with the old title.
+        gate.open()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(songTitles(session) == ["Rainy Night"])
+    }
+
+    private func songTitles(_ session: SearchSession) -> [String] {
+        session.state.sections.first { $0.kind == .songs }?.rows.compactMap { row in
+            guard case let .song(hit) = row else { return nil }
+            return hit.title.text
+        } ?? []
+    }
+
+    @Test
     func `clearing stops everything and returns to All`() async {
         let session = await makeSession()
         session.updateText("rain", isComposing: false)

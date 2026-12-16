@@ -380,7 +380,11 @@ private extension SearchSession {
             guard let results = try? await engine.search(query, scope: scope) else {
                 return
             }
-            guard let self, generation == queryGeneration, scope == state.scope, forcedState != "loading" else {
+            // A newer search of the same query (after a library change or a
+            // title setting change) replaced this one; it may finish first.
+            guard let self, !Task.isCancelled, generation == queryGeneration, scope == state.scope,
+                  forcedState != "loading"
+            else {
                 return
             }
             local = results

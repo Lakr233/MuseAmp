@@ -49,7 +49,13 @@ actor LibrarySearchEngine {
     /// 5); the index then skips them entirely.
     private let includesArtists: Bool
 
-    private var index = LibrarySearchIndex.empty
+    private var index = LibrarySearchIndex.empty {
+        didSet { indexGeneration &+= 1 }
+    }
+
+    /// Bumped by every snapshot installed, so a search that started on an
+    /// older one does not keep the lyric lines it read.
+    private var indexGeneration = 0
     private var workTask: Task<Void, Never>?
     private var needsBuild = false
     /// A read failed: the next `prepare()` builds again (SEARCH_DESIGN 4.3).
@@ -116,6 +122,7 @@ actor LibrarySearchEngine {
             try Task.checkCancellation()
         }
         let snapshot = index
+        let generation = indexGeneration
         guard snapshot.state != .empty else {
             return .empty
         }
@@ -126,7 +133,11 @@ actor LibrarySearchEngine {
             source: source,
             cachedLines: displayLines,
         )
-        rememberDisplayLines(outcome.loadedLines)
+        // Lines read for an older snapshot may predate a change that has
+        // since dropped them from the cache.
+        if generation == indexGeneration {
+            rememberDisplayLines(outcome.loadedLines)
+        }
         return outcome.results
     }
 

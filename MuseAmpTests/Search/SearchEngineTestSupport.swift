@@ -15,6 +15,7 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
     private var lyricsByTrackID: [String: String] = [:]
     private var failsReads = false
     private var fullReadCount = 0
+    private var lyricsGates: [String: LyricsReadGate] = [:]
 
     init(tracks: [AudioTrackRecord] = [], lyrics: [String: String] = [:], playlists: [Playlist] = []) {
         trackList = tracks
@@ -60,6 +61,21 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
 
     var fullReads: Int {
         lock.withLock { fullReadCount }
+    }
+
+    /// The next read of `trackID`'s lyrics waits until the gate opens; later
+    /// reads do not. The read returns the lyrics stored when it began.
+    func holdNextLyricsRead(of trackID: String) -> LyricsReadGate {
+        let gate = LyricsReadGate()
+        lock.withLock { lyricsGates[trackID] = gate }
+        return gate
+    }
+
+    /// Every read of any lyrics waits until the gate opens.
+    func holdAllLyricsReads() -> LyricsReadGate {
+        let gate = LyricsReadGate(isRepeating: true)
+        lock.withLock { lyricsGates[LyricsReadGate.everyTrack] = gate }
+        return gate
     }
 
     // MARK: LibrarySearchSource
@@ -119,7 +135,15 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
     }
 
     func lyrics(for trackID: String) -> String? {
-        lock.withLock { lyricsByTrackID[trackID] }
+        let (lyrics, gate) = lock.withLock {
+            let gate = lyricsGates[trackID] ?? lyricsGates[LyricsReadGate.everyTrack]
+            if let gate, !gate.isRepeating {
+                lyricsGates[trackID] = nil
+            }
+            return (lyricsByTrackID[trackID], gate)
+        }
+        gate?.wait()
+        return lyrics
     }
 
     static func albums(from tracks: [AudioTrackRecord]) -> [AlbumGroup] {
@@ -145,6 +169,53 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
                 totalDurationSeconds: tracks.reduce(0) { $0 + $1.durationSeconds },
             )
         }
+    }
+}
+
+/// Holds a lyrics read of ``FakeLibrarySearchSource`` until opened, so a test
+/// can change the library while a search or build is in the middle of it.
+/// A held read gives up after 10 seconds, so a failing test cannot hang.
+final nonisolated class LyricsReadGate: @unchecked Sendable {
+    static let everyTrack = "*"
+
+    let isRepeating: Bool
+    private let lock = NSLock()
+    private let opened = DispatchSemaphore(value: 0)
+    private var waiting = 0
+    private var isOpen = false
+
+    init(isRepeating: Bool = false) {
+        self.isRepeating = isRepeating
+    }
+
+    /// A read is waiting at the gate.
+    var isHolding: Bool {
+        lock.withLock { waiting > 0 }
+    }
+
+    func open() {
+        let held = lock.withLock {
+            isOpen = true
+            return waiting
+        }
+        for _ in 0 ..< max(held, 1) {
+            opened.signal()
+        }
+    }
+
+    fileprivate func wait() {
+        let mustWait = lock.withLock {
+            guard !isOpen else {
+                return false
+            }
+            waiting += 1
+            return true
+        }
+        guard mustWait else {
+            return
+        }
+        _ = opened.wait(timeout: .now() + 10)
+        lock.withLock { waiting -= 1 }
     }
 }
 
