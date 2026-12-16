@@ -50,14 +50,16 @@ final class SearchStatusCell: TableBaseCell {
         $0.accessibilityIdentifier = "search.retry"
     }
 
+    private let stack = UIStackView().then {
+        $0.spacing = InterfaceStyle.Spacing.xSmall
+        $0.alignment = .center
+    }
+
     var onRetry: () -> Void = {}
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        let stack = UIStackView(arrangedSubviews: [spinner, label, retryButton]).then {
-            $0.spacing = InterfaceStyle.Spacing.xSmall
-            $0.alignment = .center
-        }
+        [spinner, label, retryButton].forEach(stack.addArrangedSubview)
         contentView.addSubview(stack)
         stack.snp.makeConstraints { make in
             make.centerX.equalToSuperview()
@@ -71,6 +73,8 @@ final class SearchStatusCell: TableBaseCell {
     }
 
     func configure(activity: SearchActivity) {
+        let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        stack.axis = isAccessibilitySize ? .vertical : .horizontal
         label.text = activity.message
         retryButton.isHidden = activity != .serverFailed
         if activity.isPending {
@@ -137,7 +141,9 @@ final class SearchMessageView: UIScrollView {
         let body = makeBody(for: newMessage)
         contentView.addSubview(body)
         body.snp.makeConstraints { make in
-            make.center.equalToSuperview()
+            // Beside the bars at the side of the iPhone Duo's outer display.
+            make.centerX.equalTo(contentView.safeAreaLayoutGuide)
+            make.centerY.equalToSuperview()
             make.top.greaterThanOrEqualToSuperview().inset(InterfaceStyle.Spacing.small)
             make.leading.greaterThanOrEqualTo(contentView.safeAreaLayoutGuide).inset(InterfaceStyle.Spacing.large)
         }

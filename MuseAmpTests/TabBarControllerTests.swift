@@ -28,6 +28,20 @@ struct TabBarControllerTests {
     }
 
     @Test
+    func `The selected tab is not selected again`() throws {
+        guard #available(iOS 18.0, *) else { return }
+        let sandbox = TestLibrarySandbox()
+        let tabBar = TabBarController(environment: sandbox.makeEnvironment())
+        tabBar.loadViewIfNeeded()
+        let selected = try #require(tabBar.selectedTab ?? tabBar.tabs.first)
+        tabBar.selectedTab = selected
+        let other = try #require(tabBar.tabs.last)
+
+        #expect(!tabBar.tabBarController(tabBar, shouldSelectTab: selected))
+        #expect(tabBar.tabBarController(tabBar, shouldSelectTab: other))
+    }
+
+    @Test
     func `Reselecting a nested tab pops to root then scrolls to top`() {
         let sandbox = TestLibrarySandbox()
         let tabBar = TabBarController(environment: sandbox.makeEnvironment())

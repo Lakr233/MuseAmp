@@ -95,6 +95,10 @@ final class SearchViewController: UIViewController {
     /// consumed would swallow a later, user-driven appearance.
     private var automaticFocusSuppressedUntil: Date = .distantPast
     private var hasAppeared = false
+    private var isPresentingSearch = false
+    /// UIKit focuses the field again right after the presentation of the
+    /// search controller, also when a row was chosen in the meantime.
+    private var refusesFocus = false
     /// Command-F arrived before the screen did.
     private var focusesFieldOnAppearance = false
     /// The other layout scrolled the results since this one showed them.
@@ -178,6 +182,10 @@ final class SearchViewController: UIViewController {
             focusField(selectingText: true)
             return
         }
+        // A query from the other layout.
+        if session.state.query != nil {
+            activateSearchController()
+        }
         guard automaticFocusSuppressedUntil.timeIntervalSinceNow <= 0 else {
             AppLog.info(self, "viewDidAppear skipping automatic search field focus after a layout swap")
             return
@@ -190,6 +198,8 @@ final class SearchViewController: UIViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         hasAppeared = false
+        isPresentingSearch = false
+        refusesFocus = false
     }
 
     override func viewDidLayoutSubviews() {
@@ -208,13 +218,15 @@ final class SearchViewController: UIViewController {
               previousTraitCollection.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
               || previousTraitCollection.accessibilityContrast != traitCollection.accessibilityContrast
         else { return }
-        reconfigureVisibleContent()
+        // The rows get the new traits after this screen does.
+        Task { @MainActor [weak self] in self?.reconfigureVisibleContent() }
     }
 
     // MARK: - Setup
 
     private func configureSearchController() {
         searchController.searchResultsUpdater = self
+        searchController.delegate = self
         searchController.obscuresBackgroundDuringPresentation = false
         searchController.searchBar.delegate = self
         searchController.searchBar.placeholder = String(localized: "Songs, Albums, Artists, Lyrics")
@@ -324,7 +336,15 @@ final class SearchViewController: UIViewController {
         session.selectScope(scope)
     }
 
+    /// With a query the field takes the place of the title. This does not
+    /// bring up the keyboard.
+    private func activateSearchController() {
+        guard !searchController.isActive else { return }
+        searchController.isActive = true
+    }
+
     func runHistoryEntry(_ query: String) {
+        activateSearchController()
         searchController.searchBar.text = query
         session.updateText(query, isComposing: false)
         session.commit()
@@ -332,6 +352,7 @@ final class SearchViewController: UIViewController {
     }
 
     func dismissKeyboard() {
+        refusesFocus = isPresentingSearch
         searchController.searchBar.resignFirstResponder()
     }
 
@@ -362,6 +383,7 @@ final class SearchViewController: UIViewController {
     }
 
     private func focusField(selectingText: Bool) {
+        refusesFocus = false
         automaticFocusSuppressedUntil = .distantPast
         searchController.searchBar.becomeFirstResponder()
         if selectingText {
@@ -658,6 +680,22 @@ final class SearchViewController: UIViewController {
 
 // MARK: - Search field
 
+extension SearchViewController: UISearchControllerDelegate {
+    func willPresentSearchController(_: UISearchController) {
+        isPresentingSearch = true
+    }
+
+    func didPresentSearchController(_: UISearchController) {
+        isPresentingSearch = false
+        Task { @MainActor [weak self] in self?.refusesFocus = false }
+    }
+
+    func willDismissSearchController(_: UISearchController) {
+        isPresentingSearch = false
+        refusesFocus = false
+    }
+}
+
 extension SearchViewController: UISearchResultsUpdating, UISearchBarDelegate {
     func updateSearchResults(for searchController: UISearchController) {
         // A layout that is being replaced may still report its empty field.
@@ -667,6 +705,10 @@ extension SearchViewController: UISearchResultsUpdating, UISearchBarDelegate {
             searchBar.text ?? "",
             isComposing: searchBar.searchTextField.markedTextRange != nil,
         )
+    }
+
+    func searchBarShouldBeginEditing(_: UISearchBar) -> Bool {
+        !refusesFocus
     }
 
     func searchBarSearchButtonClicked(_: UISearchBar) {

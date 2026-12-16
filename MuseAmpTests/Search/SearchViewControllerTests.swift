@@ -107,6 +107,21 @@ struct SearchViewControllerTests {
     }
 
     @Test
+    func `A section in both scopes loses its header in its own`() async throws {
+        try await withSearchScreen { controller, _ in
+            controller.render(makeState([lyricsSection()]))
+            controller.resultsTableView.layoutIfNeeded()
+            #expect(controller.resultsTableView.headerView(forSection: 0) != nil)
+
+            var state = makeState([lyricsSection()])
+            state.scope = .lyrics
+            controller.render(state)
+            controller.resultsTableView.layoutIfNeeded()
+            #expect(controller.resultsTableView.headerView(forSection: 0) == nil)
+        }
+    }
+
+    @Test
     func `Artist rows wait for the artist scope`() async throws {
         let artists = SearchResultSection(kind: .artists, rows: [artistRow()], canShowAll: false)
         try await withSearchScreen { controller, _ in
@@ -217,6 +232,25 @@ struct SearchViewControllerTests {
         #expect(SearchLyricsPassageView.keepingMatchVisible(
             short, font: .rowSubtitle, width: 260, lineLimit: 2,
         ) == short)
+    }
+
+    // MARK: - Focus
+
+    /// UIKit focuses the field once more at the end of the presentation.
+    @Test
+    func `A row chosen while the field opens keeps the keyboard away`() async throws {
+        try await withSearchScreen { controller, _ in
+            let searchBar = controller.searchController.searchBar
+            #expect(controller.searchBarShouldBeginEditing(searchBar))
+
+            controller.willPresentSearchController(controller.searchController)
+            controller.dismissKeyboard()
+            controller.didPresentSearchController(controller.searchController)
+            #expect(!controller.searchBarShouldBeginEditing(searchBar))
+
+            await waitUntil { controller.searchBarShouldBeginEditing(searchBar) }
+            #expect(controller.searchBarShouldBeginEditing(searchBar))
+        }
     }
 
     // MARK: - Layout changes
