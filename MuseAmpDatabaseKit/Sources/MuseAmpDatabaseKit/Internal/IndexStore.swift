@@ -22,12 +22,14 @@ struct IndexStore {
     private let logger: DatabaseLogger
     let knownKeysCache = KnownCreditKeysCache()
     let artworkFileExists: @Sendable (String) -> Bool
-    /// False when the version 2 tables could not be created or migrated
-    /// for a reason other than damage. Writes then touch only the columns
-    /// every build knows, reads use the slower path, and the next launch
-    /// tries again.
-    private(set) var browseEnabled: Bool
-    private(set) var browseSetupError: (any Error)?
+    /// False while the version 2 tables cannot be created or migrated for
+    /// a reason other than damage. Writes then touch only the columns every
+    /// build knows, reads use the slower path, and the background pass tries
+    /// again. Shared by every copy of the store.
+    private let browseFlag = BrowseEnabledFlag()
+    var browseEnabled: Bool {
+        browseFlag.value
+    }
 
     /// Opens the file and creates the tables of every version. Throws only
     /// when the tables older builds know cannot be created.
@@ -39,15 +41,12 @@ struct IndexStore {
         try database.createTable(Self.metaTableName, of: MetaRow.self)
         do {
             try Self.createBrowseTables(in: database)
-            browseEnabled = true
-            browseSetupError = nil
+            browseFlag.value = true
         } catch {
             if Self.isDamage(error) || database.isAlreadyCorrupted() {
                 throw error
             }
             logger.error("IndexStore", "browse tables unavailable, keeping the version 1 path error=\(error.localizedDescription)")
-            browseEnabled = false
-            browseSetupError = error
         }
     }
 
@@ -71,9 +70,15 @@ struct IndexStore {
         return error.code == .Corrupt || error.code == .NotADatabase
     }
 
-    mutating func disableBrowse(_ error: any Error) {
-        browseEnabled = false
-        browseSetupError = error
+    func disableBrowse() {
+        browseFlag.value = false
+    }
+
+    /// Tries the version 2 setup that bootstrap deferred once more.
+    func retryBrowseSetup() throws {
+        try Self.createBrowseTables(in: database)
+        _ = try migrateBrowse()
+        browseFlag.value = true
     }
 
     var maintainer: BrowseIndexMaintainer {
@@ -86,6 +91,15 @@ struct IndexStore {
     func migrate() throws -> SchemaMigrationReport {
         let migrator = SchemaMigrator(metaTable: Self.metaTableName, steps: Self.migrationSteps)
         return try migrator.migrate(database)
+    }
+
+    /// Runs the schema steps and stamps the current format.
+    func migrateBrowse() throws -> SchemaMigrationReport {
+        let migration = try migrate()
+        if try formatVersion() != DatabaseFormat.indexFormatVersion {
+            try setMeta(String(DatabaseFormat.indexFormatVersion), for: "format_version")
+        }
+        return migration
     }
 
     static let migrationSteps: [SchemaMigrationStep] = [

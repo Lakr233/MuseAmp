@@ -74,3 +74,13 @@ final class BrowseIndexStatus: @unchecked Sendable {
         lock.unlock()
     }
 }
+
+final class BrowseEnabledFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+
+    var value: Bool {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}

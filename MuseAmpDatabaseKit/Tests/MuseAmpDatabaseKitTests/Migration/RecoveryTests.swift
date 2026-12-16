@@ -103,7 +103,7 @@ struct RecoveryTests {
     }
 
     @Test
-    func `an index that cannot take the upgrade stays on schema 1 and keeps working`() async throws {
+    func `an index that cannot take the upgrade keeps working on schema 1, then upgrades on a retry`() async throws {
         let fixture = try DatabaseIntegrityFixture()
         defer { try? fixture.cleanup() }
         try LibraryFixture.v1.install(into: fixture.paths)
@@ -114,6 +114,7 @@ struct RecoveryTests {
         database.close()
 
         let manager = await fixture.makeManager()
+        manager.browseRetryDelay = 0.05
         try await manager.initialize()
         #expect(manager.recoveryReport.indexUpgradeDeferred)
         #expect(manager.recoveryReport.indexRecreated == false)
@@ -128,6 +129,17 @@ struct RecoveryTests {
 
         let store = try manager.testIndexStore
         #expect(try store.schemaVersion() == 1)
+        #expect(try fixture.frozenRows() == rows)
+
+        // Once the obstacle is gone, the retry that pass scheduled finishes
+        // the upgrade in this session and Artists fills.
+        try WCDBSwift.Database(at: fixture.paths.indexDatabaseURL.path).exec(StatementDropView().drop(view: "albums"))
+        for _ in 0 ..< 200 where manager.browseIndexState != .ready {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(manager.browseIndexState == .ready)
+        #expect(try manager.artists().rows.isEmpty == false)
+        #expect(try store.schemaVersion() == 2)
         #expect(try fixture.frozenRows() == rows)
     }
 

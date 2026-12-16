@@ -83,6 +83,9 @@ public final class DatabaseManager: @unchecked Sendable {
     @DatabaseActor var browseMaintenanceTask: Task<Void, Error>?
     /// Rows per background batch; tests lower it to get several batches.
     nonisolated(unsafe) var browseBatchSize = 500
+    /// Wait before the next try at a deferred index upgrade; doubles per
+    /// failure, up to 30 minutes.
+    nonisolated(unsafe) var browseRetryDelay: TimeInterval = 30
 
     /// What bootstrap had to repair. Read after `initialize()`.
     public var recoveryReport: DatabaseRecoveryReport {
@@ -254,26 +257,23 @@ public final class DatabaseManager: @unchecked Sendable {
 
     /// Opens and migrates the index. Damage sets the file aside and starts
     /// an empty index marked for a rebuild; any other failure of the
-    /// version 2 upgrade keeps the file on the version 1 path and tries
-    /// again at the next launch.
+    /// version 2 upgrade keeps the file on the version 1 path, and the
+    /// background pass tries again.
     private func openIndexStore(report: inout DatabaseRecoveryReport) throws -> IndexStore {
         let url = paths.indexDatabaseURL
         logger.info("DatabaseManager", "index database path=\(url.path) exists=\(FileManager.default.fileExists(atPath: url.path))")
         do {
-            var store = try IndexStore(databaseURL: url, logger: logger, artworkFileExists: cacheCoordinator.hasArtwork)
+            let store = try IndexStore(databaseURL: url, logger: logger, artworkFileExists: cacheCoordinator.hasArtwork)
             if store.browseEnabled {
                 do {
-                    let migration = try store.migrate()
+                    let migration = try store.migrateBrowse()
                     logger.info("DatabaseManager", "index migrated stamp=\(migration.stampBefore.map(String.init) ?? "nil")->\(migration.stampAfter) maxSeen=\(migration.maxSeenBefore.map(String.init) ?? "nil") regressed=\(migration.regressed) steps=\(migration.stepsRun)")
-                    if try store.formatVersion() != DatabaseFormat.indexFormatVersion {
-                        try store.setMeta(String(DatabaseFormat.indexFormatVersion), for: "format_version")
-                    }
                 } catch {
                     if IndexStore.isDamage(error) || store.database.isAlreadyCorrupted() {
                         throw error
                     }
-                    logger.error("DatabaseManager", "index upgrade deferred to the next launch error=\(error.localizedDescription)")
-                    store.disableBrowse(error)
+                    logger.error("DatabaseManager", "index upgrade deferred error=\(error.localizedDescription)")
+                    store.disableBrowse()
                 }
             }
             if !store.browseEnabled {
