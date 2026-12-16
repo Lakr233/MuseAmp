@@ -206,7 +206,7 @@ struct RouteReplayTests {
             // Half way into the first row, as read off a page that had all
             // its rows. The one row there now is too short to scroll.
             ScrollPositionKeeper.restore(.row(IndexPath(row: 0, section: 0), scrolledPast: 150), in: page)
-            try await Task.sleep(for: .milliseconds(500))
+            try await Task.sleep(for: .milliseconds(300))
             #expect(tableView.contentOffset.y == -tableView.adjustedContentInset.top)
 
             page.rowCount = 20

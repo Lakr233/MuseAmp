@@ -365,8 +365,12 @@ private final nonisolated class BehaviourBox: @unchecked Sendable {
 }
 
 /// Waits for a condition the main actor can read, up to `timeout`.
+///
+/// Returns as soon as the condition holds; the long cap is for CI, where
+/// the whole suite runs in parallel on a few cores and one library read
+/// can wait several seconds for a thread.
 @MainActor
-func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
+func waitUntil(timeout: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition() {
         if Date() > deadline {

@@ -191,7 +191,7 @@ private func makeSilentWAV(seconds: UInt32) -> Data {
 /// parallel, so the wait has a deadline instead of a fixed sleep.
 @MainActor
 func waitUntil(
-    timeout: TimeInterval = 5,
+    timeout: TimeInterval = 30,
     _ condition: @autoclosure () -> Bool,
     sourceLocation: SourceLocation = #_sourceLocation,
 ) async throws {

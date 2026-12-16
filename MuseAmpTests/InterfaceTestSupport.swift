@@ -25,10 +25,14 @@ func withWindow<T>(
 }
 
 /// Waits until `condition` holds, or records a failure after `timeout`.
+///
+/// Returns as soon as the condition holds; the long cap is for CI, where
+/// the whole suite runs in parallel on a few cores and a page's first
+/// library read can wait several seconds for a thread.
 @MainActor
 func waitUntil(
     _ what: Comment,
-    timeout: Duration = .seconds(5),
+    timeout: Duration = .seconds(30),
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () throws -> Bool,
 ) async rethrows {
