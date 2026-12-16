@@ -216,6 +216,9 @@ final class SearchSessionTests {
         let session = await makeSession()
         session.updateText("rain", isComposing: false)
 
+        // The failure may come before the rows: it waits only for the
+        // server delay, while the rows wait for the engine.
+        #expect(await settle(session) { _ in self.rowIDs(session, .songs) == [.song("t1")] })
         #expect(await settle(session) { $0.activity == .serverFailed })
         #expect(rowIDs(session, .songs) == [.song("t1")])
         #expect(availability.finishedRequests == [false])
@@ -231,6 +234,7 @@ final class SearchSessionTests {
         let session = await makeSession()
         session.updateText("rain", isComposing: false)
 
+        #expect(await settle(session) { _ in self.rowIDs(session, .serverAlbums) == [.serverAlbum("stored-1")] })
         #expect(await settle(session) { $0.activity == .serverFailed })
         #expect(rowIDs(session, .serverAlbums) == [.serverAlbum("stored-1")])
     }
