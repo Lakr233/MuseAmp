@@ -213,7 +213,7 @@ final class ArtistDetailViewController: MediaDetailViewController {
         snapshot.appendItems([.header], toSection: .header)
 
         switch state.content {
-        case .items, .empty:
+        case .tracks, .empty:
             if !artist.ownAlbums.isEmpty {
                 snapshot.appendSections([.albums])
                 snapshot.appendItems([.title(.albums), .shelf(.albums)], toSection: .albums)
@@ -248,7 +248,7 @@ final class ArtistDetailViewController: MediaDetailViewController {
         // it is (UI 8, rule 4).
         AnchoredSnapshotApplier.apply(snapshot, to: dataSource, in: tableView, topItem: .header)
         hasAppliedInitialData = true
-        if wasShowingMessage, state.content == .items {
+        if wasShowingMessage, state.content == .tracks {
             UIAccessibility.post(notification: .layoutChanged, argument: nil)
         }
     }

@@ -128,7 +128,7 @@ struct ArtistMergeTests {
         let stub = ArtistServerEntry(artistID: "ar-1", name: "周杰伦")
         let artist = resolve(library: nil, server: [stub], stubs: [record("al-qi", "七里香", year: 2004)])
         #expect(artist.ownAlbums.map(\.id) == ["al-qi"])
-        #expect(artist.hasContent)
+        #expect(artist.hasRows)
         #expect(!artist.isPlayable, "nothing is downloaded")
     }
 

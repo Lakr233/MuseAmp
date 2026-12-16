@@ -201,10 +201,6 @@ nonisolated struct ResolvedArtist: Hashable, Sendable {
         name.nilIfEmpty ?? reference.name.nilIfEmpty ?? String(localized: "Unknown Artist")
     }
 
-    var hasContent: Bool {
-        !ownAlbums.isEmpty || !appearsOn.isEmpty || !songs.isEmpty
-    }
-
     /// Play and Shuffle need a song in the library.
     var isPlayable: Bool {
         songCount > 0
