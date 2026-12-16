@@ -23,6 +23,23 @@ struct LibrarySortOrderBrowseTests {
     }
 
     @Test
+    func `the launch pass both apps start rebuilds a recovered index`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let paths = LibraryPaths(baseDirectory: sandbox.baseDirectory)
+        try paths.ensureDirectoriesExist()
+        // Not a database: bootstrap sets it aside and marks a new index for
+        // a rebuild, which only this pass runs.
+        try Data(repeating: 0x5A, count: 8192).write(to: paths.indexDatabaseURL)
+        let database = try sandbox.makeDatabase()
+        let manager = database.databaseManager
+        #expect(manager.recoveryReport.indexRecreated)
+        #expect(manager.browseIndexState != .ready)
+
+        await database.startBrowseIndexMaintenance().value
+        #expect(manager.browseIndexState == .ready)
+    }
+
+    @Test
     func `lists load from the kit in the preference's order`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()

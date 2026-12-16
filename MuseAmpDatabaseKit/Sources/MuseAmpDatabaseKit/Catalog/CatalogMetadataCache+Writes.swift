@@ -500,7 +500,7 @@ extension CatalogMetadataCache {
             guard let existing else {
                 return .unchanged
             }
-            if isOlder(requestedAt, than: existing.fetchedAtValue) {
+            if isOlder(requestedAt, than: existing.fetchedAt) {
                 return .ignoredOlderAnswer
             }
             try db.update(
@@ -509,7 +509,7 @@ extension CatalogMetadataCache {
                 with: [CatalogEntityState.notFound.rawValue, requestedAt.timeIntervalSince1970],
                 where: Row.serverKeyProperty == server.rawValue && Row.idProperty == id,
             )
-            return existing.stateValue == CatalogEntityState.notFound.rawValue ? .unchanged : .written
+            return existing.state == CatalogEntityState.notFound.rawValue ? .unchanged : .written
         }
     }
 }

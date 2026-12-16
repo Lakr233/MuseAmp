@@ -32,7 +32,7 @@ nonisolated enum AlbumItem: Hashable {
 /// library, the catalog cache and the server through `LibraryResolver`, so
 /// an album known on the device opens without a network.
 @MainActor
-class AlbumDetailViewController: MediaDetailViewController {
+class AlbumDetailViewController: CatalogPageViewController {
     let reference: AlbumReference
     let environment: AppEnvironment
     let apiClient: APIClient
@@ -63,12 +63,6 @@ class AlbumDetailViewController: MediaDetailViewController {
     /// The last header content applied, so equal content skips the cell.
     private var shownHeader: MediaHeaderContent?
     private var shownAvailability: CatalogAvailability?
-    private lazy var pullToRefresh: UIRefreshControl = {
-        let control = UIRefreshControl()
-        control.addAction(UIAction { [weak self] _ in self?.model.refresh() }, for: .valueChanged)
-        return control
-    }()
-
     private var cancellables: Set<AnyCancellable> = []
 
     var dataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem>!
@@ -85,12 +79,7 @@ class AlbumDetailViewController: MediaDetailViewController {
             monitor: environment.serverAvailability,
         )
         album = Self.catalogAlbum(for: model.state.album, environment: environment)
-        super.init(tableStyle: .grouped)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
+        super.init(pageModel: model, heldCellTypes: [AlbumTrackCell.self], tableStyle: .grouped)
     }
 
     override func viewDidLoad() {
@@ -116,25 +105,6 @@ class AlbumDetailViewController: MediaDetailViewController {
         apply(model.state)
         model.start()
         observeDownloadTasks()
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleAccessibilityFocus(_:)),
-            name: UIAccessibility.elementFocusedNotification,
-            object: nil,
-        )
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleLibraryDidSync(_:)),
-            name: .libraryDidSync,
-            object: nil,
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDidBecomeActive),
-            name: UIApplication.didBecomeActiveNotification,
-            object: nil,
-        )
 
         LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
             LibraryUI.reconfigureAllItems(in: self?.dataSource)
@@ -148,55 +118,13 @@ class AlbumDetailViewController: MediaDetailViewController {
         }
     }
 
-    @MainActor deinit {
-        NotificationCenter.default.removeObserver(self, name: .libraryDidSync, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIAccessibility.elementFocusedNotification, object: nil)
-    }
-
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadStateUI()
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        model.setVisible(true)
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        model.setVisible(false)
-    }
-
-    @objc private func handleLibraryDidSync(_ notification: Notification) {
+    override func libraryDidSync() {
         refreshDownloadStateUI()
-        model.libraryDidChange(notification.userInfo?[AppNotificationUserInfoKey.libraryChange] as? LibraryChange)
-    }
-
-    @objc private func handleDidBecomeActive() {
-        model.appDidBecomeActive()
-    }
-
-    /// VoiceOver inside the rows holds updates, so the focused row does not
-    /// move or change under the listener (UI 8, rule 3).
-    @objc private func handleAccessibilityFocus(_ notification: Notification) {
-        let focused = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? UIView
-        let isInRows = focused.map { view in
-            var current: UIView? = view
-            while let candidate = current, candidate !== tableView {
-                if candidate is AlbumTrackCell {
-                    return true
-                }
-                current = candidate.superview
-            }
-            return false
-        } ?? false
-        if isInRows {
-            model.beginHolding(.accessibilityFocus)
-        } else {
-            model.endHolding(.accessibilityFocus)
-        }
     }
 
     func refreshDownloadStateUI() {
@@ -302,7 +230,11 @@ class AlbumDetailViewController: MediaDetailViewController {
         title = album.attributes.name
         refreshNavBarMenu()
         let changedDownloads = updateDownloadTasks(from: environment.downloadManager.tasksPublisher.value)
-        updatePullToRefresh(state)
+        updatePullToRefresh(
+            canRefresh: !state.album.reference.isLocalOnly
+                && (state.album.albumID.map(\.isKnownAlbumID) ?? (state.album.reference.songID != nil))
+                && state.album.availability != .notConfigured,
+        )
         let previousAvailability = shownAvailability
         shownAvailability = state.album.availability
 
@@ -394,19 +326,6 @@ class AlbumDetailViewController: MediaDetailViewController {
         tableView.estimatedRowHeight = 48
         tableView.sectionHeaderTopPadding = 0
         configureDetailTableView(backgroundColor: .systemBackground)
-    }
-
-    /// Pull to refresh exists on pages with a server album (UI 8, rule 8).
-    private func updatePullToRefresh(_ state: AlbumPageModel.State) {
-        let album = state.album
-        let hasServerAlbum = !album.reference.isLocalOnly
-            && (album.albumID.map(\.isKnownAlbumID) ?? (album.reference.songID != nil))
-            && album.availability != .notConfigured
-        if hasServerAlbum, tableView.refreshControl == nil {
-            tableView.refreshControl = pullToRefresh
-        } else if !hasServerAlbum, tableView.refreshControl != nil, !pullToRefresh.isRefreshing {
-            tableView.refreshControl = nil
-        }
     }
 
     // MARK: - Header and footer

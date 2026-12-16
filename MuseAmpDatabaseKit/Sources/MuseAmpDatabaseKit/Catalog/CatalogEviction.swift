@@ -139,10 +139,10 @@ extension CatalogMetadataCache {
         let threshold = clock().timeIntervalSince1970 - limits.unusedRetention
         var deleted = 0
         deleted += try deleteRows(CatalogAlbumRow.self, db: db) { row in
-            row.accessedAt < threshold && !shield.albumIDs.contains(row.albumID)
+            row.accessedAt < threshold && !shield.albumIDs.contains(row.id)
         }
         deleted += try deleteRows(CatalogSongRow.self, db: db) { row in
-            row.accessedAt < threshold && !shield.songIDs.contains(row.songID)
+            row.accessedAt < threshold && !shield.songIDs.contains(row.id)
         }
         deleted += try deleteRows(CatalogArtistRow.self, db: db) { row in
             row.accessedAt < threshold
@@ -162,10 +162,10 @@ extension CatalogMetadataCache {
         }
         var deleted = 0
         if let target = target(count: counts.albums, cap: limits.maximumAlbums) {
-            deleted += try trim(CatalogAlbumRow.self, to: target, db: db) { shield.albumIDs.contains($0.albumID) }
+            deleted += try trim(CatalogAlbumRow.self, to: target, db: db) { shield.albumIDs.contains($0.id) }
         }
         if let target = target(count: counts.songs, cap: limits.maximumSongs) {
-            deleted += try trim(CatalogSongRow.self, to: target, db: db) { shield.songIDs.contains($0.songID) }
+            deleted += try trim(CatalogSongRow.self, to: target, db: db) { shield.songIDs.contains($0.id) }
         }
         if let target = target(count: counts.artists, cap: limits.maximumArtists) {
             deleted += try trim(CatalogArtistRow.self, to: target, db: db) { _ in false }
@@ -175,18 +175,18 @@ extension CatalogMetadataCache {
 
     /// Deletes the least recently read unprotected rows until `target` remain
     /// (or only protected rows are left).
-    private func trim<Row: CatalogServerScopedRow & CatalogEvictableRow>(
+    private func trim<Row: CatalogEvictableRow>(
         _: Row.Type,
         to target: Int,
         db: WCDBSwift.Database,
-        isProtected: (Row.Key) -> Bool,
+        isProtected: (CatalogEvictionKey) -> Bool,
     ) throws -> Int {
         let keys = try Row.evictionKeys(db: db)
         var excess = keys.count - target
         guard excess > 0 else {
             return 0
         }
-        var victims: [Row.Key] = []
+        var victims: [CatalogEvictionKey] = []
         for key in keys.sorted(by: { $0.accessedAt < $1.accessedAt }) where excess > 0 && !isProtected(key) {
             victims.append(key)
             excess -= 1
@@ -195,19 +195,19 @@ extension CatalogMetadataCache {
         return victims.count
     }
 
-    private func deleteRows<Row: CatalogServerScopedRow & CatalogEvictableRow>(
+    private func deleteRows<Row: CatalogEvictableRow>(
         _: Row.Type,
         db: WCDBSwift.Database,
-        where shouldDelete: (Row.Key) -> Bool,
+        where shouldDelete: (CatalogEvictionKey) -> Bool,
     ) throws -> Int {
         let victims = try Row.evictionKeys(db: db).filter(shouldDelete)
         try delete(Row.self, keys: victims, db: db)
         return victims.count
     }
 
-    private func delete<Row: CatalogServerScopedRow & CatalogEvictableRow>(
+    private func delete<Row: CatalogEvictableRow>(
         _: Row.Type,
-        keys: [Row.Key],
+        keys: [CatalogEvictionKey],
         db: WCDBSwift.Database,
     ) throws {
         let byServer = Dictionary(grouping: keys, by: \.serverKey)
@@ -316,25 +316,15 @@ struct CatalogEvictionKey: Hashable {
     let state: Int
     /// 0 when never fetched.
     let fetchedAt: Double
-
-    var albumID: String {
-        id
-    }
-
-    var songID: String {
-        id
-    }
 }
 
-protocol CatalogEvictableRow {
-    typealias Key = CatalogEvictionKey
-    static func evictionKeys(db: WCDBSwift.Database) throws -> [CatalogEvictionKey]
-    /// Deletes these rows and what hangs off them (track and album lists).
+/// Deletes these rows and what hangs off them (track and album lists).
+protocol CatalogEvictableRow: CatalogServerScopedRow {
     static func delete(ids: [String], server: String, db: WCDBSwift.Database) throws
 }
 
-extension CatalogServerScopedRow {
-    static func readEvictionKeys(db: WCDBSwift.Database) throws -> [CatalogEvictionKey] {
+extension CatalogEvictableRow {
+    static func evictionKeys(db: WCDBSwift.Database) throws -> [CatalogEvictionKey] {
         let rows = try db.getRows(
             on: [serverKeyProperty, idProperty, accessedAtProperty, stateProperty, fetchedAtProperty],
             fromTable: tableName,
@@ -355,10 +345,6 @@ extension CatalogServerScopedRow {
 }
 
 extension CatalogAlbumRow: CatalogEvictableRow {
-    static func evictionKeys(db: WCDBSwift.Database) throws -> [CatalogEvictionKey] {
-        try readEvictionKeys(db: db)
-    }
-
     static func delete(ids: [String], server: String, db: WCDBSwift.Database) throws {
         try db.delete(fromTable: tableName, where: Properties.serverKey == server && Properties.albumID.in(ids))
         try db.delete(
@@ -373,20 +359,12 @@ extension CatalogAlbumRow: CatalogEvictableRow {
 }
 
 extension CatalogSongRow: CatalogEvictableRow {
-    static func evictionKeys(db: WCDBSwift.Database) throws -> [CatalogEvictionKey] {
-        try readEvictionKeys(db: db)
-    }
-
     static func delete(ids: [String], server: String, db: WCDBSwift.Database) throws {
         try db.delete(fromTable: tableName, where: Properties.serverKey == server && Properties.songID.in(ids))
     }
 }
 
 extension CatalogArtistRow: CatalogEvictableRow {
-    static func evictionKeys(db: WCDBSwift.Database) throws -> [CatalogEvictionKey] {
-        try readEvictionKeys(db: db)
-    }
-
     static func delete(ids: [String], server: String, db: WCDBSwift.Database) throws {
         try db.delete(fromTable: tableName, where: Properties.serverKey == server && Properties.artistID.in(ids))
         try db.delete(
