@@ -136,12 +136,7 @@ extension SearchViewController {
     private func showInAlbum(_ track: AudioTrackRecord) {
         session.commit()
         dismissKeyboard()
-        menus.albumNavigation.pushAlbumDetail(
-            songID: track.trackID,
-            albumID: track.albumID,
-            albumName: track.albumTitle,
-            artistName: track.artistName,
-        )
+        menus.navigator.open(.album(AlbumReference(track: track)))
     }
 
     private func playlistMenu(for playlistID: UUID) -> UIMenu {

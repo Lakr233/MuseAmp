@@ -38,9 +38,15 @@ enum ProgressActionPresenter {
         let alert = AlertProgressIndicatorViewController(title: .init(title), message: .init(message))
         viewController.present(alert, animated: true)
 
-        let updateMessage: @Sendable (String) -> Void = { [weak alert] newMessage in
-            Task { @MainActor [weak alert] in
-                alert?.progressContext.purpose(message: newMessage)
+        // Only a main-actor closure captures the alert, so the compiler never
+        // has to prove the alert class Sendable: that proof failed in builds
+        // where this file was compiled in a small batch.
+        let showMessage: @MainActor @Sendable (String) -> Void = { [weak alert] newMessage in
+            alert?.progressContext.purpose(message: newMessage)
+        }
+        let updateMessage: @Sendable (String) -> Void = { newMessage in
+            Task { @MainActor in
+                showMessage(newMessage)
             }
         }
 

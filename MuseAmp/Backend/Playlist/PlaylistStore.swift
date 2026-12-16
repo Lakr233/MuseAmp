@@ -149,40 +149,30 @@ final class PlaylistStore {
         }
     }
 
-    func refreshSongs(in playlistID: UUID, using apiClient: APIClient) async -> Int {
+    /// Refreshes the playlist's songs from `fetchSongs`, which answers fresh
+    /// server songs by ID (the library resolver: bounded, shared requests,
+    /// answers recorded). Songs without an answer keep their entry.
+    func refreshSongs(
+        in playlistID: UUID,
+        fetchSongs: ([String]) async -> [String: CatalogSong],
+    ) async -> Int {
         reload(ids: [playlistID])
         guard let currentPlaylist = playlist(for: playlistID), !currentPlaylist.songs.isEmpty else {
             return 0
         }
 
-        let songs = currentPlaylist.songs
-        let fetched: [String: PlaylistEntry] = await withTaskGroup(of: (String, PlaylistEntry?).self) { group in
-            for entry in songs {
-                group.addTask {
-                    guard let catalogSong = try? await apiClient.song(id: entry.trackID) else {
-                        return (entry.trackID, nil)
-                    }
-                    let refreshed = PlaylistEntry(
-                        trackID: catalogSong.id,
-                        title: catalogSong.attributes.name,
-                        artistName: catalogSong.attributes.artistName,
-                        albumID: catalogSong.relationships?.albums?.data.first?.id,
-                        albumTitle: catalogSong.attributes.albumName,
-                        artworkURL: catalogSong.attributes.artwork?.url,
-                        durationMillis: catalogSong.attributes.durationInMillis,
-                        trackNumber: catalogSong.attributes.trackNumber,
-                    )
-                    return (entry.trackID, refreshed)
-                }
-            }
-
-            var results: [String: PlaylistEntry] = [:]
-            for await (trackID, refreshed) in group {
-                if let refreshed {
-                    results[trackID] = refreshed
-                }
-            }
-            return results
+        let answers = await fetchSongs(currentPlaylist.songs.map(\.trackID))
+        let fetched: [String: PlaylistEntry] = answers.mapValues { catalogSong in
+            PlaylistEntry(
+                trackID: catalogSong.id,
+                title: catalogSong.attributes.name,
+                artistName: catalogSong.attributes.artistName,
+                albumID: catalogSong.relationships?.albums?.data.first?.id,
+                albumTitle: catalogSong.attributes.albumName,
+                artworkURL: catalogSong.attributes.artwork?.url,
+                durationMillis: catalogSong.attributes.durationInMillis,
+                trackNumber: catalogSong.attributes.trackNumber,
+            )
         }
 
         var updatedCount = 0

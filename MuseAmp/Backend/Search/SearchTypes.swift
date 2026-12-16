@@ -114,28 +114,6 @@ nonisolated struct AlbumSearchHit: Hashable, Sendable {
     let artist: HighlightedText
 }
 
-/// An artist as search and navigation name it. The library branch owns the
-/// shared declaration (`LibraryReferences.swift`, DATA 11.1); when that file
-/// lands, this one is deleted and the call sites stay as they are.
-nonisolated struct ArtistReference: Hashable, Sendable {
-    /// `ArtistIdentity` key; "" for an unknown artist.
-    let key: String
-    /// Spelling to display.
-    let name: String
-    /// The artist's ID on the current server, when known.
-    let serverID: String?
-
-    init(key: String, name: String, serverID: String?) {
-        self.key = key
-        self.name = name
-        self.serverID = serverID
-    }
-
-    init(name: String, serverID: String? = nil) {
-        self.init(key: ArtistIdentity.key(for: name), name: name, serverID: serverID)
-    }
-}
-
 nonisolated struct ArtistSearchHit: Hashable, Sendable {
     let artist: ArtistReference
     let name: HighlightedText

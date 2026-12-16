@@ -357,20 +357,16 @@ extension SearchViewController {
         case .moreLyrics:
             break
         case let .serverSong(hit):
-            menus.albumNavigation.pushAlbumDetail(forCatalogSong: hit.song)
+            menus.navigator.open(.album(AlbumReference(song: hit.song)))
         case let .serverAlbum(hit):
-            menus.albumNavigation.pushAlbumDetail(album: hit.album)
+            menus.navigator.open(.album(AlbumReference(album: hit.album)))
         case let .serverArtist(hit):
             openArtist(hit.artist)
         }
     }
 
     func openAlbum(_ album: AlbumGroup) {
-        menus.albumNavigation.pushAlbumDetail(
-            albumID: album.albumID,
-            albumName: album.albumTitle,
-            artistName: album.artistName,
-        )
+        menus.navigator.open(.album(AlbumReference(album: album)))
     }
 
     func openPlaylist(_ playlistID: UUID) {

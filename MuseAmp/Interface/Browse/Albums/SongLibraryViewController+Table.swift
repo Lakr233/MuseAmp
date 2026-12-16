@@ -46,11 +46,7 @@ extension SongLibraryViewController {
     }
 
     func openAlbum(_ album: AlbumGroup) {
-        menus.albumNavigation.pushAlbumDetail(
-            albumID: album.albumID,
-            albumName: album.albumTitle,
-            artistName: album.artistName,
-        )
+        menus.navigator.open(.album(AlbumReference(album: album)))
     }
 
     func playbackTracksForVisibleList() -> [PlaybackTrack] {

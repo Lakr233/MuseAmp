@@ -17,6 +17,10 @@ final class AppEnvironment {
     let metadataReader: EmbeddedMetadataReader
     let lyricsCacheStore: LyricsCacheStore
     let networkMonitor: NetworkMonitor
+    /// Offline versus unreachable, shared by album pages and search.
+    let serverAvailability: ServerAvailabilityMonitor
+    /// Every album page reads through it: library, stored data, server.
+    let libraryResolver: LibraryResolver
     let playlistStore: PlaylistStore
     let downloadStore: DownloadStore
     let downloadManager: DownloadManager
@@ -66,6 +70,18 @@ final class AppEnvironment {
         playlistStore = PlaylistStore(database: libraryDatabase)
         downloadStore = DownloadStore(database: libraryDatabase, paths: paths)
         networkMonitor = NetworkMonitor()
+        let catalogClient = apiClient
+        let serverAvailability = ServerAvailabilityMonitor(
+            network: networkMonitor,
+            hasConfiguredServer: { catalogClient.hasConfiguredServer },
+        )
+        self.serverAvailability = serverAvailability
+        libraryResolver = LibraryResolver(
+            database: databaseManager,
+            catalog: databaseManager.catalogCache,
+            apiClient: catalogClient,
+            availability: serverAvailability,
+        )
         let screenAwakeCoordinator = ScreenAwakeCoordinator()
         self.screenAwakeCoordinator = screenAwakeCoordinator
         downloadManager = DownloadManager(
