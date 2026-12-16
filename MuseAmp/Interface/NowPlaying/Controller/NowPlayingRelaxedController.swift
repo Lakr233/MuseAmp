@@ -84,14 +84,23 @@ class NowPlayingRelaxedController: NowPlayingBaseViewController {
             installDismissDragRegion()
         #endif
         hideTitlebarScrollEdgeEffects()
+        showPanel(for: controlIslandViewModel.selectedContentSelector, animated: false)
     }
 
     override func handleContentSelectorChange(_ selector: NowPlayingControlIslandViewModel.ContentSelector) {
+        showPanel(for: selector, animated: true)
+    }
+
+    /// The artwork always has its own column here, so selecting it, which
+    /// only the compact layout does, leaves the right panel as it is.
+    private func showPanel(for selector: NowPlayingControlIslandViewModel.ContentSelector, animated: Bool) {
         switch selector {
-        case .lyrics, .artwork:
-            switchRightPanel(to: .lyrics, animated: true)
+        case .artwork:
+            break
+        case .lyrics:
+            switchRightPanel(to: .lyrics, animated: animated)
         case .queue:
-            switchRightPanel(to: .queue, animated: true)
+            switchRightPanel(to: .queue, animated: animated)
         }
     }
 

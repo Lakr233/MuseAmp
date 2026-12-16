@@ -41,7 +41,9 @@ class NowPlayingBaseViewController: UIViewController {
             self?.currentPresentation.currentTrack?.artworkURL
         },
     )
-    let controlIslandViewModel = NowPlayingControlIslandViewModel()
+    /// Holds the selected page. The root passes the same one to the compact
+    /// and the relaxed controller, so a fold keeps the page that was open.
+    let controlIslandViewModel: NowPlayingControlIslandViewModel
     lazy var playlistMenuProvider = AddToPlaylistMenuProvider(
         playlistStore: environment.playlistStore,
         viewController: self,
@@ -79,8 +81,12 @@ class NowPlayingBaseViewController: UIViewController {
         false
     }
 
-    init(environment: AppEnvironment) {
+    init(
+        environment: AppEnvironment,
+        controlIslandViewModel: NowPlayingControlIslandViewModel = NowPlayingControlIslandViewModel(),
+    ) {
         self.environment = environment
+        self.controlIslandViewModel = controlIslandViewModel
         super.init(nibName: nil, bundle: nil)
     }
 
