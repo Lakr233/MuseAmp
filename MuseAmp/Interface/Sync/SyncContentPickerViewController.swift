@@ -98,7 +98,7 @@ final class SyncContentPickerViewController: UIViewController {
         let navigationController = UINavigationController(rootViewController: self)
         navigationController.navigationBar.prefersLargeTitles = false
         navigationController.modalPresentationStyle = .formSheet
-        presenter.present(navigationController, animated: true)
+        presenter.presentOnTop(navigationController, animated: true)
     }
 
     override func viewDidLoad() {

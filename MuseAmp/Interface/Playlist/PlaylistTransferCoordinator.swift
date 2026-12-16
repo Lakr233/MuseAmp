@@ -26,7 +26,7 @@ final class PlaylistTransferCoordinator: NSObject {
         )
         picker.delegate = self
         picker.allowsMultipleSelection = false
-        viewController.present(picker, animated: true)
+        viewController.presentOnTop(picker, animated: true)
     }
 
     func handleImportedFile(_ url: URL) {
@@ -145,7 +145,7 @@ private extension PlaylistTransferCoordinator {
                 }
             }
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 
     func importAsNewPlaylist(
@@ -178,7 +178,7 @@ private extension PlaylistTransferCoordinator {
         }
         let navigationController = UINavigationController(rootViewController: picker)
         navigationController.modalPresentationStyle = .formSheet
-        viewController.present(navigationController, animated: true)
+        viewController.presentOnTop(navigationController, animated: true)
     }
 
     func merge(

@@ -30,7 +30,7 @@ final class ServerProfileImportCoordinator: NSObject {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, subsonicType])
         picker.delegate = self
         picker.allowsMultipleSelection = false
-        viewController.present(picker, animated: true)
+        viewController.presentOnTop(picker, animated: true)
     }
 
     func presentImportConfirmation(forFileURL url: URL) {

@@ -36,11 +36,14 @@ enum ProgressActionPresenter {
         onFailure: @MainActor @escaping (Error) -> Void = { _ in },
     ) {
         let alert = AlertProgressIndicatorViewController(title: .init(title), message: .init(message))
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
 
-        let updateMessage: @Sendable (String) -> Void = { [weak alert] newMessage in
-            Task { @MainActor [weak alert] in
-                alert?.progressContext.purpose(message: newMessage)
+        let applyMessage: @MainActor (String) -> Void = { [weak alert] newMessage in
+            alert?.progressContext.purpose(message: newMessage)
+        }
+        let updateMessage: @Sendable (String) -> Void = { newMessage in
+            Task { @MainActor in
+                applyMessage(newMessage)
             }
         }
 

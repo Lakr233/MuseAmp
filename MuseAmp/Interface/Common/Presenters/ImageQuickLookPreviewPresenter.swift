@@ -78,7 +78,7 @@ private extension ImageQuickLookPreviewPresenter {
         previewItemURL = url
         let previewController = QLPreviewController()
         previewController.dataSource = self
-        presentingViewController.present(previewController, animated: true)
+        presentingViewController.presentOnTop(previewController, animated: true)
     }
 
     func writePreviewFile(
