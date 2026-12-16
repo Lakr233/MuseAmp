@@ -28,6 +28,8 @@ final class AppEnvironment {
     let playlistCoverArtworkCache: PlaylistCoverArtworkCache
     let trackArtworkRepairService: TrackArtworkRepairService
     let screenAwakeCoordinator: ScreenAwakeCoordinator
+    let searchEngine: LibrarySearchEngine
+    let searchSession: SearchSession
 
     private var cancellables: Set<AnyCancellable> = []
     /// Serial, so title refreshes for consecutive batches never overlap.
@@ -106,6 +108,13 @@ final class AppEnvironment {
             paths: paths,
             apiClient: apiClient,
         )
+        searchEngine = LibrarySearchEngine(source: DatabaseLibrarySearchSource(databaseManager: databaseManager))
+        searchSession = SearchSession(
+            engine: searchEngine,
+            apiClient: apiClient,
+            networkMonitor: networkMonitor,
+            history: SearchHistoryStore(),
+        )
 
         refreshTrackTitleSanitizer()
         observeLibraryChanges()
@@ -147,6 +156,9 @@ final class AppEnvironment {
     }
 
     private func handleLibraryChange(_ change: LibraryChange) {
+        // Every batch, playlists and lyrics included; the engine drops what
+        // it has not indexed.
+        searchEngine.handle(change)
         if !change.artworkTrackIDs.isEmpty {
             NotificationCenter.default.post(
                 name: .artworkDidUpdate,
