@@ -75,6 +75,11 @@ public final class MusicPlayer {
 
     var isPeriodicTimeObserverSuspended = false
 
+    /// Whether sound was playing when the current audio interruption began.
+    /// Only then may the end of the interruption resume playback; any
+    /// explicit play, pause or stop in between clears it.
+    var wasPlayingBeforeInterruption = false
+
     // MARK: - Internal
 
     var playbackQueue = PlaybackQueue()
@@ -118,14 +123,12 @@ public final class MusicPlayer {
         sessionManager.configure(
             onInterruptionBegan: { [weak self] in
                 Task { @MainActor in
-                    self?.log(.warning, "audio interruption began")
-                    self?.pause()
+                    self?.handleInterruptionBegan()
                 }
             },
-            onInterruptionEndedShouldResume: { [weak self] in
+            onInterruptionEnded: { [weak self] shouldResume in
                 Task { @MainActor in
-                    self?.log(.info, "audio interruption ended; resuming playback")
-                    self?.play()
+                    self?.handleInterruptionEnded(shouldResume: shouldResume)
                 }
             },
             onRouteOldDeviceUnavailable: { [weak self] in
@@ -138,6 +141,29 @@ public final class MusicPlayer {
     }
 
     // Cleanup is handled by stop() — callers should call stop() before releasing.
+
+    // MARK: - Audio Interruptions
+
+    func handleInterruptionBegan() {
+        let wasPlaying = state == .playing || state == .buffering
+        log(.warning, "audio interruption began wasPlaying=\(wasPlaying)")
+        sessionManager.noteDeactivatedBySystem()
+        pause()
+        wasPlayingBeforeInterruption = wasPlaying
+    }
+
+    func handleInterruptionEnded(shouldResume: Bool) {
+        guard shouldResume, wasPlayingBeforeInterruption else {
+            log(
+                .info,
+                "audio interruption ended; staying paused shouldResume=\(shouldResume) wasPlaying=\(wasPlayingBeforeInterruption)",
+            )
+            wasPlayingBeforeInterruption = false
+            return
+        }
+        log(.info, "audio interruption ended; resuming playback")
+        play()
+    }
 
     // MARK: - Internal Helpers
 

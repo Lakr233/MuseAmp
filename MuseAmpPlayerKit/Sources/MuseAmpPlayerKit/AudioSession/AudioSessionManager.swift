@@ -40,9 +40,15 @@ final class AudioSessionManager {
         setActive(false)
     }
 
+    /// The system turns the session off when an interruption begins, so the
+    /// next start has to turn it on again.
+    func noteDeactivatedBySystem() {
+        isActive = false
+    }
+
     func configure(
         onInterruptionBegan: @escaping @Sendable () -> Void,
-        onInterruptionEndedShouldResume: @escaping @Sendable () -> Void,
+        onInterruptionEnded: @escaping @Sendable (_ shouldResume: Bool) -> Void,
         onRouteOldDeviceUnavailable: @escaping @Sendable () -> Void,
     ) {
         #if os(iOS) || os(tvOS) || os(watchOS)
@@ -86,12 +92,9 @@ final class AudioSessionManager {
                 case .began:
                     onInterruptionBegan()
                 case .ended:
-                    if let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt {
-                        let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
-                        if options.contains(.shouldResume) {
-                            onInterruptionEndedShouldResume()
-                        }
-                    }
+                    let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                    let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
+                    onInterruptionEnded(options.contains(.shouldResume))
                 @unknown default:
                     break
                 }

@@ -318,6 +318,84 @@ struct MusicPlayerTests {
         #expect(player.sessionManager.isActive == false)
     }
 
+    // MARK: - Audio Interruptions
+
+    @Test func `interruption resumes playback that was playing when it began`() {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        player.startPlayback(items: Self.makeItems(2))
+
+        player.handleInterruptionBegan()
+        #expect(player.state == .paused)
+        #expect(player.sessionManager.isActive == false)
+
+        player.handleInterruptionEnded(shouldResume: true)
+        #expect(player.state == .playing)
+        #expect(player.sessionManager.isActive)
+        player.stop()
+    }
+
+    @Test func `interruption does not resume playback the user had paused`() {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        player.startPlayback(items: Self.makeItems(2))
+        player.pause()
+        let playCount = engine.playCallCount
+
+        player.handleInterruptionBegan()
+        player.handleInterruptionEnded(shouldResume: true)
+
+        #expect(player.state == .paused)
+        #expect(engine.playCallCount == playCount)
+        player.stop()
+    }
+
+    @Test func `interruption does not start a restored session that never played`() async {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        _ = await player.restorePlayback(
+            items: Self.makeItems(2),
+            currentIndex: 0,
+            shuffled: false,
+            repeatMode: .off,
+            currentTime: 0,
+            autoPlay: false,
+        )
+
+        player.handleInterruptionBegan()
+        player.handleInterruptionEnded(shouldResume: true)
+
+        #expect(player.state == .paused)
+        #expect(engine.playCallCount == 0)
+        player.stop()
+    }
+
+    @Test func `pausing during an interruption cancels the resume`() {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        player.startPlayback(items: Self.makeItems(2))
+
+        player.handleInterruptionBegan()
+        player.pause()
+        player.handleInterruptionEnded(shouldResume: true)
+
+        #expect(player.state == .paused)
+        player.stop()
+    }
+
+    @Test func `interruption that ends without resume clears the pending resume`() {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        player.startPlayback(items: Self.makeItems(2))
+
+        player.handleInterruptionBegan()
+        player.handleInterruptionEnded(shouldResume: false)
+        player.handleInterruptionEnded(shouldResume: true)
+
+        #expect(player.state == .paused)
+        player.stop()
+    }
+
     @Test func `end of queue notifies delegate`() {
         let engine = MockAudioPlaybackEngine()
         let player = MusicPlayer(engine: engine)

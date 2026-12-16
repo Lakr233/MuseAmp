@@ -30,6 +30,7 @@ public extension MusicPlayer {
     }
 
     func play() {
+        wasPlayingBeforeInterruption = false
         guard state != .playing else {
             log(.verbose, "play ignored because state is already playing")
             return
@@ -44,6 +45,7 @@ public extension MusicPlayer {
     }
 
     func pause() {
+        wasPlayingBeforeInterruption = false
         guard state == .playing || state == .buffering else {
             log(.verbose, "pause ignored because state=\(state)")
             return
@@ -67,6 +69,7 @@ public extension MusicPlayer {
 
     func stop() {
         log(.info, "stop requested current=\(describe(item: currentItem)) queue=\(describe(queue: queue))")
+        wasPlayingBeforeInterruption = false
         teardownObservers()
         engine.pause()
         engine.replaceCurrentItem(with: nil)
@@ -162,6 +165,7 @@ public extension MusicPlayer {
     /// on here, and nowhere else, keeps a restored but paused session from
     /// stopping other apps' audio.
     internal func startEngine() {
+        wasPlayingBeforeInterruption = false
         sessionManager.activateIfNeeded()
         engine.play()
         mediaCenterCoordinator.activateSessionIfPossible()
