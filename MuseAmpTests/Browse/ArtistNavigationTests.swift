@@ -124,6 +124,76 @@ struct ArtistNavigationTests {
         #expect(LibrarySummaryText.artistCounts(albums: 0, songs: 0).isEmpty)
     }
 
+    private static func subtitleButton(in view: UIView) -> UIButton? {
+        for subview in view.subviews {
+            if let button = subview as? UIButton, button.accessibilityIdentifier == "header.subtitle" {
+                return button
+            }
+            if let found = subtitleButton(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    @Test
+    func `the header artist is a button: one opens at a tap, several open a menu`() throws {
+        let cell = MediaHeaderCell(style: .default, reuseIdentifier: nil)
+        var opened: [String] = []
+        cell.onSubtitleLink = { opened.append($0) }
+        var content = MediaHeaderContent(
+            title: "25",
+            subtitle: "Adele",
+            subtitleLinks: [MediaHeaderLink(id: "adele", title: "Adele")],
+            detail: "",
+            artworkURL: nil,
+            placeholderSymbol: "square.stack.fill",
+            buttons: [],
+        )
+        cell.configure(content)
+        let button = try #require(Self.subtitleButton(in: cell.contentView))
+        #expect(button.isHidden == false)
+        #expect(button.configuration?.title == "Adele")
+        #expect(button.showsMenuAsPrimaryAction == false)
+        button.sendActions(for: .primaryActionTriggered)
+        #expect(opened == ["adele"])
+
+        content.subtitle = "周杰伦 & 费玉清"
+        content.subtitleLinks = [MediaHeaderLink(id: "a", title: "周杰伦"), MediaHeaderLink(id: "b", title: "费玉清")]
+        cell.configure(content)
+        #expect(button.showsMenuAsPrimaryAction)
+        let entries = button.menu?.children.compactMap { $0 as? UIMenu }.first?.children ?? []
+        #expect(entries.compactMap { ($0 as? UIAction)?.title } == ["周杰伦", "费玉清"])
+
+        content.subtitleLinks = []
+        cell.configure(content)
+        #expect(button.isHidden)
+    }
+
+    /// Nothing but the opener's hint and no server: the link needs neither
+    /// the network nor the library.
+    @Test
+    func `tapping the artist in the album header opens the artist page with no server`() async throws {
+        let environment = TestLibrarySandbox().makeEnvironment()
+        let album = CatalogAlbum(
+            id: "al-header",
+            type: "albums",
+            href: nil,
+            attributes: CatalogAlbumAttributes(artistName: "Adele", name: "25"),
+            relationships: nil,
+        )
+        let page = AlbumDetailViewController(reference: AlbumReference(album: album), environment: environment)
+        let navigation = UINavigationController(rootViewController: page)
+        try await withWindow(showing: navigation) { _ in
+            await waitUntil("the header shows the artist as a link") {
+                Self.subtitleButton(in: page.tableView)?.isHidden == false
+            }
+            Self.subtitleButton(in: page.tableView)?.sendActions(for: .primaryActionTriggered)
+            let artistPage = navigation.topViewController as? ArtistDetailViewController
+            #expect(artistPage?.reference.key == ArtistIdentity.key(for: "Adele"))
+        }
+    }
+
     @Test
     func `a round header image stays round at accessibility sizes`() {
         let cell = MediaHeaderCell(style: .default, reuseIdentifier: nil)
