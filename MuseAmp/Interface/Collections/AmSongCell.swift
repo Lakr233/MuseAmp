@@ -35,17 +35,20 @@ class AmSongCell: TableBaseCell {
     }
 
     private let titleLabel = UILabel().then {
-        $0.font = .systemFont(ofSize: 16)
+        $0.font = .rowTitle
+        $0.adjustsFontForContentSizeCategory = true
         $0.textColor = .label
     }
 
     private let subtitleLabel = UILabel().then {
-        $0.font = .systemFont(ofSize: 13)
+        $0.font = .rowSubtitle
+        $0.adjustsFontForContentSizeCategory = true
         $0.textColor = .secondaryLabel
     }
 
     private let trailingLabel = UILabel().then {
-        $0.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        $0.font = .rowTime
+        $0.adjustsFontForContentSizeCategory = true
         $0.textColor = .tertiaryLabel
         $0.textAlignment = .right
         $0.setContentHuggingPriority(.required, for: .horizontal)
@@ -67,6 +70,17 @@ class AmSongCell: TableBaseCell {
         $0.isUserInteractionEnabled = false
     }
 
+    private let textStack = UIStackView().then {
+        $0.axis = .vertical
+        $0.spacing = InterfaceStyle.Spacing.xSmall
+    }
+
+    private let row = UIStackView().then {
+        $0.axis = .horizontal
+        $0.spacing = InterfaceStyle.Spacing.small
+        $0.alignment = .center
+    }
+
     private var rowInsets = Layout.defaultRowInsets
     private var rowTopConstraint: Constraint?
     private var rowLeftConstraint: Constraint?
@@ -76,15 +90,12 @@ class AmSongCell: TableBaseCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
 
-        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel]).then {
-            $0.axis = .vertical
-            $0.spacing = InterfaceStyle.Spacing.xSmall
-        }
-        let row = UIStackView(arrangedSubviews: [artworkView, textStack, trailingLabel, downloadedIndicator]).then {
-            $0.axis = .horizontal
-            $0.spacing = InterfaceStyle.Spacing.small
-            $0.alignment = .center
-        }
+        textStack.addArrangedSubview(titleLabel)
+        textStack.addArrangedSubview(subtitleLabel)
+        row.addArrangedSubview(artworkView)
+        row.addArrangedSubview(textStack)
+        row.addArrangedSubview(trailingLabel)
+        row.addArrangedSubview(downloadedIndicator)
 
         contentView.addSubview(nowPlayingBackgroundView)
         contentView.addSubview(row)
@@ -106,12 +117,34 @@ class AmSongCell: TableBaseCell {
             rowBottomConstraint = make.bottom.equalToSuperview().inset(rowInsets.bottom).constraint
             rowRightConstraint = make.trailing.equalToSuperview().inset(rowInsets.right).constraint
         }
+        updateForContentSizeCategory()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        else { return }
+        updateForContentSizeCategory()
+    }
+
+    /// At the accessibility text sizes the title wraps once and the duration
+    /// moves under the details, so the text keeps the full width.
+    private func updateForContentSizeCategory() {
+        let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        titleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
+        trailingLabel.textAlignment = isAccessibilitySize ? .natural : .right
+        if isAccessibilitySize {
+            textStack.addArrangedSubview(trailingLabel)
+        } else {
+            row.insertArrangedSubview(trailingLabel, at: 2)
+        }
     }
 
     func configure(content: SongRowContent) {
         titleLabel.text = content.title
         subtitleLabel.text = content.subtitle
         trailingLabel.text = content.trailingText
+        trailingLabel.isHidden = content.trailingText == nil
         artworkView.configure(
             placeholder: content.placeholderIcon,
             cornerRadius: content.cornerRadius,
