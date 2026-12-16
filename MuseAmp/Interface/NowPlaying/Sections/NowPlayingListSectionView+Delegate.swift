@@ -87,7 +87,14 @@ extension NowPlayingListSectionView {
                 }
             }
 
-            return UIMenu(children: [primaryAction, secondaryAction])
+            let navigation = self?.navigationActions(queueIndex) ?? []
+            guard !navigation.isEmpty else {
+                return UIMenu(children: [primaryAction, secondaryAction])
+            }
+            return UIMenu(children: [
+                UIMenu(options: .displayInline, children: [primaryAction, secondaryAction]),
+                UIMenu(options: .displayInline, children: navigation),
+            ])
         }
     }
 

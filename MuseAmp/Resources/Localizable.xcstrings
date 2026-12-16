@@ -4835,6 +4835,22 @@
         }
       }
     },
+    "Opens the artist page for the current song" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the artist page for the current song"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开当前歌曲的艺人页面"
+          }
+        }
+      }
+    },
     "Opens the lyrics page" : {
       "localizations" : {
         "en" : {

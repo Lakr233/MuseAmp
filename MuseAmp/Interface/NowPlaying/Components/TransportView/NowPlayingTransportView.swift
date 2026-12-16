@@ -1,3 +1,4 @@
+import Combine
 import LNPopupController
 import SnapKit
 import SwifterSwift
@@ -25,6 +26,7 @@ class NowPlayingTransportView: UIView {
     let playbackTimeRowView: NowPlayingPlaybackTimeRowView
     let routePickerContainer: NowPlayingRoutePickerContainerView
 
+    /// Over the title: opens the album. Long press shows the song menu.
     let titleJumpButton: UIButton = {
         let button = UIButton(type: .system)
         button.backgroundColor = .clear
@@ -33,6 +35,23 @@ class NowPlayingTransportView: UIView {
         button.accessibilityHint = String(localized: "Opens the album page for the current song")
         return button
     }()
+
+    /// Over the artist line: opens the artist, or a menu of them when the
+    /// song names several (UI 9). At least 44 pt high, like the title's.
+    let artistJumpButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.backgroundColor = .clear
+        button.tintColor = .clear
+        button.accessibilityLabel = String(localized: "Go to Artist")
+        button.accessibilityHint = String(localized: "Opens the artist page for the current song")
+        return button
+    }()
+
+    /// The current song's artists, read when the song changes.
+    private(set) var currentArtists: [ArtistReference] = []
+    private var currentArtistsTrackID: String?
+    private var songMenu: UIMenu?
+    private var cancellables: Set<AnyCancellable> = []
 
     let progressColumn: UIStackView = {
         let stackView = UIStackView()
@@ -70,6 +89,15 @@ class NowPlayingTransportView: UIView {
         backgroundColor = .clear
         setupLayout()
         titleJumpButton.addTarget(self, action: #selector(navigateToCurrentAlbum), for: .touchUpInside)
+        artistJumpButton.addTarget(self, action: #selector(navigateToCurrentArtist), for: .touchUpInside)
+        playbackController.$snapshot
+            .map(\.currentTrack)
+            .removeDuplicates { $0?.id == $1?.id && $0?.artistName == $1?.artistName }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] track in
+                self?.loadArtists(for: track)
+            }
+            .store(in: &cancellables)
     }
 
     @available(*, unavailable)
@@ -82,7 +110,9 @@ class NowPlayingTransportView: UIView {
     }
 
     func setSongMenu(_ menu: UIMenu?) {
+        songMenu = menu
         titleJumpButton.menu = menu
+        updateArtistButton()
     }
 
     func setAnimationsSuspended(_ suspended: Bool) {
@@ -124,6 +154,7 @@ class NowPlayingTransportView: UIView {
     private func setupLayout() {
         addSubview(titleView)
         addSubview(titleJumpButton)
+        addSubview(artistJumpButton)
 
         progressColumn.addArrangedSubview(progressTrackView)
         progressColumn.addArrangedSubview(playbackTimeRowView)
@@ -148,8 +179,20 @@ class NowPlayingTransportView: UIView {
             make.top.equalToSuperview().offset(Layout.verticalInset).priority(NowPlayingArtworkLayout.contentPriority)
             make.leading.trailing.equalToSuperview().priority(.high)
         }
+        // The title's target reaches up into the inset and the artist's
+        // down into the gap before the progress bar, so each is at least
+        // 44 pt high; they meet between the two lines.
         titleJumpButton.snp.makeConstraints { make in
-            make.edges.equalTo(titleView)
+            make.leading.trailing.equalTo(titleView)
+            make.top.equalTo(titleView).offset(-Layout.verticalInset)
+            make.bottom.equalTo(titleView.artistLabel.snp.top).offset(-2)
+            make.height.greaterThanOrEqualTo(Layout.buttonSize).priority(.high)
+        }
+        artistJumpButton.snp.makeConstraints { make in
+            make.leading.trailing.equalTo(titleView)
+            make.top.equalTo(titleJumpButton.snp.bottom)
+            make.bottom.greaterThanOrEqualTo(titleView.snp.bottom).priority(.high)
+            make.height.greaterThanOrEqualTo(Layout.buttonSize).priority(.high)
         }
         progressTrackView.snp.makeConstraints { make in
             make.height.equalTo(8)
@@ -171,31 +214,65 @@ class NowPlayingTransportView: UIView {
 
     @objc func navigateToCurrentAlbum() {
         guard let track = environment.playbackController.snapshot.currentTrack,
-              let ownerViewController = parentViewController,
               let mainController = window?.rootViewController as? MainController
         else {
             return
         }
+        mainController.openFromNowPlaying(.album(AlbumReference(playbackTrack: track)))
+    }
 
-        // Push once the popup has closed, instead of after a fixed delay.
-        let pushAlbum = { [weak mainController] in
-            guard let mainController else { return }
-            let navigationController: UINavigationController? = if mainController.currentLayoutMode == .compact {
-                mainController.compactTabBarController.selectedViewController as? UINavigationController
-            } else {
-                mainController.activeContentNavigationController
-            }
-            guard let navigationController else { return }
-            LibraryNavigator.open(
-                .album(AlbumReference(playbackTrack: track)),
-                in: navigationController,
-                environment: mainController.environment,
-            )
-        }
-        guard let container = ownerViewController.popupPresentationContainer else {
-            pushAlbum()
+    @objc func navigateToCurrentArtist() {
+        guard currentArtists.count == 1, let artist = currentArtists.first else {
             return
         }
-        container.closePopup(animated: true, completion: pushAlbum)
+        openArtist(artist)
+    }
+
+    private func openArtist(_ artist: ArtistReference) {
+        guard let mainController = window?.rootViewController as? MainController else {
+            return
+        }
+        mainController.openFromNowPlaying(.artist(artist))
+    }
+
+    private func loadArtists(for track: PlaybackTrack?) {
+        currentArtistsTrackID = track?.id
+        currentArtists = []
+        updateArtistButton()
+        guard let track else {
+            return
+        }
+        let resolver = environment.libraryResolver
+        Task { @MainActor [weak self] in
+            let artists = await resolver.artistReferences(forTrackID: track.id, fallbackArtistName: track.artistName)
+            guard let self, currentArtistsTrackID == track.id else {
+                return
+            }
+            currentArtists = artists
+            updateArtistButton()
+        }
+    }
+
+    /// One artist opens at a tap and keeps the song menu for a long press;
+    /// several open a menu at a tap, with the song menu below them.
+    private func updateArtistButton() {
+        artistJumpButton.isEnabled = !currentArtists.isEmpty
+        artistJumpButton.isAccessibilityElement = !currentArtists.isEmpty
+        guard currentArtists.count > 1 else {
+            artistJumpButton.showsMenuAsPrimaryAction = false
+            artistJumpButton.menu = songMenu
+            return
+        }
+        let entries = currentArtists.map { artist in
+            UIAction(title: artist.name, image: UIImage(systemName: ArtistMenuProvider.symbol)) { [weak self] _ in
+                self?.openArtist(artist)
+            }
+        }
+        var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: entries)]
+        if let songMenu {
+            children.append(UIMenu(options: .displayInline, children: songMenu.children))
+        }
+        artistJumpButton.menu = UIMenu(title: String(localized: "Go to Artist"), children: children)
+        artistJumpButton.showsMenuAsPrimaryAction = true
     }
 }

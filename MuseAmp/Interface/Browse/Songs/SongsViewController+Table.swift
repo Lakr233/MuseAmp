@@ -65,6 +65,14 @@ extension SongsViewController {
                 showInAlbum: { [weak self] in
                     self?.menus.navigator.open(.album(AlbumReference(songRow: track)))
                 },
+                goToArtist: ArtistMenuProvider.goToArtist(
+                    forTrackID: track.trackID,
+                    artistName: track.artistName,
+                    excluding: artist?.key,
+                    environment: environment,
+                ) { [weak self] artist in
+                    self?.menus.navigator.open(.artist(artist))
+                },
                 exportItems: { [weak self] in
                     guard let self else { return [] }
                     return [track.exportItem(paths: environment.paths)]

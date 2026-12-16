@@ -342,6 +342,13 @@ extension DownloadsViewController: UITableViewDelegate {
                     showInAlbum: { [weak self] in
                         self?.openAlbum(for: task)
                     },
+                    goToArtist: ArtistMenuProvider.goToArtist(
+                        forTrackID: task.trackID,
+                        artistName: task.artistName,
+                        environment: environment,
+                    ) { [weak self] artist in
+                        self?.menus.navigator.open(.artist(artist))
+                    },
                     primaryActions: primaryActions,
                     destructiveActions: [cancelAction],
                 ),

@@ -54,6 +54,13 @@ extension SongLibraryViewController {
         ) { [weak self] _ in
             self?.openAlbum(album)
         }
+        let goToArtist = ArtistMenuProvider.goToArtist(
+            forAlbumID: album.albumID,
+            artistName: album.artistName,
+            environment: environment,
+        ) { [weak self] artist in
+            self?.menus.navigator.open(.artist(artist))
+        }
 
         let exportAction = UIAction(
             title: String(localized: "Export"),
@@ -90,7 +97,7 @@ extension SongLibraryViewController {
         ) {
             sections.append(playbackSection)
         }
-        if let openSection = MenuSectionProvider.inline([openAlbumAction, exportAction]) {
+        if let openSection = MenuSectionProvider.inline([openAlbumAction, goToArtist, exportAction]) {
             sections.append(openSection)
         }
         sections.append(UIMenu(options: .displayInline, children: [copyMenu]))

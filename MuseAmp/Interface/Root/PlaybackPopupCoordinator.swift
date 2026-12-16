@@ -559,6 +559,14 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
                         environment: environment,
                     )
                 },
+                goToArtist: ArtistMenuProvider.goToArtist(
+                    forTrackID: track.id,
+                    artistName: track.artistName,
+                    environment: environment,
+                ) { [weak self] artist in
+                    guard let self, let navigationController = activeNavigationController() else { return }
+                    LibraryNavigator.open(.artist(artist), in: navigationController, environment: environment)
+                },
                 primaryActions: playbackMenuProvider.songPrimaryActions(
                     trackProvider: { [weak self] in
                         self?.environment.playbackController.snapshot.currentTrack
