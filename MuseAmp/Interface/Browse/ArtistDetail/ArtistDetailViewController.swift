@@ -33,13 +33,6 @@ nonisolated enum ArtistItem: Hashable {
 /// without a network; server albums merge in when they arrive.
 @MainActor
 final class ArtistDetailViewController: MediaDetailViewController {
-    /// Covers in a shelf before Show All; the songs list shows the
-    /// resolver's first eight.
-    static let shelfLimit = 12
-    /// Show All appears from this many albums on, about two screens of
-    /// covers on a phone.
-    static let showAllThreshold = 6
-
     let reference: ArtistReference
     let environment: AppEnvironment
     let model: ArtistPageModel
@@ -55,8 +48,6 @@ final class ArtistDetailViewController: MediaDetailViewController {
     private var playbackRowsToken = 0
     private var shownHeader: MediaHeaderContent?
     private var hasAppliedInitialData = false
-    /// The album list Show All pushed, kept in step with the page.
-    weak var shownAlbumList: ArtistAlbumListViewController?
     private var cancellables: Set<AnyCancellable> = []
 
     private lazy var pullToRefresh: UIRefreshControl = {
@@ -191,7 +182,6 @@ final class ArtistDetailViewController: MediaDetailViewController {
         if previous.songCount != artist.songCount || previous.isInLibrary != artist.isInLibrary || playbackRowsToken == 0 {
             refreshPlaybackRows()
         }
-        shownAlbumList?.update(albums: albums(for: shownAlbumList?.section ?? .albums))
 
         guard dataSource != nil else {
             return
@@ -371,8 +361,8 @@ final class ArtistDetailViewController: MediaDetailViewController {
             ) as? MediaSectionTitleCell else {
                 return UITableViewCell()
             }
-            cell.configure(title: Self.title(for: section), showsShowAll: showsShowAll(section))
-            cell.onShowAll = { [weak self] in self?.showAll(section) }
+            cell.configure(title: Self.title(for: section), showsShowAll: section == .songs && artist.songCount > artist.songs.count)
+            cell.onShowAll = { [weak self] in self?.showAllSongs() }
             return cell
 
         case let .shelf(section):
@@ -432,19 +422,8 @@ final class ArtistDetailViewController: MediaDetailViewController {
         }
     }
 
-    private func showsShowAll(_ section: ArtistSection) -> Bool {
-        switch section {
-        case .albums, .appearsOn:
-            albums(for: section).count >= Self.showAllThreshold
-        case .songs:
-            artist.songCount > artist.songs.count
-        case .header, .status:
-            false
-        }
-    }
-
     func shelfItems(for section: ArtistSection) -> [AlbumShelfItem] {
-        albums(for: section).prefix(Self.shelfLimit).map { album in
+        albums(for: section).map { album in
             AlbumShelfItem(
                 album: album,
                 detail: Self.shelfDetail(for: album, in: section),
@@ -455,7 +434,7 @@ final class ArtistDetailViewController: MediaDetailViewController {
 
     /// The year under an artist's own album; the album artist under one it
     /// appears on.
-    static func shelfDetail(for album: ResolvedArtistAlbum, in section: ArtistSection) -> String {
+    private static func shelfDetail(for album: ResolvedArtistAlbum, in section: ArtistSection) -> String {
         if section == .appearsOn {
             return album.artistName.nilIfEmpty ?? String(localized: "Unknown Artist")
         }
@@ -483,30 +462,13 @@ final class ArtistDetailViewController: MediaDetailViewController {
         menus.navigator.open(.album(album.reference))
     }
 
-    private func showAll(_ section: ArtistSection) {
-        switch section {
-        case .albums, .appearsOn:
-            let list = ArtistAlbumListViewController(
-                title: section == .appearsOn
-                    ? String(localized: "Appears On")
-                    : String(localized: "Albums"),
-                section: section,
-                albums: albums(for: section),
-                environment: environment,
-                artistKey: reference.key,
-            )
-            shownAlbumList = list
-            navigationController?.pushViewController(list, animated: true)
-        case .songs:
-            let songs = SongsViewController(environment: environment, artist: ArtistReference(
-                key: reference.key,
-                name: artist.displayName,
-                serverID: artist.serverArtistIDs.first,
-            ))
-            navigationController?.pushViewController(songs, animated: true)
-        case .header, .status:
-            break
-        }
+    private func showAllSongs() {
+        let songs = SongsViewController(environment: environment, artist: ArtistReference(
+            key: reference.key,
+            name: artist.displayName,
+            serverID: artist.serverArtistIDs.first,
+        ))
+        navigationController?.pushViewController(songs, animated: true)
     }
 
     /// Fills `playbackRows` off the main thread; a newer read wins.

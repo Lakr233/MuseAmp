@@ -140,7 +140,7 @@ struct RouteReplayTests {
     }
 
     @Test
-    func `An artist page and its songs are rebuilt by key and the album list is not`() throws {
+    func `An artist page and its songs are rebuilt by key`() throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let reference = ArtistReference(name: "Lantern Choir", serverID: "ar-1")
@@ -161,14 +161,6 @@ struct RouteReplayTests {
         #expect(rebuiltSongs.artist == reference)
 
         #expect(LibraryRoutePages.route(of: SongsViewController(environment: environment)) == nil)
-        let albumList = ArtistAlbumListViewController(
-            title: "Albums",
-            section: .albums,
-            albums: [],
-            environment: environment,
-            artistKey: reference.key,
-        )
-        #expect(LibraryRoutePages.route(of: albumList) == nil)
 
         // A spelling or an ID the page learned later keeps it the same page.
         let respelled = ArtistReference(key: reference.key, name: "LANTERN CHOIR", serverID: nil)

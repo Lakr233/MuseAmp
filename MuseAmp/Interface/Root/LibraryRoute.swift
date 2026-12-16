@@ -16,10 +16,6 @@ import Foundation
 /// A new case needs its two halves in `LibraryRoute+Pages.swift`: reading
 /// the value off a page in `route(of:)`, and building the page in
 /// `makePage(for:environment:)`.
-///
-/// Show All under an artist's albums lists what the artist page below it
-/// merged, so it has no value of its own: a fold returns to the artist
-/// page.
 nonisolated enum LibraryRoute: Equatable, Sendable {
     /// An album page, by the album ID, or by the song it was opened from
     /// while the album is still unknown. The reference carries what the
