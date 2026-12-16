@@ -29,84 +29,6 @@ nonisolated enum SidebarItem: Hashable {
     case playlist(UUID)
 }
 
-// MARK: - SidebarPlaylistCell
-
-private final class SidebarPlaylistCell: UICollectionViewListCell {
-    static let coverSideLength: CGFloat = 28
-
-    private static let coverSize = CGSize(width: coverSideLength, height: coverSideLength)
-    private static let spacerImage: UIImage = UIGraphicsImageRenderer(size: coverSize).image { _ in }
-    private static let defaultPlaceholder: UIImage = .avatar
-
-    let coverImageView = UIImageView()
-    private(set) var representedPlaylistID: UUID?
-    private var isCoverImageViewConfigured = false
-    private weak var internalImageView: UIImageView?
-
-    func applyPlaylist(name: String, coverImage: UIImage?, playlistID: UUID) {
-        representedPlaylistID = playlistID
-        var content = UIListContentConfiguration.sidebarCell()
-        content.text = name
-        content.image = Self.spacerImage
-        content.imageProperties.cornerRadius = 4
-        content.imageProperties.maximumSize = Self.coverSize
-        contentConfiguration = content
-
-        configureCoverImageViewIfNeeded()
-        internalImageView = nil
-        coverImageView.image = coverImage ?? Self.defaultPlaceholder
-    }
-
-    func updateCover(_ image: UIImage) {
-        coverImageView.image = image
-        setNeedsLayout()
-        layoutIfNeeded()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard isCoverImageViewConfigured else { return }
-
-        contentView.bringSubviewToFront(coverImageView)
-
-        let ref: UIImageView
-        if let cached = internalImageView {
-            ref = cached
-        } else if let found = findInternalImageView(in: contentView) {
-            internalImageView = found
-            ref = found
-        } else {
-            return
-        }
-
-        let frame = ref.convert(ref.bounds, to: contentView)
-        guard frame.width > 0 else { return }
-        coverImageView.frame = frame
-    }
-
-    private func configureCoverImageViewIfNeeded() {
-        guard !isCoverImageViewConfigured else { return }
-        isCoverImageViewConfigured = true
-        coverImageView.contentMode = .scaleAspectFill
-        coverImageView.clipsToBounds = true
-        coverImageView.layer.cornerRadius = 4
-        coverImageView.isUserInteractionEnabled = false
-        contentView.addSubview(coverImageView)
-    }
-
-    private func findInternalImageView(in view: UIView) -> UIImageView? {
-        for subview in view.subviews where subview !== coverImageView {
-            if let imageView = subview as? UIImageView {
-                return imageView
-            }
-            if let found = findInternalImageView(in: subview) {
-                return found
-            }
-        }
-        return nil
-    }
-}
-
 // MARK: - SidebarViewController
 
 final class SidebarViewController: UIViewController {
@@ -220,28 +142,7 @@ final class SidebarViewController: UIViewController {
         let playlistRegistration = UICollectionView.CellRegistration<SidebarPlaylistCell, UUID> {
             [weak self] cell, _, playlistID in
             guard let self else { return }
-            let playlistModel = environment.playlistStore.playlist(for: playlistID)
-            let name = playlistModel?.name ?? String(localized: "Playlist")
-            let coverImage = playlistModel?.coverImageData.flatMap(UIImage.init(data:))
-
-            cell.applyPlaylist(name: name, coverImage: coverImage, playlistID: playlistID)
-
-            if coverImage == nil, let playlistModel, !playlistModel.songs.isEmpty {
-                let apiBaseURL = environment.apiClient.baseURL
-                let paths = environment.paths
-                Task { @MainActor [weak self, weak cell] in
-                    guard let self, let cell else { return }
-                    let image = await environment.playlistCoverArtworkCache.cachedOrRenderedImage(
-                        for: playlistModel,
-                        sideLength: SidebarPlaylistCell.coverSideLength,
-                        scale: UIScreen.main.scale,
-                        paths: paths,
-                        apiBaseURL: apiBaseURL,
-                    )
-                    guard cell.representedPlaylistID == playlistID else { return }
-                    cell.updateCover(image)
-                }
-            }
+            cell.configure(with: environment.playlistStore.playlist(for: playlistID), environment: environment)
         }
 
         let headerRegistration = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(

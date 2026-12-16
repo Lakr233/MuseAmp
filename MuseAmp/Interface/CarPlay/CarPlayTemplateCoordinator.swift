@@ -397,6 +397,17 @@
                     self?.scheduleRefresh(.artwork)
                 }
             })
+            notificationTokens.append(center.addObserver(
+                forName: .playlistArtworkDidUpdate,
+                object: environment.playlistStore,
+                queue: .main,
+            ) { [weak self] notification in
+                let playlistIDs = notification.userInfo?[AppNotificationUserInfoKey.playlistIDs] as? [UUID] ?? []
+                MainActor.assumeIsolated {
+                    self?.artworkLoader.invalidate(playlistIDs: playlistIDs)
+                    self?.scheduleRefresh(.artwork)
+                }
+            })
 
             environment.playbackController.$snapshot
                 .receive(on: DispatchQueue.main)
