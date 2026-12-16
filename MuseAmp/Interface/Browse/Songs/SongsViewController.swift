@@ -13,8 +13,6 @@ final class SongsViewController: LibraryListViewController {
 
     var allTracks: [AudioTrackRecord] = []
     var tracksByID: [String: AudioTrackRecord] = [:]
-    var filteredTracks: [AudioTrackRecord] = []
-    var searchTracksByID: [String: AudioTrackRecord] = [:]
     var sortOption: SongSortOption = AppPreferences.storedSortOption(
         forKey: AppPreferences.songsSortOptionKey,
         defaultValue: .title,
@@ -38,7 +36,6 @@ final class SongsViewController: LibraryListViewController {
                 emptyIcon: "music.note",
                 emptyTitle: String(localized: "No Songs Yet"),
                 emptySubtitle: String(localized: "Songs you save will appear here"),
-                searchPlaceholder: String(localized: "Search Local Songs"),
                 estimatedRowHeight: 64,
                 observesLibraryNotifications: true,
                 observesCleanSongTitle: true,
@@ -68,42 +65,6 @@ final class SongsViewController: LibraryListViewController {
 
     override func reloadContent(animatingDifferences: Bool?) {
         reloadTracks(animatingDifferences: animatingDifferences)
-    }
-
-    override func handleSearchQueryChange(_ query: String, debounce: Bool, animatingDifferences: Bool?) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            cancelSearchTasks()
-            currentQuery = ""
-            filteredTracks = []
-            searchTracksByID = [:]
-            applySongsSnapshot(animatingDifferences: animatingDifferences)
-            return
-        }
-
-        let db = environment.libraryDatabase
-        scheduleSearch(
-            query: query,
-            debounce: debounce,
-            perform: {
-                do {
-                    return try db.searchTracks(query: trimmed)
-                } catch {
-                    AppLog.error("SongsViewController", "searchTracks failed: \(error)")
-                    return nil
-                }
-            },
-            apply: { [weak self] results in
-                guard let self else { return }
-                filteredTracks = results
-                searchTracksByID = Dictionary(uniqueKeysWithValues: results.map { ($0.trackID, $0) })
-                applyListSnapshot(
-                    section: .searchResults,
-                    items: results.map { .searchResult($0.trackID) },
-                    animatingDifferences: animatingDifferences,
-                )
-            },
-        )
     }
 
     override func makePrimaryMenu() -> UIMenu {
@@ -148,10 +109,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     func track(for item: LibraryListItem) -> AudioTrackRecord? {
-        switch item {
-        case let .primary(trackID): tracksByID[trackID]
-        case let .searchResult(trackID): searchTracksByID[trackID] ?? tracksByID[trackID]
-        }
+        tracksByID[item.identifier]
     }
 
     func reloadTracks(animatingDifferences: Bool? = nil) {
@@ -164,16 +122,11 @@ final class SongsViewController: LibraryListViewController {
         applySort()
         tracksByID = Dictionary(uniqueKeysWithValues: allTracks.map { ($0.trackID, $0) })
 
-        if isSearchActive {
-            handleSearchQueryChange(currentQuery, debounce: false, animatingDifferences: animatingDifferences)
-        } else {
-            applySongsSnapshot(animatingDifferences: animatingDifferences)
-        }
+        applySongsSnapshot(animatingDifferences: animatingDifferences)
     }
 
     func applySongsSnapshot(animatingDifferences: Bool? = nil) {
         applyListSnapshot(
-            section: .items,
             items: allTracks.map { .primary($0.trackID) },
             animatingDifferences: animatingDifferences,
         )
@@ -219,8 +172,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     func visiblePlaybackTracks() -> [PlaybackTrack] {
-        let tracks = isSearchActive ? filteredTracks : allTracks
-        return tracks.map { $0.playbackTrack(paths: environment.paths) }
+        allTracks.map { $0.playbackTrack(paths: environment.paths) }
     }
 }
 
