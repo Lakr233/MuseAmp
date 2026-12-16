@@ -316,6 +316,33 @@ struct RootSwapNavigationTests {
     }
 
     @Test
+    func `Artists has its own tab, and an artist page on it survives a fold and an unfold`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let mainController = MainController(environment: environment)
+        mainController.loadViewIfNeeded()
+
+        mainController.transitionToMode(.relaxed)
+        mainController.selectDestination(.artists)
+        let sidebarArtists = mainController.contentNavigationController(for: .artists)
+        let reference = ArtistReference(name: "Lantern Choir")
+        let artistPage = ArtistDetailViewController(reference: reference, environment: environment)
+        sidebarArtists.pushViewController(artistPage, animated: false)
+
+        mainController.transitionToMode(.compact)
+        let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
+        #expect(tabBar.selectedRootDestination == .artists)
+        let tabArtists = try #require(tabBar.navigationController(for: .artists, creating: false))
+        #expect(tabArtists.viewControllers.first is ArtistsViewController)
+        let tabArtistPage = try #require(tabArtists.topViewController as? ArtistDetailViewController)
+        #expect(tabArtistPage.reference.key == reference.key)
+
+        mainController.transitionToMode(.relaxed)
+        #expect(mainController.selectedDestination == .artists)
+        #expect(sidebarArtists.topViewController === artistPage)
+    }
+
+    @Test
     func `An artist page and its songs survive a fold and an unfold`() throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()

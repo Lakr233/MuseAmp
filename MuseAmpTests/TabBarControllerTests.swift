@@ -76,14 +76,14 @@ struct TabBarControllerTests {
         #expect(tabBar.tabBar.accessibilityIdentifier == "main.tabbar")
 
         if #available(iOS 18.0, *) {
-            #expect(tabBar.tabs.dropLast().map(\.identifier) == ["albums", "songs", "playlist"])
+            #expect(tabBar.tabs.dropLast().map(\.identifier) == ["albums", "artists", "songs", "playlist"])
             #expect(tabBar.tabs.last is UISearchTab)
             return
         }
 
         let vcs = try #require(tabBar.viewControllers)
         let tabIDs = vcs.map(\.tabBarItem.accessibilityIdentifier)
-        #expect(tabIDs == ["tab.albums", "tab.songs", "tab.playlist", "tab.search"])
+        #expect(tabIDs == ["tab.albums", "tab.artists", "tab.songs", "tab.playlist", "tab.search"])
     }
 
     @Test
@@ -94,12 +94,12 @@ struct TabBarControllerTests {
 
         if #available(iOS 18.0, *) {
             let selectedControllers = materializedControllers(from: tabBar)
-            #expect(selectedControllers.count == 4)
+            #expect(selectedControllers.count == 5)
 
             let navControllers = try selectedControllers.map { controller in
                 try #require(controller as? UINavigationController)
             }
-            #expect(navControllers.map(\.navigationBar.prefersLargeTitles) == Array(repeating: true, count: 4))
+            #expect(navControllers.map(\.navigationBar.prefersLargeTitles) == Array(repeating: true, count: 5))
             return
         }
 
@@ -121,13 +121,13 @@ struct TabBarControllerTests {
                 .map { controller in
                     try #require((controller as? UINavigationController)?.navigationBar.accessibilityIdentifier)
                 }
-            #expect(navIDs == ["nav.albums", "nav.songs", "nav.playlist", "nav.search"])
+            #expect(navIDs == ["nav.albums", "nav.artists", "nav.songs", "nav.playlist", "nav.search"])
             return
         }
 
         let vcs = try #require(tabBar.viewControllers)
         let navIDs = vcs.compactMap { ($0 as? UINavigationController)?.navigationBar.accessibilityIdentifier }
-        #expect(navIDs == ["nav.albums", "nav.songs", "nav.playlist", "nav.search"])
+        #expect(navIDs == ["nav.albums", "nav.artists", "nav.songs", "nav.playlist", "nav.search"])
     }
 
     @Test

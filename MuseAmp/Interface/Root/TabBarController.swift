@@ -18,7 +18,7 @@ class TabBarController: UITabBarController {
     /// Search comes after these, last on every system version, where the
     /// system puts the search tab too. Settings has no tab: a gear on these
     /// roots opens it as a sheet.
-    static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList]
+    static let leadingDestinations: [RootDestination] = [.albums, .artists, .songs, .playlistList]
 
     let environment: AppEnvironment
     private let nowPlayingPage: NowPlayingControlIslandViewModel
@@ -232,11 +232,9 @@ class TabBarController: UITabBarController {
         selectedViewController.flatMap(Self.rootDestination(of:))
     }
 
-    /// Selects the tab for a sidebar destination. Artists has no tab yet
-    /// and folds to Albums; Settings and Downloads, which open as a sheet
-    /// here, keep the current selection.
-    func selectRootDestination(_ requested: RootDestination) {
-        let destination: RootDestination = requested == .artists ? .albums : requested
+    /// Selects the tab for a sidebar destination. Settings and Downloads,
+    /// which open as a sheet here, keep the current selection.
+    func selectRootDestination(_ destination: RootDestination) {
         if #available(iOS 18.0, *) {
             guard let tab = tab(for: destination), selectedTab !== tab else { return }
             selectedTab = tab
@@ -253,11 +251,11 @@ class TabBarController: UITabBarController {
     func tab(for destination: RootDestination) -> UITab? {
         tabs.first { candidate in
             switch destination {
-            case .albums, .songs, .playlistList:
+            case .albums, .artists, .songs, .playlistList:
                 candidate.identifier == destination.tabIdentifier
             case .search:
                 candidate is UISearchTab
-            case .downloads, .artists, .settings:
+            case .downloads, .settings:
                 false
             }
         }

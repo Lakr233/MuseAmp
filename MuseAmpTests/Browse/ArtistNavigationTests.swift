@@ -81,7 +81,7 @@ struct ArtistNavigationTests {
     }
 
     @Test
-    func `Artists sits between Albums and Songs and folds to Albums`() {
+    func `Artists builds the artist list as its root`() {
         #expect(RootDestination.artists.title == String(localized: "Artists"))
         #expect(RootDestination.artists.imageName == "music.mic")
         let root = RootDestination.artists.makeRootViewController(environment: TestLibrarySandbox().makeEnvironment())
