@@ -96,7 +96,7 @@ extension SearchViewController {
                 content: SongRowContent(
                     title: hit.title.text,
                     trailingText: attributes.durationInMillis.map { formattedDuration(millis: $0) },
-                    artworkURL: environment.apiClient.mediaURL(from: attributes.artwork?.url, width: 88, height: 88),
+                    artworkURL: serverArtworkURL(attributes.artwork),
                 ),
                 title: hit.title,
                 subtitle: .joinedForDisplay([hit.artist, hit.album]),
@@ -109,7 +109,7 @@ extension SearchViewController {
                 content: MediaRowContent(title: hit.title.text, placeholderIcon: "square.stack.fill"),
                 title: hit.title,
                 subtitle: .joinedForDisplay([hit.artist] + (attributes.trackCount.map { [Self.songCount($0)] } ?? [])),
-                artworkURL: environment.apiClient.mediaURL(from: attributes.artwork?.url, width: 88, height: 88),
+                artworkURL: serverArtworkURL(attributes.artwork),
             )
             markAsNotDownloaded(cell)
 
@@ -124,6 +124,12 @@ extension SearchViewController {
         default:
             break
         }
+    }
+
+    /// Rows read from stored metadata carry only a cover art ID; it is
+    /// signed here, at the size the row shows.
+    private func serverArtworkURL(_ artwork: Artwork?) -> URL? {
+        ArtworkReference(artwork: artwork)?.displayURL(paths: environment.paths, apiClient: environment.apiClient, size: 88)
     }
 
     private static func songCount(_ count: Int) -> HighlightedText {

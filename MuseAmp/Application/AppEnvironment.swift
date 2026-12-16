@@ -128,8 +128,9 @@ final class AppEnvironment {
         searchSession = SearchSession(
             engine: searchEngine,
             apiClient: apiClient,
-            networkMonitor: networkMonitor,
+            availability: serverAvailability,
             history: SearchHistoryStore(),
+            catalogCache: CatalogMetadataSearchCache(cache: databaseManager.catalogCache, apiClient: apiClient),
         )
 
         refreshTrackTitleSanitizer()

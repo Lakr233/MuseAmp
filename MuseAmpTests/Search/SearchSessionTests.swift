@@ -26,8 +26,12 @@ final class FakeSearchAvailability: SearchServerAvailability {
         subject.send(state)
     }
 
-    func serverRequestFinished(succeeded: Bool) {
-        finishedRequests.append(succeeded)
+    func serverRequestSucceeded() {
+        finishedRequests.append(true)
+    }
+
+    func serverRequestFailed(_: any Error) {
+        finishedRequests.append(false)
     }
 }
 

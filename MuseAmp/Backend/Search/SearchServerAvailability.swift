@@ -12,58 +12,62 @@ nonisolated enum SearchNetworkState: Hashable, Sendable {
     /// Not reported yet: requests are tried.
     case unknown
     case offline
+    /// A network path, but the last request got no answer. Requests are
+    /// still tried; the session retries by itself once this turns online.
+    case unreachable
     case online
 }
 
-/// What search needs to know about the network. `ServerAvailabilityMonitor`
-/// (DATA 11.2) replaces ``NetworkMonitorSearchAvailability`` once it exists,
-/// so that search and the album page agree on offline versus unreachable.
+/// What search needs to know about the network and the server. The app
+/// passes `ServerAvailabilityMonitor`, so that search and the album page
+/// agree on offline versus unreachable (critique 7); tests pass a fake.
 @MainActor
 protocol SearchServerAvailability: AnyObject {
     var networkState: SearchNetworkState { get }
     /// Current value first, then each change.
     var networkStatePublisher: AnyPublisher<SearchNetworkState, Never> { get }
-    /// Every server search request reports how it ended.
-    func serverRequestFinished(succeeded: Bool)
+    /// A server search request got an answer.
+    func serverRequestSucceeded()
+    /// A server search request failed with `error`.
+    func serverRequestFailed(_ error: any Error)
 }
 
-extension SearchServerAvailability {
-    func serverRequestFinished(succeeded _: Bool) {}
-}
-
-/// Reads `NetworkMonitor`. Its subject starts as `.none` before the first
-/// path update and repeats no value, so a launch without a connection never
-/// publishes. `.none` therefore counts as offline only after a connection
-/// was seen; until then the state is unknown and requests are tried.
-@MainActor
-final class NetworkMonitorSearchAvailability: SearchServerAvailability {
-    private let subject = CurrentValueSubject<SearchNetworkState, Never>(.unknown)
-    private var cancellables = Set<AnyCancellable>()
-    private var hasSeenConnection = false
-
-    init(networkMonitor: NetworkMonitor) {
-        networkMonitor.connectionTypePublisher
-            .sink { [weak self] type in
-                self?.receive(type)
-            }
-            .store(in: &cancellables)
-    }
-
+extension ServerAvailabilityMonitor: SearchServerAvailability {
     var networkState: SearchNetworkState {
-        subject.value
+        SearchNetworkState(availability)
     }
 
     var networkStatePublisher: AnyPublisher<SearchNetworkState, Never> {
-        subject.removeDuplicates().eraseToAnyPublisher()
+        availabilityPublisher
+            .map(SearchNetworkState.init)
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 
-    private func receive(_ type: NetworkMonitor.ConnectionType) {
-        switch type {
-        case .wifi, .cellular:
-            hasSeenConnection = true
-            subject.send(.online)
-        case .none:
-            subject.send(hasSeenConnection ? .offline : .unknown)
+    /// Search answers count as answers for every page: an album page
+    /// waiting to retry tries again at once.
+    func serverRequestSucceeded() {
+        reportAnswer()
+    }
+
+    /// Only a request that got no answer makes the server unreachable;
+    /// error 70 is an answer.
+    func serverRequestFailed(_ error: any Error) {
+        guard let failure = CatalogAnswerRecorder.failure(for: error) else {
+            reportAnswer()
+            return
+        }
+        reportFailure(failure)
+    }
+}
+
+nonisolated extension SearchNetworkState {
+    init(_ availability: CatalogAvailability) {
+        switch availability {
+        case .notConfigured, .unknown: self = .unknown
+        case .offline: self = .offline
+        case .unreachable: self = .unreachable
+        case .available: self = .online
         }
     }
 }

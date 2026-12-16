@@ -80,18 +80,20 @@ final class SearchSession {
     /// Scroll position to carry over when the layout changes.
     var scrollAnchor: SearchRowID?
 
+    /// The app's session: the shared availability monitor and stored
+    /// server metadata.
     convenience init(
         engine: LibrarySearchEngine,
         apiClient: APIClient,
-        networkMonitor: NetworkMonitor,
+        availability: ServerAvailabilityMonitor,
         history: SearchHistoryStore,
-        catalogCache: any SearchCatalogCache = EmptySearchCatalogCache(),
+        catalogCache: any SearchCatalogCache,
     ) {
         self.init(
             engine: engine,
             client: apiClient,
             serverKey: { apiClient.catalogServerKey },
-            availability: NetworkMonitorSearchAvailability(networkMonitor: networkMonitor),
+            availability: availability,
             history: history,
             catalogCache: catalogCache,
         )
@@ -458,7 +460,7 @@ private extension SearchSession {
             guard generation == requestGeneration else {
                 return
             }
-            availability.serverRequestFinished(succeeded: true)
+            availability.serverRequestSucceeded()
             serverPage = page
             serverPhase = .succeeded
             storeAnswer(page.results, key: key, requestedAt: requestedAt)
@@ -468,7 +470,7 @@ private extension SearchSession {
                 return
             }
             AppLog.warning(self, "server search failed, keeping shown rows error=\(error)")
-            availability.serverRequestFinished(succeeded: false)
+            availability.serverRequestFailed(error)
             serverPhase = availability.networkState == .offline ? .offline : .failed
             publish()
         }
@@ -521,11 +523,12 @@ private extension SearchSession {
                 publish()
             }
         case .online:
-            // Retries by itself when the network returns.
+            // Retries by itself when the network returns, or when another
+            // request (an album page) reached the server again.
             if serverPhase == .offline || serverPhase == .failed {
                 startServer(after: .zero)
             }
-        case .unknown:
+        case .unknown, .unreachable:
             break
         }
     }
