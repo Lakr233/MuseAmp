@@ -711,7 +711,7 @@ class AlbumDetailViewController: MediaDetailViewController {
         case .offline, .unreachable:
             model.retry()
         case .noServer:
-            (view.window?.rootViewController as? MainController)?.selectDestination(.settings)
+            (view.window?.rootViewController as? MainController)?.openSettings()
         case .notFound:
             break
         }

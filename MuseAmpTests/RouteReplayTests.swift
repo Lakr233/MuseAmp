@@ -21,7 +21,7 @@ struct RootNavigationStateTests {
         #expect(state.pages.map(\.route) == [.playlist(playlistID), Self.album.route])
         #expect(state.pages.first?.scroll == .distanceFromTop(40))
 
-        let placement = RootNavigationState.sidebarPlacement(for: section, state: state, settingsOpensAsSheet: false)
+        let placement = RootNavigationState.sidebarPlacement(for: section, state: state)
         #expect(placement == .playlist(
             playlistID,
             SectionNavigationState(rootScroll: .distanceFromTop(40), pages: [Self.album]),
@@ -29,7 +29,7 @@ struct RootNavigationStateTests {
     }
 
     @Test
-    func `Downloads lives in Settings in the tab layout and is its own entry in the sidebar`() {
+    func `The sidebar's Downloads entry is the Settings section with its page`() {
         let (section, state) = RootNavigationState.section(
             forSidebarDestination: .downloads,
             rootScroll: .distanceFromTop(10),
@@ -37,28 +37,7 @@ struct RootNavigationStateTests {
         )
         #expect(section == .settings)
         #expect(state.pages.map(\.route) == [.downloads])
-
-        for settingsOpensAsSheet in [false, true] {
-            let placement = RootNavigationState.sidebarPlacement(
-                for: section,
-                state: state,
-                settingsOpensAsSheet: settingsOpensAsSheet,
-            )
-            #expect(placement == .destination(.downloads, SectionNavigationState(rootScroll: .distanceFromTop(10))))
-        }
-    }
-
-    @Test
-    func `Settings opens as a sheet where the sidebar has no Settings page`() {
-        let state = SectionNavigationState(rootScroll: .distanceFromTop(5))
-        #expect(
-            RootNavigationState.sidebarPlacement(for: .settings, state: state, settingsOpensAsSheet: true)
-                == .settingsSheet(state),
-        )
-        #expect(
-            RootNavigationState.sidebarPlacement(for: .settings, state: state, settingsOpensAsSheet: false)
-                == .destination(.settings, state),
-        )
+        #expect(state.pages.first?.scroll == .distanceFromTop(10))
     }
 
     @Test
@@ -66,8 +45,7 @@ struct RootNavigationStateTests {
         let state = SectionNavigationState(rootScroll: nil, pages: [Self.album])
         for section in [RootDestination.albums, .songs, .search, .playlistList] {
             #expect(
-                RootNavigationState.sidebarPlacement(for: section, state: state, settingsOpensAsSheet: true)
-                    == .destination(section, state),
+                RootNavigationState.sidebarPlacement(for: section, state: state) == .destination(section, state),
             )
         }
     }
@@ -393,21 +371,52 @@ struct RootSwapNavigationTests {
     }
 
     @Test
-    func `Downloads opened from Settings in a tab opens as the Downloads entry`() throws {
+    func `The gear opens Settings as a sheet in the tab layout, once`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let mainController = MainController(environment: sandbox.makeEnvironment())
+        try await withWindow(showing: mainController, size: CGSize(width: 1024, height: 768)) { _ in
+            // Checked before the run loop turns: on Mac Catalyst, where the
+            // tests run, the next trait pass returns the window to its own
+            // layout.
+            mainController.transitionToMode(.compact)
+            let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
+            let openSettings = try #require(tabBar.onOpenSettings)
+            openSettings()
+            let sheet = try #require(mainController.presentedViewController as? UINavigationController)
+            #expect(sheet.viewControllers.first is SettingsViewController)
+            openSettings()
+            #expect(mainController.presentedViewController === sheet)
+            mainController.dismiss(animated: false)
+        }
+    }
+
+    @Test
+    func `Settings or Downloads in the sidebar keeps the last tab and opens as the sheet`() throws {
+        let (section, downloads) = RootNavigationState.section(
+            forSidebarDestination: .downloads,
+            rootScroll: .distanceFromTop(10),
+            pages: [],
+        )
+        var state = RootNavigationState(selectedSection: section)
+        state.sections[section] = downloads
+        let sheetState = try #require(state.settingsSheetState)
+        #expect(sheetState.pages.map(\.route) == [.downloads])
+        #expect(RootNavigationState(selectedSection: .songs).settingsSheetState == nil)
+
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
+        let tabBar = TabBarController(environment: environment)
+        tabBar.loadViewIfNeeded()
+        tabBar.selectRootDestination(.songs)
+        tabBar.applyNavigationState(state)
+        #expect(tabBar.selectedRootDestination == .songs)
+        #expect(tabBar.tabNavigationControllers[.settings] == nil)
+
         let mainController = MainController(environment: environment)
-        mainController.loadViewIfNeeded()
-
-        mainController.transitionToMode(.compact)
-        let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
-        tabBar.selectRootDestination(.settings)
-        let tabSettings = try #require(tabBar.navigationController(for: .settings, creating: true))
-        tabSettings.pushViewController(DownloadsViewController(environment: environment), animated: false)
-
-        mainController.transitionToMode(.relaxed)
-        #expect(mainController.selectedDestination == .downloads)
-        #expect(mainController.sidebarViewController.listedItems.contains(.destination(.downloads)))
+        let sheet = mainController.makeSettingsSheet(state: sheetState)
+        #expect(sheet.viewControllers.count == 2)
+        #expect(sheet.viewControllers.first is SettingsViewController)
+        #expect(sheet.topViewController is DownloadsViewController)
     }
 
     @Test

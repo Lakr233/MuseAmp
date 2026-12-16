@@ -209,6 +209,22 @@
         }
       }
     },
+    "%lld downloads in progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld downloads in progress"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 %lld 首"
+          }
+        }
+      }
+    },
     "%lld duplicate(s) skipped." : {
       "localizations" : {
         "en" : {
@@ -429,6 +445,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 张专辑"
+          }
+        }
+      }
+    },
+    "1 download in progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 download in progress"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 1 首"
           }
         }
       }

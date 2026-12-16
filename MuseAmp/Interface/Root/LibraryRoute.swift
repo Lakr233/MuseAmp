@@ -79,8 +79,10 @@ nonisolated struct SectionNavigationState: Equatable, Sendable {
 /// What both root layouts show, in the terms they share: the sections of
 /// the tab layout. The sidebar's own entries map onto them. A sidebar
 /// playlist is the Playlist section with that playlist's page on top, and
-/// the Downloads entry is the Settings section with the Downloads page,
-/// which is where the tab layout keeps it.
+/// the Downloads entry is the Settings section with the Downloads page.
+/// The tab layout has no Settings tab: it opens that section as the
+/// Settings sheet over the tab it was showing, so it never describes the
+/// Settings section itself.
 nonisolated struct RootNavigationState: Equatable, Sendable {
     var selectedSection: RootDestination
     var sections: [RootDestination: SectionNavigationState] = [:]
@@ -88,18 +90,22 @@ nonisolated struct RootNavigationState: Equatable, Sendable {
     var selectedState: SectionNavigationState {
         sections[selectedSection] ?? SectionNavigationState()
     }
+
+    /// What the tab layout opens as the Settings sheet over the tab it was
+    /// showing: the Settings section, with Downloads when that was open,
+    /// when it is the section on screen (LIBRARY_UI_DESIGN 2.3).
+    var settingsSheetState: SectionNavigationState? {
+        selectedSection == .settings ? selectedState : nil
+    }
 }
 
-/// Where the sidebar layout shows a section.
+/// Where the sidebar layout shows a section of the tab layout.
 nonisolated enum SidebarPlacement: Equatable, Sendable {
     /// A sidebar destination; `state.pages` go above its root list.
     case destination(RootDestination, SectionNavigationState)
     /// A sidebar playlist; `state.rootScroll` is the playlist page's own,
     /// `state.pages` go above it.
     case playlist(UUID, SectionNavigationState)
-    /// The Settings sheet, which replaces the Settings destination from
-    /// iOS 26.
-    case settingsSheet(SectionNavigationState)
 }
 
 nonisolated extension RootNavigationState {
@@ -128,26 +134,16 @@ nonisolated extension RootNavigationState {
     }
 
     /// Where the sidebar layout shows a section: a playlist on top of the
-    /// Playlist section opens as that sidebar playlist, Downloads on top of
-    /// Settings as the Downloads entry.
-    static func sidebarPlacement(
-        for section: RootDestination,
-        state: SectionNavigationState,
-        settingsOpensAsSheet: Bool,
-    ) -> SidebarPlacement {
-        let rest = SectionNavigationState(
-            rootScroll: state.pages.first?.scroll,
-            pages: Array(state.pages.dropFirst()),
-        )
+    /// Playlist section opens as that sidebar playlist.
+    static func sidebarPlacement(for section: RootDestination, state: SectionNavigationState) -> SidebarPlacement {
         switch (section, state.pages.first?.route) {
         case let (.playlistList, .playlist(playlistID)?):
-            return .playlist(playlistID, rest)
-        case (.settings, .downloads?):
-            return .destination(.downloads, rest)
-        case (.settings, _) where settingsOpensAsSheet:
-            return .settingsSheet(state)
+            .playlist(playlistID, SectionNavigationState(
+                rootScroll: state.pages.first?.scroll,
+                pages: Array(state.pages.dropFirst()),
+            ))
         default:
-            return .destination(section, state)
+            .destination(section, state)
         }
     }
 }

@@ -132,6 +132,15 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         updateNavigationItems()
     }
 
+    /// The leading item outside Select mode, such as the Settings gear of
+    /// the tab layout. Select mode puts its finish button there instead.
+    var leadingRootItem: UIBarButtonItem? {
+        didSet {
+            guard !isEditing else { return }
+            navigationItem.leftBarButtonItem = leadingRootItem
+        }
+    }
+
     func updateNavigationItems() {
         if isEditing {
             navigationItem.leftBarButtonItem = finishSelectionButton
@@ -144,7 +153,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
             return
         }
 
-        navigationItem.leftBarButtonItem = nil
+        navigationItem.leftBarButtonItem = leadingRootItem
         let menuButton = UIBarButtonItem(
             image: UIImage(systemName: "ellipsis.circle"),
             menu: makePrimaryMenu(),

@@ -16,8 +16,9 @@ class TabBarController: UITabBarController {
     }
 
     /// Search comes after these, last on every system version, where the
-    /// system puts the search tab too.
-    private static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList, .settings]
+    /// system puts the search tab too. Settings has no tab: a gear on these
+    /// roots opens it as a sheet.
+    static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList]
 
     let environment: AppEnvironment
     private let nowPlayingPage: NowPlayingControlIslandViewModel
@@ -26,6 +27,12 @@ class TabBarController: UITabBarController {
     /// tab builds its controllers the first time it is needed, so a section
     /// missing here has never been shown.
     private(set) var tabNavigationControllers: [RootDestination: UINavigationController] = [:]
+
+    /// Opens Settings; the root presents it as a sheet.
+    var onOpenSettings: (() -> Void)?
+    /// The Settings gear of every root built so far, by section.
+    private(set) var settingsButtons: [RootDestination: UIBarButtonItem] = [:]
+    private var activeDownloadCount = 0
 
     /// Set by the root before it attaches this shell in place of a layout
     /// whose Now Playing was open, so the next attach opens it again.
@@ -161,7 +168,20 @@ class TabBarController: UITabBarController {
     private func makeTrackedTabNavigationController(for destination: RootDestination) -> UINavigationController {
         let navigationController = Self.makeTabNavigationController(for: destination, environment: environment)
         tabNavigationControllers[destination] = navigationController
+        if let root = navigationController.viewControllers.first as? LibraryListViewController {
+            root.leadingRootItem = makeSettingsButton(for: destination)
+        }
         return navigationController
+    }
+
+    /// The Search root has none: its bar belongs to the search field.
+    private func makeSettingsButton(for destination: RootDestination) -> UIBarButtonItem {
+        let item = SettingsBarButton.make { [weak self] in
+            self?.onOpenSettings?()
+        }
+        SettingsBarButton.showDownloads(count: activeDownloadCount, on: item)
+        settingsButtons[destination] = item
+        return item
     }
 
     @available(iOS 18.0, *)
@@ -213,7 +233,8 @@ class TabBarController: UITabBarController {
     }
 
     /// Selects the tab for a sidebar destination. Artists has no tab yet
-    /// and folds to Albums; Downloads keeps the current selection.
+    /// and folds to Albums; Settings and Downloads, which open as a sheet
+    /// here, keep the current selection.
     func selectRootDestination(_ requested: RootDestination) {
         let destination: RootDestination = requested == .artists ? .albums : requested
         if #available(iOS 18.0, *) {
@@ -232,11 +253,11 @@ class TabBarController: UITabBarController {
     func tab(for destination: RootDestination) -> UITab? {
         tabs.first { candidate in
             switch destination {
-            case .albums, .songs, .playlistList, .settings:
+            case .albums, .songs, .playlistList:
                 candidate.identifier == destination.tabIdentifier
             case .search:
                 candidate is UISearchTab
-            case .downloads, .artists:
+            case .downloads, .artists, .settings:
                 false
             }
         }
@@ -257,8 +278,6 @@ class TabBarController: UITabBarController {
             return .playlistList
         case is SearchViewController:
             return .search
-        case is SettingsViewController:
-            return .settings
         default:
             return nil
         }
@@ -268,17 +287,15 @@ class TabBarController: UITabBarController {
         environment.downloadManager.tasksPublisher
             .receive(on: DispatchQueue.main)
             .sink { [weak self] tasks in
-                self?.updateDownloadsBadge(count: tasks.count)
+                self?.showActiveDownloads(count: tasks.count)
             }
             .store(in: &cancellables)
     }
 
-    private func updateDownloadsBadge(count: Int) {
-        let badgeValue = count > 0 ? String(count) : nil
-        if #available(iOS 18.0, *) {
-            tabs.first { $0.identifier == RootDestination.settings.tabIdentifier }?.badgeValue = badgeValue
-            return
+    func showActiveDownloads(count: Int) {
+        activeDownloadCount = count
+        for item in settingsButtons.values {
+            SettingsBarButton.showDownloads(count: count, on: item)
         }
-        viewControllers?.first { Self.rootDestination(of: $0) == .settings }?.tabBarItem.badgeValue = badgeValue
     }
 }
