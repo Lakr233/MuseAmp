@@ -35,10 +35,8 @@ struct IndexStore {
         database = WCDBSwift.Database(at: databaseURL.path)
         self.logger = logger
         self.artworkFileExists = artworkFileExists
-        WCDBSchemaLock.lock.lock()
-        defer { WCDBSchemaLock.lock.unlock() }
-        try database.create(table: TrackRow.tableName, of: TrackRow.self)
-        try database.create(table: Self.metaTableName, of: MetaRow.self)
+        try database.createTable(TrackRow.tableName, of: TrackRow.self)
+        try database.createTable(Self.metaTableName, of: MetaRow.self)
         do {
             try Self.createBrowseTables(in: database)
             browseEnabled = true
@@ -54,14 +52,14 @@ struct IndexStore {
     }
 
     static func createBrowseTables(in database: WCDBSwift.Database) throws {
-        try database.create(table: TrackKeysRow.tableName, of: TrackKeysRow.self)
-        try database.create(table: TrackCreatedIndexRow.tableName, of: TrackCreatedIndexRow.self)
-        try database.create(table: TrackSourceCreditsRow.tableName, of: TrackSourceCreditsRow.self)
-        try database.create(table: RecoveredTrackRow.tableName, of: RecoveredTrackRow.self)
-        try database.create(table: AlbumRow.tableName, of: AlbumRow.self)
-        try database.create(table: AlbumArtistRow.tableName, of: AlbumArtistRow.self)
-        try database.create(table: TrackArtistRow.tableName, of: TrackArtistRow.self)
-        try database.create(table: ArtistRow.tableName, of: ArtistRow.self)
+        try database.createTable(TrackKeysRow.tableName, of: TrackKeysRow.self)
+        try database.createTable(TrackCreatedIndexRow.tableName, of: TrackCreatedIndexRow.self)
+        try database.createTable(TrackSourceCreditsRow.tableName, of: TrackSourceCreditsRow.self)
+        try database.createTable(RecoveredTrackRow.tableName, of: RecoveredTrackRow.self)
+        try database.createTable(AlbumRow.tableName, of: AlbumRow.self)
+        try database.createTable(AlbumArtistRow.tableName, of: AlbumArtistRow.self)
+        try database.createTable(TrackArtistRow.tableName, of: TrackArtistRow.self)
+        try database.createTable(ArtistRow.tableName, of: ArtistRow.self)
     }
 
     /// The file itself is damaged: the only errors that justify setting it

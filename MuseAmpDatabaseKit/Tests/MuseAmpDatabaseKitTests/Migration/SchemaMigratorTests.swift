@@ -23,7 +23,7 @@ struct SchemaMigratorTests {
                 .appendingPathComponent("SchemaMigratorTests-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             database = WCDBSwift.Database(at: directory.appendingPathComponent("meta.sqlite").path)
-            try database.create(table: "meta", of: MetaRow.self)
+            try database.createTable("meta", of: MetaRow.self)
         }
 
         func stamp(_ stamp: Int?, maxSeen: Int?) throws {

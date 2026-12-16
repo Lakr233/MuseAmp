@@ -2022,6 +2022,17 @@ def rule_no_wcdb_nil_ternary(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_wcdb_create_table_through_lock(ctx: RepoContext) -> list[Violation]:
+    # WCDB applies a row type's constraints on its first create(table:) without a lock.
+    return check_regex_on_swift(
+        ctx,
+        "wcdb-create-table-through-lock",
+        ctx.swift_files("MuseAmpDatabaseKit"),
+        re.compile(r"\.create\(\s*(?:table|virtualTable):"),
+        "Create WCDB tables with `createTable(_:of:)`, which serializes first creations.",
+    )
+
+
 def _named_function_bodies(code: str, name: str) -> list[tuple[int, int]]:
     """Return `(open_brace, close_brace)` for every `func <name>(...)` body."""
     spans: list[tuple[int, int]] = []
@@ -2218,6 +2229,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("test-waits-allow-ci-load", rule_test_waits_allow_ci_load),
     ("no-date-ge-le", rule_no_date_ge_le),
     ("no-wcdb-nil-ternary", rule_no_wcdb_nil_ternary),
+    ("wcdb-create-table-through-lock", rule_wcdb_create_table_through_lock),
     ("no-sensitive-applog", rule_no_sensitive_applog),
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),

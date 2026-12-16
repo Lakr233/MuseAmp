@@ -332,15 +332,7 @@ public actor CatalogMetadataCache {
         return database
     }
 
-    /// WCDB builds a table's column bindings on first use without a lock;
-    /// two caches opening at once (tests) produced every constraint twice.
-    private static let openLock = NSLock()
-
     private func open() throws -> WCDBSwift.Database {
-        try Self.openLock.withLock { try openLocked() }
-    }
-
-    private func openLocked() throws -> WCDBSwift.Database {
         let directory = databaseURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let isNew = !FileManager.default.fileExists(atPath: databaseURL.path)
@@ -349,18 +341,18 @@ public actor CatalogMetadataCache {
             db.enableAutoVacuum(incremental: true)
         }
         do {
-            try db.create(table: Self.metaTableName, of: MetaRow.self)
+            try db.createTable(Self.metaTableName, of: MetaRow.self)
             let version = try db.metaInt(in: Self.metaTableName, for: "schema_version")
             if let version, version != Self.schemaVersion {
                 throw CatalogCacheFileError.unsupportedVersion(version)
             }
-            try db.create(table: CatalogAlbumRow.tableName, of: CatalogAlbumRow.self)
-            try db.create(table: CatalogAlbumTrackRow.tableName, of: CatalogAlbumTrackRow.self)
-            try db.create(table: CatalogAlbumArtistKeyRow.tableName, of: CatalogAlbumArtistKeyRow.self)
-            try db.create(table: CatalogSongRow.tableName, of: CatalogSongRow.self)
-            try db.create(table: CatalogArtistRow.tableName, of: CatalogArtistRow.self)
-            try db.create(table: CatalogArtistAlbumRow.tableName, of: CatalogArtistAlbumRow.self)
-            try db.create(table: CatalogServerRow.tableName, of: CatalogServerRow.self)
+            try db.createTable(CatalogAlbumRow.tableName, of: CatalogAlbumRow.self)
+            try db.createTable(CatalogAlbumTrackRow.tableName, of: CatalogAlbumTrackRow.self)
+            try db.createTable(CatalogAlbumArtistKeyRow.tableName, of: CatalogAlbumArtistKeyRow.self)
+            try db.createTable(CatalogSongRow.tableName, of: CatalogSongRow.self)
+            try db.createTable(CatalogArtistRow.tableName, of: CatalogArtistRow.self)
+            try db.createTable(CatalogArtistAlbumRow.tableName, of: CatalogArtistAlbumRow.self)
+            try db.createTable(CatalogServerRow.tableName, of: CatalogServerRow.self)
             if version == nil {
                 try db.setMetaValue(String(Self.schemaVersion), in: Self.metaTableName, for: "schema_version")
                 try db.setMetaValue(String(clock().timeIntervalSince1970), in: Self.metaTableName, for: "created_at")
