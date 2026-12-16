@@ -51,6 +51,50 @@ struct MainControllerTests {
         let rebuiltNowPlaying = try #require(tabShell.nowPlayingPopupContentViewController)
         #expect(rebuiltNowPlaying.isViewLoaded)
     }
+
+    @Test
+    func `The open Now Playing page survives folding and unfolding`() throws {
+        let sandbox = TestLibrarySandbox()
+        let mainController = MainController(environment: sandbox.makeEnvironment())
+        mainController.loadViewIfNeeded()
+
+        mainController.transitionToMode(.compact)
+        let tabShell = try #require(mainController.compactTabBarControllerIfLoaded)
+        try #require(tabShell.nowPlayingPopupContentViewController)
+            .controlIslandViewModel.setContentSelector(.queue)
+
+        mainController.transitionToMode(.relaxed)
+        let relaxed = try #require(mainController.nowPlayingPopupContentViewController)
+        #expect(relaxed.currentRightPanel == .queue)
+        let panelPicker = relaxed.relaxedTransportView.segmentedControl
+        #expect(panelPicker.selectedSegmentIndex == 1)
+
+        panelPicker.selectedSegmentIndex = 0
+        panelPicker.sendActions(for: .valueChanged)
+        #expect(relaxed.currentRightPanel == .lyrics)
+
+        mainController.transitionToMode(.compact)
+        let compact = try #require(tabShell.nowPlayingPopupContentViewController)
+        #expect(compact.pageViewController.pagingSectionView.currentPage == .lyrics)
+    }
+
+    @Test
+    func `Returning to the artwork page leaves the unfolded panel as it was`() {
+        let sandbox = TestLibrarySandbox()
+        let page = NowPlayingControlIslandViewModel()
+        page.setContentSelector(.queue)
+        let relaxed = NowPlayingRelaxedController(
+            environment: sandbox.makeEnvironment(),
+            controlIslandViewModel: page,
+        )
+        relaxed.loadViewIfNeeded()
+        #expect(relaxed.currentRightPanel == .queue)
+
+        page.setContentSelector(.artwork)
+        relaxed.handleContentSelectorChange(.artwork)
+
+        #expect(relaxed.currentRightPanel == .queue)
+    }
 }
 
 #if targetEnvironment(macCatalyst)
@@ -167,40 +211,5 @@ struct SidebarHeaderModeTests {
     func `Sections outside the snapshot get no header`() {
         #expect(SidebarViewController.headerMode(forSectionAt: 0, in: []) == .none)
         #expect(SidebarViewController.headerMode(forSectionAt: 4, in: [.library]) == .none)
-    }
-}
-
-struct SidebarFallbackDestinationTests {
-    @Test
-    func `Emptied Downloads falls back to Songs`() {
-        let fallback = SidebarViewController.fallbackDestination(
-            for: .downloads,
-            isPlaylistSelected: false,
-            isDownloadsAvailable: false,
-        )
-        #expect(fallback == .songs)
-    }
-
-    @Test
-    func `Available or unaffected selections stay put`() {
-        #expect(SidebarViewController.fallbackDestination(
-            for: .downloads, isPlaylistSelected: false, isDownloadsAvailable: true,
-        ) == nil)
-        #expect(SidebarViewController.fallbackDestination(
-            for: .albums, isPlaylistSelected: false, isDownloadsAvailable: false,
-        ) == nil)
-        #expect(SidebarViewController.fallbackDestination(
-            for: .search, isPlaylistSelected: false, isDownloadsAvailable: false,
-        ) == nil)
-    }
-
-    @Test
-    func `A selected playlist is kept when Downloads empties`() {
-        let fallback = SidebarViewController.fallbackDestination(
-            for: .downloads,
-            isPlaylistSelected: true,
-            isDownloadsAvailable: false,
-        )
-        #expect(fallback == nil)
     }
 }

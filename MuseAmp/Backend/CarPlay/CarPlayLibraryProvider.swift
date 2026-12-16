@@ -182,9 +182,11 @@ final class CarPlayLibraryProvider {
             AppLog.warning(self, "play ignored for empty track list source=\(String(describing: source))")
             return false
         }
+        // Without a chosen track the queue starts at its first playable song;
+        // passing index 0 instead would fail when that song is not downloaded.
         return await playbackController.play(
             tracks: tracks,
-            startAt: shuffle ? startIndex : (startIndex ?? 0),
+            startAt: startIndex,
             source: source,
             shuffle: shuffle,
         )

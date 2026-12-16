@@ -20,7 +20,12 @@ class TabBarController: UITabBarController {
     private static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList, .settings]
 
     let environment: AppEnvironment
+    private let nowPlayingPage: NowPlayingControlIslandViewModel
     private var cancellables: Set<AnyCancellable> = []
+    /// The navigation controller of every tab built so far. From iOS 18 a
+    /// tab builds its controllers the first time it is needed, so a section
+    /// missing here has never been shown.
+    private(set) var tabNavigationControllers: [RootDestination: UINavigationController] = [:]
 
     /// Set by the root before it attaches this shell in place of a layout
     /// whose Now Playing was open, so the next attach opens it again.
@@ -36,8 +41,8 @@ class TabBarController: UITabBarController {
         isActive: { [weak self] in
             self?.parent != nil
         },
-        makeContent: { [environment] in
-            NowPlayingCompactController(environment: environment)
+        makeContent: { [environment, nowPlayingPage] in
+            NowPlayingCompactController(environment: environment, controlIslandViewModel: nowPlayingPage)
         },
         prepareContentForOpen: { $0.prepareForPopupOpen() },
         activeNavigationController: { [weak self] in
@@ -52,8 +57,12 @@ class TabBarController: UITabBarController {
         popupCoordinator.contentViewController
     }
 
-    init(environment: AppEnvironment) {
+    init(
+        environment: AppEnvironment,
+        nowPlayingPage: NowPlayingControlIslandViewModel = NowPlayingControlIslandViewModel(),
+    ) {
         self.environment = environment
+        self.nowPlayingPage = nowPlayingPage
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -149,26 +158,34 @@ class TabBarController: UITabBarController {
         }
     }
 
+    private func makeTrackedTabNavigationController(for destination: RootDestination) -> UINavigationController {
+        let navigationController = Self.makeTabNavigationController(for: destination, environment: environment)
+        tabNavigationControllers[destination] = navigationController
+        return navigationController
+    }
+
     @available(iOS 18.0, *)
     private func makeUITab(for destination: RootDestination) -> UITab {
         UITab(
             title: destination.tabTitle,
             image: UIImage(systemName: destination.imageName),
             identifier: destination.tabIdentifier,
-        ) { [environment] _ in
-            Self.makeTabNavigationController(for: destination, environment: environment)
+        ) { [weak self] _ in
+            guard let self else { return UIViewController() }
+            return makeTrackedTabNavigationController(for: destination)
         }
     }
 
     @available(iOS 18.0, *)
     private func makeSearchTab() -> UISearchTab {
-        UISearchTab { [environment] _ in
-            Self.makeTabNavigationController(for: .search, environment: environment)
+        UISearchTab { [weak self] _ in
+            guard let self else { return UIViewController() }
+            return makeTrackedTabNavigationController(for: .search)
         }
     }
 
     private func makeLegacyTabNavigationController(for destination: RootDestination) -> UINavigationController {
-        Self.makeTabNavigationController(for: destination, environment: environment).then {
+        makeTrackedTabNavigationController(for: destination).then {
             $0.tabBarItem = UITabBarItem(
                 title: destination.tabTitle,
                 image: UIImage(systemName: destination.imageName),
@@ -199,17 +216,7 @@ class TabBarController: UITabBarController {
     /// tab keep the current selection.
     func selectRootDestination(_ destination: RootDestination) {
         if #available(iOS 18.0, *) {
-            let tab = tabs.first { candidate in
-                switch destination {
-                case .albums, .songs, .playlistList, .settings:
-                    candidate.identifier == destination.tabIdentifier
-                case .search:
-                    candidate is UISearchTab
-                case .downloads:
-                    false
-                }
-            }
-            guard let tab, selectedTab !== tab else { return }
+            guard let tab = tab(for: destination), selectedTab !== tab else { return }
             selectedTab = tab
             return
         }
@@ -218,6 +225,20 @@ class TabBarController: UITabBarController {
               selectedIndex != index
         else { return }
         selectedIndex = index
+    }
+
+    @available(iOS 18.0, *)
+    func tab(for destination: RootDestination) -> UITab? {
+        tabs.first { candidate in
+            switch destination {
+            case .albums, .songs, .playlistList, .settings:
+                candidate.identifier == destination.tabIdentifier
+            case .search:
+                candidate is UISearchTab
+            case .downloads:
+                false
+            }
+        }
     }
 
     private static func rootDestination(of tabViewController: UIViewController) -> RootDestination? {

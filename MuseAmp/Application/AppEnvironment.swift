@@ -31,6 +31,7 @@ final class AppEnvironment {
     let lyricsReloadService: LyricsReloadService
     let audioFileImporter: AudioFileImporter
     let playlistCoverArtworkCache: PlaylistCoverArtworkCache
+    let playlistCoverUpdateNotifier: PlaylistCoverUpdateNotifier
     let trackArtworkRepairService: TrackArtworkRepairService
     let screenAwakeCoordinator: ScreenAwakeCoordinator
     let searchEngine: LibrarySearchEngine
@@ -116,6 +117,7 @@ final class AppEnvironment {
             database: libraryDatabase,
         )
         playlistCoverArtworkCache = PlaylistCoverArtworkCache()
+        playlistCoverUpdateNotifier = PlaylistCoverUpdateNotifier(playlistStore: playlistStore)
         audioFileImporter = AudioFileImporter(
             paths: paths,
             database: libraryDatabase,

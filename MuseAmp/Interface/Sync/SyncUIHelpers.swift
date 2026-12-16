@@ -53,7 +53,10 @@ class SyncStackViewController: SafeAreaStackScrollController {
         stackView.addArrangedSubview(SeparatorView())
     }
 
-    func addActionRow(
+    /// Final, like `addDoneActionRow`: an overridable method that takes an
+    /// action gets another symbol name in the subclasses' files, and
+    /// incremental builds fail to link.
+    final func addActionRow(
         icon: String,
         title: String.LocalizationValue,
         explain: String.LocalizationValue,
@@ -88,7 +91,7 @@ class SyncStackViewController: SafeAreaStackScrollController {
         }
     }
 
-    func addDoneActionRow(
+    final func addDoneActionRow(
         explain: String.LocalizationValue = "Return to transfer options.",
         action: (@MainActor () -> Void)? = nil,
     ) {

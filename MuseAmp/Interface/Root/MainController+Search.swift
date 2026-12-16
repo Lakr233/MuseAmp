@@ -35,22 +35,9 @@ extension MainController {
             tabBarController.selectRootDestination(.search)
             navigationController = tabBarController.selectedViewController as? UINavigationController
         } else {
-            selectDestination(.search)
-            syncSidebarSelection()
+            selectDestination(.search, closesNowPlaying: true)
             navigationController = activeContentNavigationController
         }
         (navigationController?.viewControllers.first as? SearchViewController)?.focusSearchField()
-    }
-
-    /// Whether the sidebar's Search row was tapped while Search is on screen
-    /// already, which works like tapping the Search tab again.
-    func handleSearchReselection(_ destination: RootDestination) -> Bool {
-        guard destination == .search, selectedDestination == .search, selectedPlaylistID == nil,
-              popupContainerController.popupPresentationState != .open,
-              let searchViewController = activeContentNavigationController?.viewControllers.first as? SearchViewController,
-              searchViewController.viewIfLoaded != nil
-        else { return false }
-        searchViewController.handleReselection(animated: true)
-        return true
     }
 }

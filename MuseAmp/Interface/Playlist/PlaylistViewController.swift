@@ -23,6 +23,7 @@ final class PlaylistViewController: LibraryListViewController {
     var sortedPlaylists: [Playlist] = []
     var playlistsByID: [UUID: Playlist] = [:]
     private nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var playlistArtworkObserver: NSObjectProtocol?
 
     lazy var playlistContextMenuProvider = PlaylistContextMenuProvider(
         playlistStore: store,
@@ -79,6 +80,9 @@ final class PlaylistViewController: LibraryListViewController {
         if let playlistsDidChangeObserver {
             NotificationCenter.default.removeObserver(playlistsDidChangeObserver)
         }
+        if let playlistArtworkObserver {
+            NotificationCenter.default.removeObserver(playlistArtworkObserver)
+        }
     }
 
     override func viewDidLoad() {
@@ -97,6 +101,20 @@ final class PlaylistViewController: LibraryListViewController {
                 self?.reloadPlaylists()
             }
         }
+        playlistArtworkObserver = NotificationCenter.default.addObserver(
+            forName: .playlistArtworkDidUpdate,
+            object: store,
+            queue: .main,
+        ) { [weak self] notification in
+            let playlistIDs = notification.userInfo?[AppNotificationUserInfoKey.playlistIDs] as? [UUID] ?? []
+            MainActor.assumeIsolated {
+                self?.playlistArtworkDidUpdate(playlistIDs: Set(playlistIDs.map(\.uuidString)))
+            }
+        }
+    }
+
+    private func playlistArtworkDidUpdate(playlistIDs: Set<String>) {
+        reconfigureItemsMatching { playlistIDs.contains($0.identifier) }
     }
 
     override func configureTableCells() {

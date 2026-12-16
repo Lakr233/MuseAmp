@@ -46,6 +46,8 @@ class AlbumDetailViewController: MediaDetailViewController {
     private var rowIndexByID: [String: Int] = [:]
     private(set) var highlightSongIDs: Set<String>
     private var hasAppliedInitialData = false
+    /// The table shows the loading state, not yet rows or a message.
+    private var isShowingLoading = true
     /// The header's cover, which a device cover can change without
     /// changing `album`.
     private var shownArtwork: ArtworkReference?
@@ -644,6 +646,11 @@ class AlbumDetailViewController: MediaDetailViewController {
         // user.
         AnchoredSnapshotApplier.apply(snapshot, to: dataSource, in: tableView, topItem: .header)
         hasAppliedInitialData = true
+        if case .loading = state.content {
+            isShowingLoading = true
+        } else {
+            isShowingLoading = false
+        }
         if wasShowingMessage, state.content == .tracks {
             // Only the change from message to content moves VoiceOver.
             UIAccessibility.post(notification: .layoutChanged, argument: nil)
@@ -800,5 +807,13 @@ extension AlbumDetailViewController {
                 ]))
             },
         )
+    }
+}
+
+/// A rebuilt album page reads the library and the catalog cache before its
+/// rows appear, so a fold restores its scroll position only after that.
+extension AlbumDetailViewController: ScrollRestoreReadiness {
+    var isReadyForScrollRestore: Bool {
+        !isShowingLoading
     }
 }

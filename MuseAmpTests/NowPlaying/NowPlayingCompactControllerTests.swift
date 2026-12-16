@@ -37,7 +37,7 @@ struct NowPlayingCompactControllerTests {
         controller.applyPresentationSnapshot(firstSnapshot)
         controller.applyPresentationSnapshot(secondSnapshot)
 
-        #expect(controller.currentPlaybackSnapshot.currentTrack?.id == "track-2")
+        #expect(controller.currentPresentation.currentTrack?.id == "track-2")
         #expect(controller.artworkBackgroundCoordinator.lastBackgroundSource == .artwork(url: secondArtworkURL))
     }
 
@@ -65,7 +65,32 @@ struct NowPlayingCompactControllerTests {
 
         controller.setInterfaceSuspended(false)
         #expect(controller.artworkBackgroundCoordinator.lastBackgroundSource == .idle)
-        #expect(controller.currentPlaybackSnapshot.currentTrack == nil)
+        #expect(controller.currentPresentation.currentTrack == nil)
+    }
+
+    @Test(arguments: [
+        (page: .queue, isRowVisible: false),
+        (page: .artwork, isRowVisible: true),
+        (page: .lyrics, isRowVisible: false),
+    ] as [(page: NowPlayingControlIslandViewModel.ContentSelector, isRowVisible: Bool)])
+    func `Now Playing built on a page shows the AirPlay row only with the artwork`(
+        page: NowPlayingControlIslandViewModel.ContentSelector,
+        isRowVisible: Bool,
+    ) {
+        let sandbox = TestLibrarySandbox()
+        let selection = NowPlayingControlIslandViewModel()
+        selection.setContentSelector(page)
+        let controller = NowPlayingCompactController(
+            environment: sandbox.makeEnvironment(),
+            controlIslandViewModel: selection,
+        )
+        controller.loadViewIfNeeded()
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        controller.view.layoutIfNeeded()
+
+        let row = controller.pageViewController.compactTransportView.auxiliaryContainerView
+        #expect(controller.pageViewController.pagingSectionView.currentPage == page)
+        #expect(row.alpha == (isRowVisible ? 1 : 0))
     }
 }
 

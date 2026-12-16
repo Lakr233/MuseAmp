@@ -129,22 +129,6 @@
         }
       }
     },
-    "%@, %lld minutes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, %lld minutes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@，%lld 分钟"
-          }
-        }
-      }
-    },
     "%d songs were not found in your library." : {
       "localizations" : {
         "en" : {
@@ -177,38 +161,6 @@
         }
       }
     },
-    "%lld albums" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld albums"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 张专辑"
-          }
-        }
-      }
-    },
-    "%lld results" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld results"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个结果"
-          }
-        }
-      }
-    },
     "%lld Songs" : {
       "localizations" : {
         "en" : {
@@ -221,6 +173,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 首歌曲"
+          }
+        }
+      }
+    },
+    "%lld albums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld albums"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 张专辑"
           }
         }
       }
@@ -349,6 +317,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "共 %lld 分钟"
+          }
+        }
+      }
+    },
+    "%lld results" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld results"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个结果"
           }
         }
       }
@@ -2145,6 +2129,22 @@
         }
       }
     },
+    "Delete %lld selected albums and all their songs? This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %lld selected albums and all their songs? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除选取的 %lld 张专辑及其所有歌曲吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
     "Delete %lld selected playlists? This cannot be undone." : {
       "localizations" : {
         "en" : {
@@ -2183,6 +2183,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete Album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除专辑"
+          }
+        }
+      }
+    },
+    "Delete Albums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Albums"
           }
         },
         "zh-Hans" : {
@@ -4547,22 +4563,6 @@
         }
       }
     },
-    "Not downloaded" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not downloaded"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未下载"
-          }
-        }
-      }
-    },
     "Not Found." : {
       "localizations" : {
         "en" : {
@@ -5283,22 +5283,6 @@
         }
       }
     },
-    "Preparing files..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preparing files..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在准备文件..."
-          }
-        }
-      }
-    },
     "Preparing Lyrics…" : {
       "localizations" : {
         "en" : {
@@ -5311,6 +5295,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在准备歌词…"
+          }
+        }
+      }
+    },
+    "Preparing files..." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing files..."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备文件..."
           }
         }
       }
@@ -6483,6 +6483,22 @@
         }
       }
     },
+    "Search Your Music" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Your Music"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索你的音乐"
+          }
+        }
+      }
+    },
     "Search again for Apple TVs on the same local network." : {
       "localizations" : {
         "en" : {
@@ -6515,18 +6531,18 @@
         }
       }
     },
-    "Search Your Music" : {
+    "Searching Server…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search Your Music"
+            "value" : "Searching Server…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索你的音乐"
+            "value" : "正在搜索服务器…"
           }
         }
       }
@@ -6543,22 +6559,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在搜索 Apple TV…"
-          }
-        }
-      }
-    },
-    "Searching Server…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Searching Server…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在搜索服务器…"
           }
         }
       }
@@ -7299,22 +7299,6 @@
         }
       }
     },
-    "Songs on Server" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Songs on Server"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务器上的歌曲"
-          }
-        }
-      }
-    },
     "Songs Ready" : {
       "localizations" : {
         "en" : {
@@ -7327,6 +7311,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已准备歌曲"
+          }
+        }
+      }
+    },
+    "Songs on Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Songs on Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上的歌曲"
           }
         }
       }
@@ -8751,22 +8751,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "换个关键词试试"
-          }
-        }
-      }
-    },
-    "Try Again" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try Again"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重试"
           }
         }
       }

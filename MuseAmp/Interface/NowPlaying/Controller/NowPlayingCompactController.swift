@@ -120,21 +120,21 @@ class NowPlayingCompactController: NowPlayingBaseViewController {
     }
 
     override func refreshPlayingContent(animated: Bool) {
-        let snapshot = currentPlaybackSnapshot
+        let track = currentPresentation.currentTrack
         let selector = controlIslandViewModel.selectedContentSelector
-        let currentTrackID = snapshot.currentTrack?.id ?? "nil"
-        let artworkDescription = snapshot.currentTrack?.artworkURL?.redactedLogDescription ?? "nil"
+        let currentTrackID = track?.id ?? "nil"
+        let artworkDescription = track?.artworkURL?.redactedLogDescription ?? "nil"
         AppLog.info(
             self,
             "refreshPlayingContent selector=\(String(describing: selector)) trackID=\(currentTrackID) artwork=\(artworkDescription) animated=\(animated)",
         )
 
         pageViewController.pagingSectionView.setSelector(selector, animated: animated)
-        updateTransportSongMenu(for: snapshot)
+        updateTransportSongMenu(for: track)
     }
 
-    private func updateTransportSongMenu(for snapshot: PlaybackSnapshot) {
-        guard let track = snapshot.currentTrack else {
+    private func updateTransportSongMenu(for track: PlaybackTrack?) {
+        guard let track else {
             pageViewController.compactTransportView.setSongMenu(nil)
             return
         }
@@ -144,7 +144,7 @@ class NowPlayingCompactController: NowPlayingBaseViewController {
                 completion([])
                 return
             }
-            let isLiked = currentPlaybackSnapshot.isCurrentTrackLiked
+            let isLiked = currentPresentation.isCurrentTrackLiked
             let action = UIAction(
                 title: isLiked ? String(localized: "Unlike") : String(localized: "Like"),
                 image: UIImage(systemName: isLiked ? "heart.fill" : "heart"),

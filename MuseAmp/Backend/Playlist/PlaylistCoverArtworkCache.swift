@@ -5,92 +5,113 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
+import CryptoKit
 import Kingfisher
 import LRUCache
 import MuseAmpDatabaseKit
 import UIKit
 
+/// Renders playlist covers: a square grid of the artwork of the playlist's
+/// songs.
+///
+/// A cover is stored under the artwork it was made from, so it is rendered
+/// again as soon as a song in it gets its first artwork or a new one. Covers
+/// with artwork that failed to load are kept for a short while only.
 actor PlaylistCoverArtworkCache {
-    private let directory: URL
-    private let memoryCache = LRUCache<String, UIImage>(countLimit: 512)
+    private nonisolated struct Cover {
+        let image: UIImage
+        let isComplete: Bool
+        let renderedAt: ContinuousClock.Instant
+    }
 
-    init(directory: URL? = nil) {
+    fileprivate nonisolated struct Tile {
+        let identity: String
+        let url: URL
+    }
+
+    private static let keyVersion = "v4"
+    private static let maximumTileCount = 64
+
+    private let directory: URL
+    private let incompleteCoverLifetime: Duration
+    private let memoryCache = LRUCache<String, Cover>(countLimit: 512)
+    private nonisolated let latestImages = LRUCache<String, UIImage>(countLimit: 512)
+    private var hasRemovedOutdatedFiles = false
+
+    init(directory: URL? = nil, incompleteCoverLifetime: Duration = .seconds(30)) {
         let cachesDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         self.directory = directory
             ?? cachesDirectory.appendingPathComponent("PlaylistCoverArtworkCache", isDirectory: true)
+        self.incompleteCoverLifetime = incompleteCoverLifetime
+    }
+
+    /// The cover this playlist last had at this size, for showing something
+    /// right away while `image` checks whether it is still current.
+    nonisolated func latestImage(for playlist: Playlist, sideLength: CGFloat, scale: CGFloat) -> UIImage? {
+        latestImages.value(forKey: Self.sizeKey(for: playlist, sidePixels: Self.sidePixels(sideLength, scale)))
     }
 
     func invalidateCache(for playlist: Playlist) {
-        let prefix = cacheKeyPrefix(for: playlist)
+        let prefix = Self.playlistKey(for: playlist)
         for key in Array(memoryCache.keys) where key.hasPrefix(prefix) {
             memoryCache.removeValue(forKey: key)
         }
-        let fileManager = FileManager.default
-        if let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
-            for file in files where file.deletingPathExtension().lastPathComponent.hasPrefix(prefix) {
-                try? fileManager.removeItem(at: file)
-            }
-        }
+        removeFiles { $0.hasPrefix(prefix) }
         AppLog.info(self, "playlist cover cache invalidated playlistID=\(playlist.id)")
     }
 
+    /// Returns nil when no song in the playlist has artwork, or none of it
+    /// could be loaded; the caller shows its placeholder.
     func image(
         for playlist: Playlist,
         sideLength: CGFloat,
         scale: CGFloat,
         shuffled: Bool = false,
         urlResolver: @Sendable @escaping (PlaylistEntry, Int, Int) -> URL?,
-    ) async -> UIImage {
-        let sidePixels = max(Int((sideLength * scale).rounded()), 1)
-        let cacheKey = cacheKey(for: playlist, sidePixels: sidePixels)
-        let fileURL = directory.appendingPathComponent(cacheKey).appendingPathExtension("png")
+    ) async -> UIImage? {
+        removeOutdatedFilesIfNeeded()
 
-        if !shuffled {
-            if let image = memoryCache.value(forKey: cacheKey) {
-                AppLog.verbose(self, "playlist cover cache memory hit key=\(cacheKey)")
-                return image
-            }
-
-            if let image = UIImage(contentsOfFile: fileURL.path) {
-                memoryCache.setValue(image, forKey: cacheKey)
-                AppLog.verbose(self, "playlist cover cache disk hit key=\(cacheKey)")
-                return image
-            }
-        }
-
-        let songs = shuffled ? playlist.songs.shuffled() : playlist.songs
-        let coverSongs = Self.uniqueCoverSongs(from: songs)
-        let gridDimension = Self.gridDimension(for: coverSongs.count)
-        let tileCount = gridDimension * gridDimension
-        AppLog.info(
-            self,
-            "playlist cover cache render key=\(cacheKey) songs=\(playlist.songs.count) uniqueCovers=\(coverSongs.count) grid=\(gridDimension)x\(gridDimension)",
-        )
-        let images = await loadImages(
-            from: Array(coverSongs.prefix(tileCount)),
-            width: sidePixels / gridDimension,
-            height: sidePixels / gridDimension,
+        let sidePixels = Self.sidePixels(sideLength, scale)
+        let sizeKey = Self.sizeKey(for: playlist, sidePixels: sidePixels)
+        let tiles = Self.tiles(
+            from: shuffled ? playlist.songs.shuffled() : playlist.songs,
+            sidePixels: sidePixels,
             urlResolver: urlResolver,
         )
-        let successCount = images.count(where: { $0 != nil })
-        if successCount == 0 {
-            AppLog.warning(
-                self,
-                "playlist cover cache render produced no source images key=\(cacheKey) requestedTiles=\(tileCount)",
-            )
-        } else {
-            AppLog.verbose(self, "playlist cover cache render loaded images key=\(cacheKey) success=\(successCount)/\(images.count)")
+        guard !tiles.isEmpty else {
+            AppLog.verbose(self, "playlist cover cache has no artwork to render playlistID=\(playlist.id)")
+            latestImages.removeValue(forKey: sizeKey)
+            return nil
         }
-        let image = Self.render(images: images, gridDimension: gridDimension, sideLength: sideLength, scale: scale)
-        memoryCache.setValue(image, forKey: cacheKey)
-        write(image: image, to: fileURL)
-        if !shuffled {
-            NotificationCenter.default.post(
-                name: .playlistArtworkDidUpdate,
-                object: nil,
-                userInfo: [AppNotificationUserInfoKey.playlistIDs: [playlist.id]],
-            )
+
+        // A shuffled cover stands in for the ordinary one from then on.
+        let orderedTiles = shuffled
+            ? Self.tiles(from: playlist.songs, sidePixels: sidePixels, urlResolver: urlResolver)
+            : tiles
+        let cacheKey = sizeKey + Self.fingerprint(of: orderedTiles)
+        let fileURL = directory.appendingPathComponent(cacheKey).appendingPathExtension("png")
+
+        if !shuffled, let image = cachedImage(forKey: cacheKey, fileURL: fileURL) {
+            latestImages.setValue(image, forKey: sizeKey)
+            return image
+        }
+
+        let images = await loadImages(from: tiles)
+        let loadedImages = images.compactMap(\.self)
+        let isComplete = loadedImages.count == images.count
+        AppLog.info(self, "playlist cover cache render key=\(cacheKey) loaded=\(loadedImages.count)/\(images.count)")
+        guard !loadedImages.isEmpty else {
+            AppLog.warning(self, "playlist cover cache render produced no source images key=\(cacheKey)")
+            return latestImages.value(forKey: sizeKey)
+        }
+
+        let image = Self.render(images: loadedImages, sideLength: sideLength, scale: scale)
+        memoryCache.setValue(Cover(image: image, isComplete: isComplete, renderedAt: .now), forKey: cacheKey)
+        latestImages.setValue(image, forKey: sizeKey)
+        if isComplete {
+            removeFiles { $0.hasPrefix(sizeKey) && $0 != cacheKey }
+            write(image: image, to: fileURL)
         }
         return image
     }
@@ -102,7 +123,7 @@ actor PlaylistCoverArtworkCache {
         shuffled: Bool = false,
         paths: LibraryPaths?,
         apiBaseURL: URL?,
-    ) async -> UIImage {
+    ) async -> UIImage? {
         await image(for: playlist, sideLength: sideLength, scale: scale, shuffled: shuffled) { entry, width, height in
             paths?.cachedArtworkURL(for: entry.trackID)
                 ?? APIClient.resolveMediaURL(entry.artworkURL, width: width, height: height, baseURL: apiBaseURL)
@@ -118,26 +139,48 @@ extension LibraryPaths {
 }
 
 private extension PlaylistCoverArtworkCache {
-    static func gridDimension(for songCount: Int) -> Int {
-        guard songCount > 0 else {
-            return 1
-        }
-        return min(max(Int(floor(sqrt(Double(songCount)))), 1), 8)
+    static func gridDimension(for tileCount: Int) -> Int {
+        max(Int(Double(tileCount).squareRoot()), 1)
     }
 
-    static func uniqueCoverSongs(from songs: [PlaylistEntry]) -> [PlaylistEntry] {
-        var seenKeys = Set<String>()
-        var coverSongs: [PlaylistEntry] = []
+    /// The tiles of the largest grid the playlist's artwork can fill. Songs
+    /// that share a cover count once, and songs without artwork are passed
+    /// over, so the grid has no empty cells.
+    static func tiles(
+        from songs: [PlaylistEntry],
+        sidePixels: Int,
+        urlResolver: (PlaylistEntry, Int, Int) -> URL?,
+    ) -> [Tile] {
+        let estimatedDimension = gridDimension(for: min(Set(songs.map(coverIdentity(for:))).count, maximumTileCount))
+        let tilePixels = max(sidePixels / estimatedDimension, 1)
 
-        for song in songs {
+        var seenKeys = Set<String>()
+        var tiles: [Tile] = []
+        for song in songs where tiles.count < maximumTileCount {
             let key = coverIdentity(for: song)
-            guard seenKeys.insert(key).inserted else {
+            guard !seenKeys.contains(key), let url = urlResolver(song, tilePixels, tilePixels) else {
                 continue
             }
-            coverSongs.append(song)
+            seenKeys.insert(key)
+            tiles.append(Tile(identity: tileIdentity(of: url), url: url))
         }
 
-        return coverSongs
+        let dimension = gridDimension(for: tiles.count)
+        return Array(tiles.prefix(dimension * dimension))
+    }
+
+    /// Names a file by its track and version, not by its path: the app's
+    /// container moves with every update.
+    static func tileIdentity(of url: URL) -> String {
+        guard url.isFileURL else {
+            return url.absoluteString
+        }
+        return "\(url.lastPathComponent)@\(ArtworkImageSource.fileVersion(of: url) ?? 0)"
+    }
+
+    static func fingerprint(of tiles: [Tile]) -> String {
+        let identities = tiles.map(\.identity).joined(separator: "\n")
+        return SHA256.hash(data: Data(identities.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     static func coverIdentity(for entry: PlaylistEntry) -> String {
@@ -167,19 +210,15 @@ private extension PlaylistCoverArtworkCache {
         return normalized.isEmpty ? nil : normalized
     }
 
-    static func render(images: [UIImage?], gridDimension: Int, sideLength: CGFloat, scale: CGFloat) -> UIImage {
+    static func render(images: [UIImage], sideLength: CGFloat, scale: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
-        format.opaque = true
 
         let size = CGSize(width: sideLength, height: sideLength)
+        let gridDimension = gridDimension(for: images.count)
         let cellLength = sideLength / CGFloat(gridDimension)
-        let placeholderColor = UIColor.systemGray5
 
-        return UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
-            placeholderColor.setFill()
-            rendererContext.cgContext.fill(CGRect(origin: .zero, size: size))
-
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             for index in 0 ..< (gridDimension * gridDimension) {
                 let row = index / gridDimension
                 let column = index % gridDimension
@@ -189,10 +228,7 @@ private extension PlaylistCoverArtworkCache {
                     width: cellLength,
                     height: cellLength,
                 )
-
-                if images.indices.contains(index), let image = images[index] {
-                    drawAspectFill(image, in: rect)
-                }
+                drawAspectFill(images[index], in: rect)
             }
         }
     }
@@ -222,27 +258,29 @@ private extension PlaylistCoverArtworkCache {
         context.restoreGState()
     }
 
-    func loadImages(
-        from entries: [PlaylistEntry],
-        width: Int,
-        height: Int,
-        urlResolver: @Sendable @escaping (PlaylistEntry, Int, Int) -> URL?,
-    ) async -> [UIImage?] {
-        var images: [UIImage?] = []
-        for entry in entries {
-            guard let url = urlResolver(entry, width, height) else {
-                AppLog.verbose(self, "loadImages missing url trackID=\(entry.trackID) rawArtworkURL=\(entry.artworkURL ?? "nil")")
-                images.append(nil)
-                continue
+    /// Loads the tiles side by side, so one server that does not answer
+    /// delays the cover by one timeout and not by one per tile.
+    func loadImages(from tiles: [Tile]) async -> [UIImage?] {
+        await withTaskGroup(of: (Int, UIImage?).self) { group in
+            for (index, tile) in tiles.enumerated() {
+                group.addTask {
+                    await (index, Self.retrieveImage(from: tile.url))
+                }
             }
-            await images.append(Self.retrieveImage(from: url))
+            var images = [UIImage?](repeating: nil, count: tiles.count)
+            for await (index, image) in group {
+                images[index] = image
+            }
+            return images
         }
-        return images
     }
 
     static func retrieveImage(from url: URL) async -> UIImage? {
         await withCheckedContinuation { continuation in
-            KingfisherManager.shared.retrieveImage(with: url) { result in
+            KingfisherManager.shared.retrieveImage(
+                with: ArtworkImageSource.source(for: url),
+                options: ArtworkImageSource.options(for: url),
+            ) { result in
                 switch result {
                 case let .success(value):
                     continuation.resume(returning: value.image)
@@ -253,13 +291,50 @@ private extension PlaylistCoverArtworkCache {
         }
     }
 
-    func cacheKeyPrefix(for playlist: Playlist) -> String {
-        "v3-\(playlist.id.uuidString)-"
+    func cachedImage(forKey cacheKey: String, fileURL: URL) -> UIImage? {
+        if let cover = memoryCache.value(forKey: cacheKey) {
+            if cover.isComplete || cover.renderedAt.duration(to: .now) < incompleteCoverLifetime {
+                AppLog.verbose(self, "playlist cover cache memory hit key=\(cacheKey)")
+                return cover.image
+            }
+            return nil
+        }
+        guard let image = UIImage(contentsOfFile: fileURL.path) else {
+            return nil
+        }
+        memoryCache.setValue(Cover(image: image, isComplete: true, renderedAt: .now), forKey: cacheKey)
+        AppLog.verbose(self, "playlist cover cache disk hit key=\(cacheKey)")
+        return image
     }
 
-    func cacheKey(for playlist: Playlist, sidePixels: Int) -> String {
-        let timestamp = Int((playlist.updatedAt.timeIntervalSince1970 * 1000).rounded())
-        return "\(cacheKeyPrefix(for: playlist))\(timestamp)-\(playlist.songs.count)-\(sidePixels)"
+    static func sidePixels(_ sideLength: CGFloat, _ scale: CGFloat) -> Int {
+        max(Int((sideLength * scale).rounded()), 1)
+    }
+
+    static func playlistKey(for playlist: Playlist) -> String {
+        "\(keyVersion)-\(playlist.id.uuidString)-"
+    }
+
+    static func sizeKey(for playlist: Playlist, sidePixels: Int) -> String {
+        "\(playlistKey(for: playlist))\(sidePixels)-"
+    }
+
+    /// Earlier versions stored covers they had rendered before the songs'
+    /// artwork was there, as blank squares. None of their files are reused.
+    func removeOutdatedFilesIfNeeded() {
+        guard !hasRemovedOutdatedFiles else { return }
+        hasRemovedOutdatedFiles = true
+        removeFiles { !$0.hasPrefix("\(Self.keyVersion)-") }
+    }
+
+    func removeFiles(where shouldRemove: (String) -> Bool) {
+        let fileManager = FileManager.default
+        guard let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for file in files where shouldRemove(file.deletingPathExtension().lastPathComponent) {
+            try? fileManager.removeItem(at: file)
+        }
     }
 
     func write(image: UIImage, to fileURL: URL) {

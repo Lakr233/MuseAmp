@@ -132,7 +132,7 @@ nonisolated enum AlbumMerge {
             ?? storedRecord?.coverArtID?.nilIfEmpty.map { ArtworkReference.server(coverArtID: $0) }
             ?? reference.artwork
 
-        let year = localTracks.lazy.compactMap { year(from: $0.releaseDate) }.first
+        let releaseYear = localTracks.lazy.compactMap { year(from: $0.releaseDate) }.first
             ?? year(from: serverAlbum?.attributes.releaseDate)
             ?? storedRecord?.year
         let genre = localTracks.lazy.compactMap(\.genreName.nilIfEmpty).first
@@ -171,7 +171,7 @@ nonisolated enum AlbumMerge {
             artists: owners.artists,
             isCompilation: owners.isCompilation,
             artwork: artwork,
-            year: year,
+            year: releaseYear,
             genre: genre,
             tracks: tracks,
             serverTrackCount: serverTrackCount,
