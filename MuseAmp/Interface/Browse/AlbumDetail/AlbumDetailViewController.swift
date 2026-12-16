@@ -31,6 +31,10 @@ class AlbumDetailViewController: MediaDetailViewController {
     var tracksByID: [String: CatalogSong] = [:]
     var isLoadingTracks = true
     private var hasAppliedInitialData = false
+    /// Stored size of this album's songs, read off the main thread whenever
+    /// the songs or the library change. The footer shows it above zero.
+    private var localStorageBytes: Int64 = 0
+    private var localStorageReadToken = 0
     let highlightSongIDs: Set<String>
     let pendingSongID: String?
     private var cancellables: Set<AnyCancellable> = []
@@ -137,6 +141,39 @@ class AlbumDetailViewController: MediaDetailViewController {
     func refreshDownloadStateUI() {
         LibraryUI.reconfigureAllItems(in: dataSource)
         refreshNavBarMenu()
+        refreshLocalStorageSize()
+    }
+
+    private func refreshLocalStorageSize() {
+        localStorageReadToken += 1
+        let token = localStorageReadToken
+        let trackIDs = Set(tracks.map(\.id))
+        guard !trackIDs.isEmpty else {
+            applyLocalStorageSize(0)
+            return
+        }
+        let databaseManager = environment.databaseManager
+        Task { [weak self] in
+            let bytes: Int64
+            do {
+                bytes = try await databaseManager.read { try $0.storageSize(forTrackIDs: trackIDs) }
+            } catch {
+                AppLog.error("AlbumDetailViewController", "refreshLocalStorageSize failed error=\(error)")
+                return
+            }
+            guard let self, token == localStorageReadToken else { return }
+            applyLocalStorageSize(bytes)
+        }
+    }
+
+    private func applyLocalStorageSize(_ bytes: Int64) {
+        guard bytes != localStorageBytes else { return }
+        localStorageBytes = bytes
+        guard hasAppliedInitialData, var snapshot = dataSource?.snapshot(),
+              snapshot.indexOfItem(.footer) != nil
+        else { return }
+        snapshot.reconfigureItems([.footer])
+        dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     // MARK: - Nav Bar
@@ -209,12 +246,12 @@ class AlbumDetailViewController: MediaDetailViewController {
             lines.append(detailParts.joined(separator: " "))
         }
 
-        if downloadedStorageSizeBytes > 0 {
+        if localStorageBytes > 0 {
             lines.append(
                 String(
                     format: String(localized: "Local Storage: %@"),
                     ByteCountFormatter.string(
-                        fromByteCount: downloadedStorageSizeBytes,
+                        fromByteCount: localStorageBytes,
                         countStyle: .file,
                     ),
                 ),
@@ -361,6 +398,7 @@ class AlbumDetailViewController: MediaDetailViewController {
         }
         refreshNavBarMenu()
         reloadHeader()
+        refreshLocalStorageSize()
     }
 
     private func loadTracks() {

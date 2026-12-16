@@ -83,9 +83,6 @@ extension AlbumDetailViewController {
             for: entry,
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                onAddToPlaylist: { [weak self] playlistID in
-                    self?.fetchLyricsInBackground(trackIDs: [track.id], playlistID: playlistID)
-                },
                 exportItems: { [weak self] in
                     guard let item = self?.exportItem(for: track) else { return [] }
                     return [item]
@@ -197,8 +194,6 @@ extension AlbumDetailViewController {
             },
             title: String(localized: "Save to Playlist"),
             allowsCreatingPlaylist: false,
-        ) { [weak self] playlistID in
-            self?.fetchLyricsInBackground(trackIDs: self?.tracks.map(\.id) ?? [], playlistID: playlistID)
-        }
+        )
     }
 }

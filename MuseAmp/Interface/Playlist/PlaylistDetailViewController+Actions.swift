@@ -153,8 +153,8 @@ extension PlaylistDetailViewController {
     }
 
     func removeSongFromPlaylist(_ song: PlaylistEntry) {
-        guard let currentIndex = playlist?.songs.firstIndex(where: { $0.entryID == song.entryID }) else { return }
-        store.removeSong(at: currentIndex, from: playlistID)
+        guard playlist?.songs.contains(where: { $0.entryID == song.entryID }) == true else { return }
+        store.removeSong(entryID: song.entryID, from: playlistID)
 
         var snapshot = dataSource.snapshot()
         snapshot.deleteItems([.song(entryID: song.entryID, trackID: song.trackID)])

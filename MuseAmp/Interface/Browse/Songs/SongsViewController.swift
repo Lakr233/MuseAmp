@@ -19,6 +19,11 @@ final class SongsViewController: LibraryListViewController {
         forKey: AppPreferences.songsSortOptionKey,
         defaultValue: .title,
     )
+    /// Bumped by every load, so an older read never overwrites a newer one.
+    private var tracksLoadToken = 0
+    /// Set when the library changed while the list was off screen (or a
+    /// read failed); the next appearance reloads.
+    private var tracksNeedReload = true
 
     lazy var importPresenter = AudioImportPresenter(
         viewController: self,
@@ -67,6 +72,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     override func reloadContent(animatingDifferences: Bool?) {
+        guard tracksNeedReload else { return }
         reloadTracks(animatingDifferences: animatingDifferences)
     }
 
@@ -135,6 +141,10 @@ final class SongsViewController: LibraryListViewController {
     }
 
     override func libraryDidSync() {
+        guard viewIfLoaded?.window != nil else {
+            tracksNeedReload = true
+            return
+        }
         reloadTracks()
     }
 
@@ -154,14 +164,40 @@ final class SongsViewController: LibraryListViewController {
         }
     }
 
+    /// Reads and sorts the songs off the main thread. A failed read keeps
+    /// the list on screen instead of showing an empty library.
     func reloadTracks(animatingDifferences: Bool? = nil) {
-        do {
-            allTracks = try environment.libraryDatabase.allTracks()
-        } catch {
-            AppLog.error(self, "reloadTracks failed: \(error)")
-            allTracks = []
+        tracksNeedReload = false
+        tracksLoadToken += 1
+        let token = tracksLoadToken
+        let loadSort = sortOption
+        let lastPlayed = loadSort == .recentlyPlayed ? environment.playHistoryStore.trackLastPlayedDates() : [:]
+        let databaseManager = environment.databaseManager
+        Task { [weak self] in
+            let loaded: [AudioTrackRecord]
+            do {
+                loaded = try await databaseManager.read { manager in
+                    try LibrarySortOrder.sortedTracks(manager.allTracks(), by: loadSort, trackLastPlayedDates: lastPlayed)
+                }
+            } catch {
+                AppLog.error("SongsViewController", "reloadTracks failed, keeping the current list: \(error)")
+                self?.tracksNeedReload = true
+                return
+            }
+            guard let self, token == tracksLoadToken else { return }
+            applyLoadedTracks(loaded, sortedBy: loadSort, animatingDifferences: animatingDifferences)
         }
-        applySort()
+    }
+
+    private func applyLoadedTracks(
+        _ loaded: [AudioTrackRecord],
+        sortedBy loadSort: SongSortOption,
+        animatingDifferences: Bool?,
+    ) {
+        allTracks = loaded
+        if loadSort != sortOption {
+            applySort()
+        }
         tracksByID = Dictionary(uniqueKeysWithValues: allTracks.map { ($0.trackID, $0) })
 
         if isSearchActive {

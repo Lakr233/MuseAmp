@@ -274,10 +274,8 @@ final class PlaylistViewController: LibraryListViewController {
 
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyyMMdd"
-        let playlist = store.createPlaylist(name: "Random \(dateFormatter.string(from: Date()))")
-        for track in allTracks.shuffled().prefix(min(count, allTracks.count)) {
-            _ = store.addSong(track.playlistEntry, to: playlist.id)
-        }
+        let entries = allTracks.shuffled().prefix(min(count, allTracks.count)).map(\.playlistEntry)
+        store.importPlaylist(name: "Random \(dateFormatter.string(from: Date()))", entries: entries)
         reloadPlaylists()
     }
 }
