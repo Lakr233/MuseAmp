@@ -1945,6 +1945,19 @@ def rule_no_legacy_agent_dumps(ctx: RepoContext) -> list[Violation]:
     return violations
 
 
+def rule_no_wcdb_nil_ternary(ctx: RepoContext) -> list[Violation]:
+    # WCDB's Expression is ExpressibleByNilLiteral: in `flag ? nil : Row.Properties.x == y`
+    # the nil becomes SQL NULL, and `WHERE NULL` silently matches no row.
+    pat = re.compile(r"\?\s*nil\s*:[^\n]*\bProperties\.|\?[^\n:?]*\bProperties\.[^\n]*:\s*nil\b")
+    return check_regex_on_swift(
+        ctx,
+        "no-wcdb-nil-ternary",
+        ctx.swift_files("MuseAmpDatabaseKit"),
+        pat,
+        "A nil branch next to a WCDB expression becomes SQL NULL; use `optional.map { ... }` or an explicit `Optional.none`.",
+    )
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -1994,6 +2007,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-adhoc-concurrency-boxes", rule_no_adhoc_concurrency_boxes),
     ("no-optional-cooldown-date", rule_no_optional_cooldown_date),
     ("no-date-ge-le", rule_no_date_ge_le),
+    ("no-wcdb-nil-ternary", rule_no_wcdb_nil_ternary),
     ("no-sensitive-applog", rule_no_sensitive_applog),
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),
@@ -2340,6 +2354,8 @@ def run_self_test() -> int:
     check("date-dispatch-now-ok", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = t >= .now()\n"}, False)
     check("date-now-interval-ok", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = 0 >= Date.now.timeIntervalSinceNow\n"}, False)
     check("date-clock-now-ok", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = ContinuousClock.now >= t\n"}, False)
+    check("wcdb-nil-ternary-bad", "no-wcdb-nil-ternary", {"MuseAmpDatabaseKit/A.swift": "let c: Expression? = all ? nil : Row.Properties.id == x\n"}, True)
+    check("wcdb-nil-ternary-map-ok", "no-wcdb-nil-ternary", {"MuseAmpDatabaseKit/A.swift": "let c = ids.map { _ in Row.Properties.id.in(chunk) }\n"}, False)
     check("applog-secret-bad", "no-sensitive-applog", {"MuseAmp/A.swift": 'AppLog.info(self, "pw=\\(password)")\n'}, True)
     check("applog-secret-prefix-bad", "no-sensitive-applog", {"MuseAmp/A.swift": 'AppLog.info(self, "pw=\\(password.prefix(4))")\n'}, True)
     check("applog-secret-meta-ok", "no-sensitive-applog", {"MuseAmp/A.swift": 'AppLog.info(self, "has=\\(password != nil) len=\\(password.count)")\n'}, False)

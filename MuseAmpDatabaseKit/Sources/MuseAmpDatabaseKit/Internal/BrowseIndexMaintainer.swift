@@ -423,8 +423,10 @@ struct BrowseIndexMaintainer {
             [[]]
         }
         for chunk in chunks {
-            let trackCondition: (any ExpressionConvertible)? = albumIDs == nil ? nil : TrackRow.Properties.albumID.in(chunk)
-            let ownerCondition: (any ExpressionConvertible)? = albumIDs == nil ? nil : AlbumArtistRow.Properties.albumID.in(chunk)
+            // `.map`, not `cond ? nil : expr`: WCDB's Expression takes a nil
+            // literal as SQL NULL, and `WHERE NULL` matches no row.
+            let trackCondition = albumIDs.map { _ in TrackRow.Properties.albumID.in(chunk) }
+            let ownerCondition = albumIDs.map { _ in AlbumArtistRow.Properties.albumID.in(chunk) }
             let trackRows: [TrackRow] = try database.getObjects(fromTable: TrackRow.tableName, where: trackCondition)
             let keyRows: [TrackKeysRow] = try database.getObjects(
                 on: TrackKeysRow.Properties.all,
@@ -435,7 +437,7 @@ struct BrowseIndexMaintainer {
             let sources = try sourceRows(forTrackIDs: trackRows.map(\.trackID), all: albumIDs == nil)
             let oldOwners: [AlbumArtistRow] = try database.getObjects(fromTable: AlbumArtistRow.tableName, where: ownerCondition)
             ownerKeys.formUnion(oldOwners.map(\.artistKey))
-            let albumCondition: (any ExpressionConvertible)? = albumIDs == nil ? nil : AlbumRow.Properties.albumID.in(chunk)
+            let albumCondition = albumIDs.map { _ in AlbumRow.Properties.albumID.in(chunk) }
             let oldAlbums: [AlbumRow] = try database.getObjects(fromTable: AlbumRow.tableName, where: albumCondition)
             var oldByID: [String: (album: AlbumRow?, owners: Set<AlbumArtistRow>)] = [:]
             for album in oldAlbums {

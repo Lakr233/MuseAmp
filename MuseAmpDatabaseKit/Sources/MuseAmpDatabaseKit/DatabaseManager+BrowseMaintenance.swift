@@ -43,11 +43,41 @@ public extension DatabaseManager {
     /// due. Call it after launch, off the main thread.
     @DatabaseActor
     func maintainBrowseIndexIfNeeded() async throws {
+        // One pass at a time: the pass yields between batches, so a second
+        // caller waits for the running one, then runs its own check.
+        while let running = browseMaintenanceTask {
+            _ = try? await running.value
+            // Awaiting a finished task does not give up the actor, so its
+            // owner may not have cleared the slot yet: clear it here.
+            if browseMaintenanceTask == running {
+                browseMaintenanceTask = nil
+            }
+        }
+        let task = Task { @DatabaseActor in
+            try await runBrowseMaintenance()
+        }
+        browseMaintenanceTask = task
+        defer {
+            if browseMaintenanceTask == task {
+                browseMaintenanceTask = nil
+            }
+        }
+        try await task.value
+    }
+}
+
+extension DatabaseManager {
+    @DatabaseActor
+    private func runBrowseMaintenance() async throws {
         let store = try requireIndexStore()
         guard store.browseEnabled else {
             return
         }
-        let maintainer = store.maintainer
+        let maintainer = {
+            var maintainer = store.maintainer
+            maintainer.batchSize = browseBatchSize
+            return maintainer
+        }()
         var didWork = false
 
         if try store.metaString(BrowseIndexMeta.needsRebuildKey) == "1" {
@@ -167,7 +197,7 @@ public extension DatabaseManager {
     /// Tells the kit that the app wrote or removed artwork cache files of
     /// these tracks, so album and artist covers follow. Cheap when nothing
     /// changed; reports one change otherwise.
-    func artworkCacheDidChange(trackIDs: Set<String>) {
+    public func artworkCacheDidChange(trackIDs: Set<String>) {
         guard !trackIDs.isEmpty, let store = indexStore, store.browseEnabled else {
             return
         }

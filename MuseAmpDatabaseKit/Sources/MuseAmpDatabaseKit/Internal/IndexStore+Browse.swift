@@ -261,9 +261,12 @@ extension IndexStore {
                 ArtistRow.Properties.artistKey.order(.ascending),
             ]
         }
+        // Not `includeUnlisted ? nil : expr`: the nil literal would become
+        // SQL NULL and match no row.
+        let listedOnly: WCDBSwift.Expression? = includeUnlisted ? Optional.none : ArtistRow.Properties.isListed == true
         var rows: [ArtistRow] = try database.getObjects(
             fromTable: ArtistRow.tableName,
-            where: includeUnlisted ? nil : ArtistRow.Properties.isListed == true,
+            where: listedOnly,
             orderBy: ordering,
         )
         // The unknown artist is always the last row.

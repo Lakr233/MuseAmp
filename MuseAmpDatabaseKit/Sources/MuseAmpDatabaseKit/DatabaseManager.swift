@@ -78,6 +78,9 @@ public final class DatabaseManager: @unchecked Sendable {
     private var storedRecoveryReport = DatabaseRecoveryReport.clean
     /// Tests stop the background pass at a phase by throwing here.
     nonisolated(unsafe) var browseFaultHook: (@Sendable (BrowseMaintenancePhase) throws -> Void)?
+    @DatabaseActor var browseMaintenanceTask: Task<Void, Error>?
+    /// Rows per background batch; tests lower it to get several batches.
+    nonisolated(unsafe) var browseBatchSize = 500
 
     /// What bootstrap had to repair. Read after `initialize()`.
     public var recoveryReport: DatabaseRecoveryReport {
