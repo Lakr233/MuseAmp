@@ -71,7 +71,7 @@ struct PlaybackControllerTests {
     }
 
     @Test
-    func `PlaybackController skips non-local tracks and starts next local track`() async throws {
+    func `PlaybackController without a chosen track skips non-local tracks and starts the first local one`() async throws {
         let sandbox = TestLibrarySandbox()
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
@@ -97,12 +97,77 @@ struct PlaybackControllerTests {
             PlaybackTrack(id: "local-track", title: "Local Track", artistName: "Artist", localFileURL: localURL),
         ]
 
-        let started = await controller.play(tracks: tracks, startAt: 0, source: .playlist(UUID()))
+        let started = await controller.play(tracks: tracks, source: .playlist(UUID()))
 
         #expect(started == true)
         #expect(controller.snapshot.currentTrack?.id == "local-track")
         #expect(controller.snapshot.history.isEmpty)
         #expect(controller.snapshot.upcoming.isEmpty)
+    }
+
+    @Test
+    func `PlaybackController refuses a chosen track that is not downloaded and keeps what is playing`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
+        try locations.ensureDirectoriesExist()
+        let database = try sandbox.makeDatabase()
+        let playlistStore = PlaylistStore(database: database)
+
+        let controller = PlaybackController(
+            database: database,
+            metadataReader: EmbeddedMetadataReader(),
+            paths: locations,
+            playlistStore: playlistStore,
+            player: makePlayer(),
+        )
+        controller.setUIPublishingSuspended(false)
+
+        let playingURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/Playing.wav")
+        let localURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/Local.wav")
+        let playing = PlaybackTrack(id: "playing", title: "Playing", artistName: "Artist", localFileURL: playingURL)
+        _ = await controller.play(tracks: [playing], source: .library)
+
+        let tracks = [
+            PlaybackTrack(id: "local-before", title: "Local Before", artistName: "Artist", localFileURL: localURL),
+            PlaybackTrack(id: "remote-track", title: "Remote Track", artistName: "Artist"),
+        ]
+
+        let startedAtRemote = await controller.play(tracks: tracks, startAt: 1, source: .playlist(UUID()))
+        let startedFromList = await controller.play(track: tracks[1], in: tracks, source: .playlist(UUID()))
+
+        #expect(startedAtRemote == false)
+        #expect(startedFromList == false)
+        #expect(controller.latestSnapshot.currentTrack?.id == "playing")
+        #expect(controller.latestSnapshot.queue.map(\.id) == ["playing"])
+    }
+
+    @Test
+    func `PlaybackController plays a track missing from its list on its own`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
+        try locations.ensureDirectoriesExist()
+        let database = try sandbox.makeDatabase()
+        let playlistStore = PlaylistStore(database: database)
+
+        let controller = PlaybackController(
+            database: database,
+            metadataReader: EmbeddedMetadataReader(),
+            paths: locations,
+            playlistStore: playlistStore,
+            player: makePlayer(),
+        )
+        controller.setUIPublishingSuspended(false)
+
+        let listURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/List.wav")
+        let chosenURL = try makeLocalAudioFile(locations: locations, relativePath: "Artist/Album/Chosen.wav")
+        let list = [PlaybackTrack(id: "list", title: "List", artistName: "Artist", localFileURL: listURL)]
+        let chosen = PlaybackTrack(id: "chosen", title: "Chosen", artistName: "Artist", localFileURL: chosenURL)
+
+        let started = await controller.play(track: chosen, in: list, source: .library)
+
+        #expect(started == true)
+        #expect(controller.latestSnapshot.currentTrack?.id == "chosen")
+        #expect(controller.latestSnapshot.queue.map(\.id) == ["chosen"])
     }
 
     @Test

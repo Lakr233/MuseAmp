@@ -18,6 +18,7 @@ class TabBarController: UITabBarController {
     private static let leadingDestinations: [RootDestination] = [.albums, .songs, .playlistList]
 
     let environment: AppEnvironment
+    private let nowPlayingPage: NowPlayingControlIslandViewModel
     private var cancellables: Set<AnyCancellable> = []
 
     /// Set by the root before it attaches this shell in place of a layout
@@ -34,8 +35,8 @@ class TabBarController: UITabBarController {
         isActive: { [weak self] in
             self?.parent != nil
         },
-        makeContent: { [environment] in
-            NowPlayingCompactController(environment: environment)
+        makeContent: { [environment, nowPlayingPage] in
+            NowPlayingCompactController(environment: environment, controlIslandViewModel: nowPlayingPage)
         },
         prepareContentForOpen: { $0.prepareForPopupOpen() },
         activeNavigationController: { [weak self] in
@@ -50,8 +51,12 @@ class TabBarController: UITabBarController {
         popupCoordinator.contentViewController
     }
 
-    init(environment: AppEnvironment) {
+    init(
+        environment: AppEnvironment,
+        nowPlayingPage: NowPlayingControlIslandViewModel = NowPlayingControlIslandViewModel(),
+    ) {
         self.environment = environment
+        self.nowPlayingPage = nowPlayingPage
         super.init(nibName: nil, bundle: nil)
     }
 

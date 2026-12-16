@@ -84,14 +84,23 @@ class NowPlayingRelaxedController: NowPlayingBaseViewController {
             installDismissDragRegion()
         #endif
         hideTitlebarScrollEdgeEffects()
+        showPanel(for: controlIslandViewModel.selectedContentSelector, animated: false)
     }
 
     override func handleContentSelectorChange(_ selector: NowPlayingControlIslandViewModel.ContentSelector) {
+        showPanel(for: selector, animated: true)
+    }
+
+    /// The artwork always has its own column here, so selecting it, which
+    /// only the compact layout does, leaves the right panel as it is.
+    private func showPanel(for selector: NowPlayingControlIslandViewModel.ContentSelector, animated: Bool) {
         switch selector {
-        case .lyrics, .artwork:
-            switchRightPanel(to: .lyrics, animated: true)
+        case .artwork:
+            break
+        case .lyrics:
+            switchRightPanel(to: .lyrics, animated: animated)
         case .queue:
-            switchRightPanel(to: .queue, animated: true)
+            switchRightPanel(to: .queue, animated: animated)
         }
     }
 
@@ -108,14 +117,14 @@ class NowPlayingRelaxedController: NowPlayingBaseViewController {
     }
 
     override func refreshPlayingContent(animated: Bool) {
-        let snapshot = currentPlaybackSnapshot
-        let currentTrackID = snapshot.currentTrack?.id ?? "nil"
-        let artworkDescription = snapshot.currentTrack?.artworkURL?.redactedLogDescription ?? "nil"
+        let track = currentPresentation.currentTrack
+        let currentTrackID = track?.id ?? "nil"
+        let artworkDescription = track?.artworkURL?.redactedLogDescription ?? "nil"
         AppLog.info(
             self,
             "refreshPlayingContent panel=\(String(describing: currentRightPanel)) trackID=\(currentTrackID) artwork=\(artworkDescription) animated=\(animated)",
         )
-        relaxedTransportView.setSongMenu(snapshot.currentTrack.map(makeBaseTransportSongMenu(for:)))
+        relaxedTransportView.setSongMenu(track.map(makeBaseTransportSongMenu(for:)))
     }
 
     func switchRightPanel(to panel: NowPlayingRelaxedPanel, animated: Bool) {

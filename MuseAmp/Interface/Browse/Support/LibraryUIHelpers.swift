@@ -270,13 +270,13 @@ enum LibraryUI {
             switch result {
             case .alreadyQueued:
                 playbackController.next()
-            case .queued:
+            case .queued, .failed:
                 PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: [playbackTrack])
             default:
                 break
             }
-        } else {
-            await playbackController.play(track: playbackTrack, in: queue(), source: source)
+        } else if await !playbackController.play(track: playbackTrack, in: queue(), source: source) {
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Play"))
         }
     }
 }

@@ -1945,6 +1945,149 @@ def rule_no_legacy_agent_dumps(ctx: RepoContext) -> list[Violation]:
     return violations
 
 
+def _named_function_bodies(code: str, name: str) -> list[tuple[int, int]]:
+    """Return `(open_brace, close_brace)` for every `func <name>(...)` body."""
+    spans: list[tuple[int, int]] = []
+    for m in re.finditer(rf"\bfunc\s+{re.escape(name)}\s*\(", code):
+        open_p = m.end() - 1
+        close_p = find_matching(code, open_p, "(", ")")
+        if close_p == -1:
+            continue
+        brace = code.find("{", close_p)
+        if brace == -1:
+            continue
+        end = find_matching(code, brace, "{", "}")
+        if end != -1:
+            spans.append((brace, end))
+    return spans
+
+
+def rule_playerkit_single_start_site(ctx: RepoContext) -> list[Violation]:
+    # The playback audio session does not mix with other apps, so turning it
+    # on stops their audio. Only the path that makes the engine audible may
+    # turn it on; a restore that stays paused must not.
+    rule = "playerkit-single-start-site"
+    play_re = re.compile(r"\bengine\s*\.\s*play\s*\(\s*\)")
+    activate_re = re.compile(r"(?<!func )\bactivateIfNeeded\s*\(\s*\)")
+    session_on_re = re.compile(r"\bsetActive\s*\(\s*true\b")
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpPlayerKit/Sources"):
+        st = ctx.swift(rel_path)
+        code = st.code_only
+        start_spans = _named_function_bodies(code, "startEngine")
+        activate_spans = _named_function_bodies(code, "activateIfNeeded")
+
+        def inside(pos: int, spans: list[tuple[int, int]]) -> bool:
+            return any(open_b < pos < close_b for open_b, close_b in spans)
+
+        for m in play_re.finditer(code):
+            if not inside(m.start(), start_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Call `engine.play()` only from `startEngine()`, which turns the audio session on first.",
+                    )
+                )
+        for m in activate_re.finditer(code):
+            if not inside(m.start(), start_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Turn the audio session on only from `startEngine()`: a paused or restored player must not stop other apps' audio.",
+                    )
+                )
+        for m in session_on_re.finditer(code):
+            if not inside(m.start(), activate_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Turn the audio session on only through `AudioSessionManager.activateIfNeeded()`.",
+                    )
+                )
+        for open_b, close_b in start_spans:
+            body = code[open_b:close_b]
+            if play_re.search(body) and not activate_re.search(body):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(open_b),
+                        "`startEngine()` must call `sessionManager.activateIfNeeded()` before `engine.play()`.",
+                    )
+                )
+    return violations
+
+
+def rule_no_dictionary_order_pick(ctx: RepoContext) -> list[Violation]:
+    # A Dictionary's `.values` and `.keys` have no stable order, so `.first`
+    # picks an arbitrary element (downloads once started in random order).
+    return check_regex_on_swift(
+        ctx,
+        "no-dictionary-order-pick",
+        ctx.swift_files(*SWIFT_TARGETS_ALL),
+        re.compile(r"\.(?:values|keys)\s*\.\s*(?:first|last|randomElement)\b"),
+        "Dictionary `.values`/`.keys` have no order; pick with `min(by:)`/`max(by:)` on an explicit key instead of `.first`/`.last`.",
+    )
+
+
+def rule_next_availability_single_source(ctx: RepoContext) -> list[Violation]:
+    # Next on the last song with repeat off clears the queue, so every Next
+    # button has to ask the same question (one once ignored repeat modes).
+    mapper = "MuseAmp/Interface/NowPlaying/ViewModel/ControlIsland/NowPlayingControlIslandViewModel.swift"
+    return check_regex_on_swift(
+        ctx,
+        "next-availability-single-source",
+        [p for p in ctx.swift_files(*UI_TARGETS) if p != mapper],
+        re.compile(r"\bupcoming\s*\.\s*isEmpty\b"),
+        "Decide whether Next is available with `NowPlayingContentMapper.isNextAvailable(for:)`, not from `upcoming.isEmpty`.",
+    )
+
+
+def rule_fold_api_through_helper(ctx: RepoContext) -> list[Violation]:
+    # Both APIs misbehave on a view that has left its window while folding;
+    # the helper holds the checks for that.
+    helper = "MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift"
+    return check_regex_on_swift(
+        ctx,
+        "fold-api-through-helper",
+        [p for p in ctx.swift_files(*APP_TARGETS) if p != helper],
+        re.compile(r"\breservedRegions\s*\(|\bUIHingeInteraction\b"),
+        "Use `activeVerticalFold()` and `observeHinge(_:)` from UIView+VerticalFold.swift for the iPhone Duo fold.",
+    )
+
+
+def rule_playerkit_queue_change_through_publish(ctx: RepoContext) -> list[Violation]:
+    # The lock screen, Control Center and CarPlay enable Next from the queue,
+    # and Next on the last song with repeat off clears the queue. Queue edits
+    # once told only the delegate, so those controls kept a stale Next.
+    rule = "playerkit-queue-change-through-publish"
+    call_re = re.compile(r"\bdidChangeQueue\s*:")
+    allowed = ("publishQueueChange", "finalizeTransition", "stop")
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpPlayerKit/Sources"):
+        st = ctx.swift(rel_path)
+        code = st.code_only
+        spans = [span for name in allowed for span in _named_function_bodies(code, name)]
+        for m in call_re.finditer(code):
+            if any(open_b < m.start() < close_b for open_b, close_b in spans):
+                continue
+            violations.append(
+                Violation(
+                    rule,
+                    rel_path,
+                    st.line_of(m.start()),
+                    "Report a queue change with `publishQueueChange()`, which also refreshes the system Next and Previous controls.",
+                )
+            )
+    return violations
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -1998,6 +2141,11 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),
     ("no-legacy-agent-dumps", rule_no_legacy_agent_dumps),
+    ("playerkit-single-start-site", rule_playerkit_single_start_site),
+    ("no-dictionary-order-pick", rule_no_dictionary_order_pick),
+    ("next-availability-single-source", rule_next_availability_single_source),
+    ("fold-api-through-helper", rule_fold_api_through_helper),
+    ("playerkit-queue-change-through-publish", rule_playerkit_queue_change_through_publish),
 )
 
 RULE_MAP = dict(RULES)
@@ -2333,6 +2481,108 @@ def run_self_test() -> int:
 
     check("box-bad", "no-adhoc-concurrency-boxes", {"MuseAmp/A.swift": "final class MyBox: @unchecked Sendable {}\n"}, True)
     check("cooldown-bad", "no-optional-cooldown-date", {"MuseAmp/A.swift": "var lastTapDate: Date?\n"}, True)
+
+    start_site_ok = (
+        "func startEngine() {\n"
+        "    sessionManager.activateIfNeeded()\n"
+        "    engine.play()\n"
+        "}\n"
+        "func activateIfNeeded() {\n"
+        "    setActive(true)\n"
+        "}\n"
+        "func stop() { setActive(false) }\n"
+    )
+    check(
+        "start-site-ok",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok},
+        False,
+    )
+    check(
+        "start-site-play-elsewhere",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func play() { engine.play() }\n"},
+        True,
+    )
+    check(
+        "start-site-activate-in-restore",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func restore() { sessionManager.activateIfNeeded() }\n"},
+        True,
+    )
+    check(
+        "start-site-session-on-elsewhere",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func prepare() { sessionManager.setActive(true) }\n"},
+        True,
+    )
+    check(
+        "start-site-missing-activation",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": "func startEngine() {\n    engine.play()\n}\n"},
+        True,
+    )
+    check(
+        "start-site-comment-ok",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": "// engine.play() is called from startEngine()\n"},
+        False,
+    )
+
+    check(
+        "dictionary-pick-bad",
+        "no-dictionary-order-pick",
+        {"MuseAmp/A.swift": "let t = tasks.values\n    .first(where: { $0.isWaiting })\n"},
+        True,
+    )
+    check("dictionary-pick-keys-bad", "no-dictionary-order-pick", {"MuseAmpTV/A.swift": "let k = map.keys.first\n"}, True)
+    check(
+        "dictionary-pick-min-ok",
+        "no-dictionary-order-pick",
+        {"MuseAmp/A.swift": "let t = tasks.values.min { $0.order < $1.order }\nlet a = items.first\n"},
+        False,
+    )
+    check("next-availability-bad", "next-availability-single-source", {"MuseAmp/Interface/A.swift": "b.isEnabled = !snapshot.upcoming.isEmpty\n"}, True)
+    check(
+        "next-availability-ok",
+        "next-availability-single-source",
+        {
+            "MuseAmp/Interface/A.swift": "let canShuffle = snapshot.upcoming.count > 1\n",
+            "MuseAmp/Interface/NowPlaying/ViewModel/ControlIsland/NowPlayingControlIslandViewModel.swift": "!snapshot.upcoming.isEmpty\n",
+        },
+        False,
+    )
+    check("fold-api-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "for r in view.reservedRegions(kind: .division) {}\n"}, True)
+    check("fold-hinge-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "let i = UIHingeInteraction { _, _ in }\n"}, True)
+    check(
+        "fold-api-helper-ok",
+        "fold-api-through-helper",
+        {"MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift": "reservedRegions(kind: .division)\n"},
+        False,
+    )
+    queue_publish_ok = (
+        "func publishQueueChange() {\n"
+        "    remoteCommandManager.updateEnabledCommands(queue: queue)\n"
+        "    delegate?.musicPlayer(self, didChangeQueue: queue)\n"
+        "}\n"
+        "func stop() { delegate?.musicPlayer(self, didChangeQueue: queue) }\n"
+        "protocol P { func musicPlayer(_ player: MusicPlayer, didChangeQueue snapshot: QueueSnapshot) }\n"
+    )
+    check(
+        "queue-publish-ok",
+        "playerkit-queue-change-through-publish",
+        {"MuseAmpPlayerKit/Sources/A.swift": queue_publish_ok},
+        False,
+    )
+    check(
+        "queue-publish-bad",
+        "playerkit-queue-change-through-publish",
+        {
+            "MuseAmpPlayerKit/Sources/A.swift": queue_publish_ok
+            + "func addToQueue() {\n    delegate?.musicPlayer(self, didChangeQueue: queue)\n}\n"
+        },
+        True,
+    )
     check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
     check("date-le-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = blockedUntil <= Date()\n"}, True)
     check("date-now-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = Date.now >= other\n"}, True)

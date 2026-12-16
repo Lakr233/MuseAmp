@@ -6,10 +6,9 @@ import UIKit
 final class NowPlayingPlaybackTimeRowView: UIView {
     private let playbackController: PlaybackController
     private var cancellables: Set<AnyCancellable> = []
-    private var latestDuration: TimeInterval = 0
 
-    private let elapsedLabel = makeTimeLabel(alignment: .right)
-    private let remainingLabel = makeTimeLabel(alignment: .left)
+    let elapsedLabel = makeTimeLabel(alignment: .right)
+    let remainingLabel = makeTimeLabel(alignment: .left)
 
     init(playbackController: PlaybackController) {
         self.playbackController = playbackController
@@ -32,24 +31,12 @@ final class NowPlayingPlaybackTimeRowView: UIView {
     }
 
     private func bindDataSource() {
-        playbackController.$snapshot
-            .map(\.duration)
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] duration in
-                self?.latestDuration = duration
-            }
-            .store(in: &cancellables)
-
         playbackController.playbackTimeSubject
-            .map { ($0.currentTime, $0.duration) }
-            .prepend((playbackController.snapshot.currentTime, playbackController.snapshot.duration))
             .receive(on: DispatchQueue.main)
             .sink { [weak self] currentTime, duration in
                 guard let self else { return }
-                let effectiveDuration = max(duration, latestDuration)
                 elapsedLabel.text = formattedPlaybackTime(currentTime)
-                remainingLabel.text = "-\(formattedPlaybackTime(max(effectiveDuration - currentTime, 0)))"
+                remainingLabel.text = "-\(formattedPlaybackTime(max(duration - currentTime, 0)))"
             }
             .store(in: &cancellables)
     }

@@ -63,11 +63,9 @@ extension DownloadManager {
                 "Library ingest failed after finalizing trackID=\(trackID): \(ingestionError.localizedDescription)",
             )
             tasks[trackID]?.markFailed(error: ingestionError.localizedDescription)
-            tasks[trackID]?.progress = 1
             persistRecord(
                 trackID: trackID,
                 state: .failed,
-                progress: 1,
                 localRelativePath: task.destinationRelativePath,
                 retryCount: task.retryCount,
                 lastError: ingestionError.localizedDescription,
