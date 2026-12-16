@@ -28,6 +28,7 @@ final class AppEnvironment {
     let playlistCoverArtworkCache: PlaylistCoverArtworkCache
     let trackArtworkRepairService: TrackArtworkRepairService
     let screenAwakeCoordinator: ScreenAwakeCoordinator
+    let searchSession: SearchSession
 
     private var cancellables: Set<AnyCancellable> = []
 
@@ -102,6 +103,12 @@ final class AppEnvironment {
         )
         trackArtworkRepairService = TrackArtworkRepairService(
             paths: paths,
+            apiClient: apiClient,
+        )
+        searchSession = SearchSession(
+            libraryDatabase: libraryDatabase,
+            lyricsCacheStore: databaseManager.lyricsCacheStore,
+            playlistStore: playlistStore,
             apiClient: apiClient,
         )
 
