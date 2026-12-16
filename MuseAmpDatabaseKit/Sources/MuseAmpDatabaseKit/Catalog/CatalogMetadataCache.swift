@@ -36,7 +36,14 @@ public actor CatalogMetadataCache {
     private var openFailedAt: Date?
     var counts = CatalogRowCounts()
     var folding: CatalogSearchTextFolding?
-    private var serverNotedAt: [String: Date] = [:]
+    /// When each server's `catalog_servers` row was last written, so busy
+    /// writers do not rewrite it every time. Cleared whenever that row may be
+    /// gone (server deleted, file reset), or the row would stay missing.
+    var serverNotedAt: [String: Date] = [:]
+    /// When each server was removed in this process (sign-out). An answer
+    /// to a request that started before then is dropped, so a request still
+    /// in flight at sign-out cannot store that account's metadata again.
+    var removedAt: [String: Date] = [:]
     private var writesSinceSizeCheck = 0
     private var evictionPending = false
     var lastEvictionAt: Date = .distantPast
@@ -336,6 +343,7 @@ public actor CatalogMetadataCache {
         let db = database ?? WCDBSwift.Database(at: databaseURL.path)
         database = nil
         counts = CatalogRowCounts()
+        serverNotedAt = [:]
         db.close()
         do {
             try db.removeFiles()
@@ -361,6 +369,14 @@ public actor CatalogMetadataCache {
     }
 
     // MARK: - Write bookkeeping
+
+    /// True when `server` was removed (sign-out) after this request started.
+    func wasRemoved(_ server: CatalogServerKey, after requestedAt: Date) -> Bool {
+        guard let removed = removedAt[server.rawValue] else {
+            return false
+        }
+        return requestedAt.timeIntervalSince(removed) <= 0
+    }
 
     func noteServer(_ server: CatalogServerKey, db: WCDBSwift.Database) throws {
         let now = clock()

@@ -35,7 +35,8 @@ nonisolated enum CatalogAnswerOutcome: Hashable, Sendable {
 /// a usable answer is stored, error 70 marks the item not found, and every
 /// failure, empty answer or malformed answer writes nothing. Callers keep
 /// their own request sharing and pass `requestedAt` from before the
-/// request, so a slow answer never overwrites a newer one.
+/// request, so a slow answer never overwrites a newer one, and an answer
+/// that arrives after sign-out never stores that account's data again.
 nonisolated enum CatalogAnswerRecorder {
     /// Nil when the error means "not found" (Subsonic error 70).
     static func failure(for error: Error) -> CatalogAnswerFailure? {
@@ -94,7 +95,7 @@ nonisolated enum CatalogAnswerRecorder {
         switch result {
         case let .success(song?) where song.id == songID:
             if let album = CatalogRecordMapper.albumStub(of: song) {
-                await cache.storeAlbumStubs([album], server: server)
+                await cache.storeAlbumStubs([album], server: server, requestedAt: requestedAt)
             }
             return await .stored(cache.storeSongs([CatalogRecordMapper.record(song)], server: server, requestedAt: requestedAt))
         case .success:
@@ -135,22 +136,24 @@ nonisolated enum CatalogAnswerRecorder {
 
     /// Search results and other answers that name items without being the
     /// item's own answer: stored as stubs, which only fill empty fields.
+    /// `requestedAt` is when the request started, as for the other answers.
     static func recordStubs(
         songs: [CatalogSong] = [],
         albums: [CatalogAlbum] = [],
         artists: [CatalogArtist] = [],
         server: CatalogServerKey,
+        requestedAt: Date,
         in cache: CatalogMetadataCache,
     ) async {
         let albumStubs = albums.map(CatalogRecordMapper.record) + songs.compactMap(CatalogRecordMapper.albumStub)
         if !albumStubs.isEmpty {
-            await cache.storeAlbumStubs(albumStubs, server: server)
+            await cache.storeAlbumStubs(albumStubs, server: server, requestedAt: requestedAt)
         }
         if !songs.isEmpty {
-            await cache.storeSongStubs(songs.map(CatalogRecordMapper.record), server: server)
+            await cache.storeSongStubs(songs.map(CatalogRecordMapper.record), server: server, requestedAt: requestedAt)
         }
         if !artists.isEmpty {
-            await cache.storeArtistStubs(artists.map(CatalogRecordMapper.record), server: server)
+            await cache.storeArtistStubs(artists.map(CatalogRecordMapper.record), server: server, requestedAt: requestedAt)
         }
     }
 }
