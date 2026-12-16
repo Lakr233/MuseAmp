@@ -246,6 +246,111 @@ struct AlbumPageModelTests {
         #expect(published.count == count)
     }
 
+    @Test
+    func `downloaded songs are known at once while updates are held`() async {
+        let resolver = ScriptedAlbumUpdates(reference: reference)
+        let model = makeModel(resolver, scheduler: ManualAlbumPageScheduler())
+        var published = 0
+        var downloadSignals = 0
+        model.onStateChange = { _ in published += 1 }
+        model.onDownloadedSongsChange = { downloadSignals += 1 }
+        model.start()
+        await resolver.send(resolver.album(tracks: ["so-1", "so-2"]))
+        let beforeHold = published
+        #expect(model.downloadedSongIDs.isEmpty)
+
+        model.beginHolding(.accessibilityFocus)
+        await resolver.send(resolver.album(tracks: ["so-1", "so-2"], downloaded: ["so-2"], refresh: .updated), finish: true)
+        #expect(published == beforeHold)
+        #expect(model.downloadedSongIDs == ["so-2"])
+        #expect(downloadSignals == 1)
+    }
+
+    // MARK: Refreshing
+
+    @Test
+    func `an update's end is reported even while updates are held`() async {
+        let resolver = ScriptedAlbumUpdates(reference: reference)
+        let model = makeModel(resolver, scheduler: ManualAlbumPageScheduler())
+        var ended = 0
+        model.onUpdateEnded = { ended += 1 }
+        model.start()
+        await resolver.send(resolver.album(tracks: ["so-1"], refresh: .skipped), finish: true)
+        #expect(ended == 1)
+
+        // Pulling the list is a touch, so the state waits; the spinner must
+        // still end.
+        model.beginHolding(.scrolling)
+        model.refresh()
+        #expect(model.isUpdating)
+        await resolver.send(resolver.album(tracks: ["so-1"], refresh: .unchanged), finish: true)
+        #expect(ended == 2)
+        #expect(!model.isUpdating)
+    }
+
+    @Test
+    func `a refresh asked for during an update runs only when that update did not ask the server`() async {
+        let resolver = ScriptedAlbumUpdates(reference: reference)
+        let model = makeModel(resolver, scheduler: ManualAlbumPageScheduler())
+        var ended = 0
+        model.onUpdateEnded = { ended += 1 }
+        model.start()
+        model.refresh()
+        await resolver.send(resolver.album(tracks: ["so-1"], refresh: .skipped), finish: true)
+        #expect(resolver.policies == [.ifStale, .always])
+        #expect(ended == 0, "the refresh is still running")
+        model.refresh()
+        await resolver.send(resolver.album(tracks: ["so-1"], refresh: .unchanged), finish: true)
+        #expect(resolver.policies == [.ifStale, .always], "that update asked the server")
+        #expect(ended == 1)
+    }
+
+    @Test
+    func `a message stays up while the page tries again`() async {
+        let resolver = ScriptedAlbumUpdates(reference: reference)
+        let scheduler = ManualAlbumPageScheduler()
+        let model = makeModel(resolver, scheduler: scheduler)
+        model.setVisible(true)
+        model.start()
+        await resolver.send(resolver.album(tracks: [], refresh: .failed(.unreachable)), finish: true)
+        var contents: [AlbumPageModel.Content] = []
+        model.onStateChange = { contents.append($0.content) }
+
+        scheduler.fire(2)
+        scheduler.fire(AlbumPageModel.placeholderDelay)
+        await resolver.send(resolver.album(tracks: []))
+        await resolver.send(resolver.album(tracks: [], refresh: .failed(.unreachable)), finish: true)
+        #expect(Set(contents) == [.message(.unreachable)])
+
+        model.retry()
+        await resolver.send(resolver.album(tracks: ["so-1"], refresh: .updated), finish: true)
+        #expect(contents.last == .tracks)
+        #expect(!contents.contains {
+            if case .loading = $0 {
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    @Test
+    func `offline gives way to placeholders when the network is back and the answer is slow`() async {
+        let resolver = ScriptedAlbumUpdates(reference: reference)
+        let scheduler = ManualAlbumPageScheduler()
+        let availability = CurrentValueSubject<CatalogAvailability, Never>(.offline)
+        let model = makeModel(resolver, scheduler: scheduler, availability: availability)
+        model.setVisible(true)
+        model.start()
+        await resolver.send(resolver.album(tracks: [], refresh: .failed(.offline)), finish: true)
+        #expect(model.state.content == .message(.offline))
+
+        availability.send(.available)
+        #expect(model.state.content == .message(.offline), "no blink before the answer")
+        scheduler.fire(AlbumPageModel.placeholderDelay)
+        #expect(model.state.content == .loading(placeholders: AlbumPageModel.defaultPlaceholderCount))
+    }
+
     // MARK: Library changes
 
     @Test
@@ -341,6 +446,7 @@ final nonisolated class ScriptedAlbumUpdates: AlbumUpdatesProviding, @unchecked 
 
     func album(
         tracks: [String],
+        downloaded: Set<String> = [],
         serverTrackCount: Int? = nil,
         serverState: CatalogEntityState? = nil,
         refresh: CatalogRefreshOutcome? = nil,
@@ -366,7 +472,7 @@ final nonisolated class ScriptedAlbumUpdates: AlbumUpdatesProviding, @unchecked 
                     trackNumber: nil,
                     durationSeconds: 200,
                     isExplicit: false,
-                    isDownloaded: false,
+                    isDownloaded: downloaded.contains(songID),
                     artwork: nil,
                     localRecord: nil,
                     catalogSong: nil,

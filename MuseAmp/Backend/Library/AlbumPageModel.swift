@@ -56,9 +56,13 @@ final class TaskAlbumPageScheduler: AlbumPageScheduling {
 ///   then every 60 seconds while the page is visible, and at once when the
 ///   network path becomes usable or the app returns to the foreground. Any
 ///   other server answer runs a waiting retry early.
+/// - A message stays up while the page tries again, so a server that keeps
+///   failing does not make it blink. Only "You're Offline" gives way to
+///   placeholders, when the network is back and the answer is slow.
 /// - While the list is touched (dragged, scrolling, a menu or swipe open,
 ///   VoiceOver inside the rows) nothing is published; the newest state is
-///   published when the last touch ends.
+///   published when the last touch ends. Two signals pass a hold, because
+///   they move nothing: `onDownloadedSongsChange` and `onUpdateEnded`.
 /// - A state equal to the one published is not published again.
 @MainActor
 final class AlbumPageModel {
@@ -110,6 +114,13 @@ final class AlbumPageModel {
     let reference: AlbumReference
     private(set) var state: State
     var onStateChange: ((State) -> Void)?
+    /// Songs of this album that play now, from the newest data even while
+    /// `state` is held back, so a row's download mark is never out of date.
+    private(set) var downloadedSongIDs: Set<String> = []
+    var onDownloadedSongsChange: (() -> Void)?
+    /// Called when an update ends, after its state was published or held.
+    /// Ends pull to refresh and Try Again.
+    var onUpdateEnded: (() -> Void)?
 
     private let resolver: AlbumUpdatesProviding
     private let scheduler: AlbumPageScheduling
@@ -117,6 +128,10 @@ final class AlbumPageModel {
     private var phase: Phase
     private var liveAvailability: CatalogAvailability
     private var updateTask: Task<Void, Never>?
+    /// The user asked for an answer past every cache while an update ran.
+    private var refreshRequested = false
+    /// What the page said before the running update started.
+    private var messageBeforeUpdate: Message?
     /// Tells a finished update's late callbacks from the running one's.
     private var updateGeneration = 0
     private var libraryTask: Task<Void, Never>?
@@ -203,15 +218,21 @@ final class AlbumPageModel {
         runUpdate(.ifStale)
     }
 
-    /// Pull to refresh: asks the server now, past every cache.
+    /// Pull to refresh: asks the server now, past every cache. During an
+    /// update it waits for that one, and asks again only if the update did
+    /// not ask the server itself.
     func refresh() {
+        guard updateTask == nil else {
+            refreshRequested = true
+            return
+        }
         runUpdate(.always)
     }
 
     /// The Try Again button.
     func retry() {
         retryAttempt = 0
-        runUpdate(.always)
+        refresh()
     }
 
     /// Retries run only while the page is visible. Appearing again keeps a
@@ -256,6 +277,11 @@ final class AlbumPageModel {
         !holdReasons.isEmpty
     }
 
+    /// An update is running. Unlike `state.isRefreshing`, never held back.
+    var isUpdating: Bool {
+        updateTask != nil
+    }
+
     /// The reference with the album ID found by the resolver, for opening
     /// the same page from elsewhere.
     var resolvedAlbumID: String? {
@@ -270,6 +296,11 @@ final class AlbumPageModel {
         }
         hasStarted = true
         cancelRetryTimer()
+        if case let .message(message) = deriveContent() {
+            messageBeforeUpdate = message
+        } else {
+            messageBeforeUpdate = nil
+        }
         phase = .refreshing
         updateGeneration += 1
         let generation = updateGeneration
@@ -322,6 +353,14 @@ final class AlbumPageModel {
     private func finishUpdate() {
         updateTask = nil
         cancelPlaceholderTimer()
+        let asksAgain = refreshRequested && phase == .finished(.skipped)
+        refreshRequested = false
+        if asksAgain {
+            // The next update reads the library itself.
+            libraryChangePending = false
+            runUpdate(.always)
+            return
+        }
         // A read still running picks the pending change up when it ends.
         if libraryChangePending, libraryTask == nil {
             libraryChangePending = false
@@ -329,6 +368,7 @@ final class AlbumPageModel {
         }
         publish()
         scheduleRetryIfNeeded()
+        onUpdateEnded?()
     }
 
     private func readLibraryAgain() {
@@ -453,6 +493,11 @@ final class AlbumPageModel {
     // MARK: - State
 
     private func publish() {
+        let downloaded = Set(album.tracks.lazy.filter(\.isDownloaded).map(\.songID))
+        if downloaded != downloadedSongIDs {
+            downloadedSongIDs = downloaded
+            onDownloadedSongsChange?()
+        }
         guard holdReasons.isEmpty else {
             return
         }
@@ -472,6 +517,9 @@ final class AlbumPageModel {
             return .tracks
         }
         if phase == .refreshing {
+            if let messageBeforeUpdate, !placeholdersDue || isStillTrue(messageBeforeUpdate) {
+                return .message(messageBeforeUpdate)
+            }
             return .loading(placeholders: placeholdersDue ? placeholderCount : nil)
         }
         if album.serverState == .notFound {
@@ -505,6 +553,18 @@ final class AlbumPageModel {
             return .loading(placeholders: placeholdersDue ? placeholderCount : nil)
         case .unreachable, .available:
             return .message(.unreachable)
+        }
+    }
+
+    /// Whether a message still describes the page while it tries again.
+    private func isStillTrue(_ message: Message) -> Bool {
+        switch message {
+        case .offline:
+            liveAvailability == .offline
+        case .noServer:
+            liveAvailability == .notConfigured
+        case .unreachable, .notFound:
+            true
         }
     }
 
