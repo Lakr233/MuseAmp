@@ -16,21 +16,84 @@ struct TrackFileRow {
 }
 
 struct IndexStore {
-    private static let metaTableName = "index_meta"
+    static let metaTableName = "index_meta"
 
-    private let database: WCDBSwift.Database
+    let database: WCDBSwift.Database
     private let logger: DatabaseLogger
+    let knownKeysCache = KnownCreditKeysCache()
+    let artworkFileExists: @Sendable (String) -> Bool
+    /// False when the version 2 tables could not be created or migrated
+    /// for a reason other than damage. Writes then touch only the columns
+    /// every build knows, reads use the slower path, and the next launch
+    /// tries again.
+    private(set) var browseEnabled: Bool
+    private(set) var browseSetupError: (any Error)?
 
-    init(databaseURL: URL, logger: DatabaseLogger) throws {
+    /// Opens the file and creates the tables of every version. Throws only
+    /// when the tables older builds know cannot be created.
+    init(databaseURL: URL, logger: DatabaseLogger, artworkFileExists: @escaping @Sendable (String) -> Bool = { _ in false }) throws {
         database = WCDBSwift.Database(at: databaseURL.path)
         self.logger = logger
-        try createTablesIfNeeded()
-    }
-
-    private func createTablesIfNeeded() throws {
+        self.artworkFileExists = artworkFileExists
         try database.create(table: TrackRow.tableName, of: TrackRow.self)
         try database.create(table: Self.metaTableName, of: MetaRow.self)
+        do {
+            try Self.createBrowseTables(in: database)
+            browseEnabled = true
+            browseSetupError = nil
+        } catch {
+            if Self.isDamage(error) || database.isAlreadyCorrupted() {
+                throw error
+            }
+            logger.error("IndexStore", "browse tables unavailable, keeping the version 1 path error=\(error.localizedDescription)")
+            browseEnabled = false
+            browseSetupError = error
+        }
     }
+
+    static func createBrowseTables(in database: WCDBSwift.Database) throws {
+        try database.create(table: TrackKeysRow.tableName, of: TrackKeysRow.self)
+        try database.create(table: TrackCreatedIndexRow.tableName, of: TrackCreatedIndexRow.self)
+        try database.create(table: TrackSourceCreditsRow.tableName, of: TrackSourceCreditsRow.self)
+        try database.create(table: RecoveredTrackRow.tableName, of: RecoveredTrackRow.self)
+        try database.create(table: AlbumRow.tableName, of: AlbumRow.self)
+        try database.create(table: AlbumArtistRow.tableName, of: AlbumArtistRow.self)
+        try database.create(table: TrackArtistRow.tableName, of: TrackArtistRow.self)
+        try database.create(table: ArtistRow.tableName, of: ArtistRow.self)
+    }
+
+    /// The file itself is damaged: the only errors that justify setting it
+    /// aside and rebuilding from the audio files.
+    static func isDamage(_ error: any Error) -> Bool {
+        guard let error = error as? WCDBError else {
+            return false
+        }
+        return error.code == .Corrupt || error.code == .NotADatabase
+    }
+
+    mutating func disableBrowse(_ error: any Error) {
+        browseEnabled = false
+        browseSetupError = error
+    }
+
+    var maintainer: BrowseIndexMaintainer {
+        BrowseIndexMaintainer(database: database, knownKeysCache: knownKeysCache, artworkFileExists: artworkFileExists)
+    }
+
+    /// Runs the schema steps. Step 2 adds the browse index: it only marks
+    /// the derived data for the background pass, as a full reset when an
+    /// older build wrote to the file since.
+    func migrate() throws -> SchemaMigrationReport {
+        let migrator = SchemaMigrator(metaTable: Self.metaTableName, steps: Self.migrationSteps)
+        return try migrator.migrate(database)
+    }
+
+    static let migrationSteps: [SchemaMigrationStep] = [
+        SchemaMigrationStep(version: 2, name: "browse-index") { database, report in
+            let state: BrowseIndexMeta.State = report.regressed ? .pendingFull : .pending
+            try database.setMetaValue(state.rawValue, in: metaTableName, for: BrowseIndexMeta.stateKey)
+        },
+    ]
 
     func schemaVersion() throws -> Int? {
         try database.metaInt(in: Self.metaTableName, for: "schema_version")
@@ -43,6 +106,22 @@ struct IndexStore {
     func setSchemaVersions(schema: Int, format: Int) throws {
         try database.setMetaValue(String(schema), in: Self.metaTableName, for: "schema_version")
         try database.setMetaValue(String(format), in: Self.metaTableName, for: "format_version")
+        let maxSeen = try database.metaInt(in: Self.metaTableName, for: SchemaMigrator.maxSchemaSeenKey) ?? 0
+        if schema > maxSeen {
+            try database.setMetaValue(String(schema), in: Self.metaTableName, for: SchemaMigrator.maxSchemaSeenKey)
+        }
+    }
+
+    func metaString(_ key: String) throws -> String? {
+        try database.metaString(in: Self.metaTableName, for: key)
+    }
+
+    func setMeta(_ value: String, for key: String) throws {
+        try database.setMetaValue(value, in: Self.metaTableName, for: key)
+    }
+
+    func removeMeta(_ key: String) throws {
+        try database.delete(fromTable: Self.metaTableName, where: MetaRow.Properties.key == key)
     }
 
     func allTracks() throws -> [AudioTrackRecord] {
@@ -176,6 +255,15 @@ struct IndexStore {
         try Dictionary(uniqueKeysWithValues: allTracks().map { ($0.relativePath, $0) })
     }
 
+    /// Dates added salvaged from a damaged index, by track ID.
+    func recoveredCreatedAt() throws -> [String: Date] {
+        guard browseEnabled else {
+            return [:]
+        }
+        let rows: [RecoveredTrackRow] = try database.getObjects(fromTable: RecoveredTrackRow.tableName)
+        return Dictionary(rows.map { ($0.trackID, $0.createdAt) }, uniquingKeysWith: { first, _ in first })
+    }
+
     func trackIDs() throws -> Set<String> {
         try Set(database.getColumn(on: TrackRow.Properties.trackID, fromTable: TrackRow.tableName).map(\.stringValue))
     }
@@ -193,28 +281,71 @@ struct IndexStore {
         return result
     }
 
-    func upsertTracks(_ records: [AudioTrackRecord]) throws {
-        guard !records.isEmpty else {
-            return
+    /// Writes and deletes track rows in one transaction, with their derived
+    /// rows. `sources` holds the source artist lists to store (nil lists keep
+    /// what is stored).
+    @discardableResult
+    func applyTrackWrites(
+        upserts: [AudioTrackRecord],
+        sources: [String: TrackSourceCreditsUpdate] = [:],
+        deletes: [String] = [],
+    ) throws -> BrowseTouch {
+        guard !upserts.isEmpty || !deletes.isEmpty else {
+            return BrowseTouch()
         }
-
+        var touch = BrowseTouch()
         try database.run(transaction: { _ in
-            for record in records {
-                try database.insertOrReplace(TrackRow(from: record), intoTable: TrackRow.tableName)
+            if browseEnabled {
+                touch = try maintainer.applyTrackWrites(upserts: upserts, sources: sources, deletes: deletes)
+                if touch.knownKeysChanged {
+                    try setMeta("1", for: BrowseIndexMeta.creditsPendingKey)
+                }
+            } else {
+                for record in upserts {
+                    try database.insertOrReplace(TrackRow(from: record), intoTable: TrackRow.tableName)
+                }
+                for chunk in QueryChunking.chunks(of: deletes) {
+                    try database.delete(fromTable: TrackRow.tableName, where: TrackRow.Properties.trackID.in(chunk))
+                }
             }
         })
-        logger.info("IndexStore", "upsertTracks count=\(records.count)")
+        logger.info("IndexStore", "applyTrackWrites upserts=\(upserts.count) deletes=\(deletes.count) albums=\(touch.albumIDs.count) artists=\(touch.artistKeys.count)")
+        return touch
+    }
+
+    func upsertTracks(_ records: [AudioTrackRecord]) throws {
+        try applyTrackWrites(upserts: records)
+    }
+
+    /// Runs `body` and then refreshes the derived rows of `trackIDs`, in one
+    /// transaction.
+    private func updateInPlace(trackIDs: some Collection<String>, _ body: () throws -> Void) throws -> BrowseTouch {
+        var touch = BrowseTouch()
+        let ids = Array(trackIDs)
+        try withoutActuallyEscaping(body) { body in
+            try database.run(transaction: { _ in
+                try body()
+                if browseEnabled {
+                    touch = try maintainer.refreshTracks(trackIDs: ids)
+                    if touch.knownKeysChanged {
+                        try setMeta("1", for: BrowseIndexMeta.creditsPendingKey)
+                    }
+                }
+            })
+        }
+        return touch
     }
 
     /// Writes each tag only into a column that is still empty, so a row
     /// deleted or re-indexed in the meantime is neither recreated nor
     /// overwritten.
-    func fillMissingTags(_ tagsByTrackID: [String: TrackTags]) throws {
+    @discardableResult
+    func fillMissingTags(_ tagsByTrackID: [String: TrackTags]) throws -> BrowseTouch {
         guard !tagsByTrackID.isEmpty else {
-            return
+            return BrowseTouch()
         }
 
-        try database.run(transaction: { _ in
+        let touch = try updateInPlace(trackIDs: tagsByTrackID.keys) {
             for (trackID, tags) in tagsByTrackID {
                 if let albumArtistName = tags.albumArtistName {
                     try updateColumn(.albumArtistName, to: albumArtistName, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.albumArtistName.isNull())
@@ -226,19 +357,21 @@ struct IndexStore {
                     try updateColumn(.discNumber, to: discNumber, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.discNumber.isNull())
                 }
             }
-        })
+        }
         logger.info("IndexStore", "fillMissingTags count=\(tagsByTrackID.count)")
+        return touch
     }
 
     /// Replaces a track or disc number only while the row still holds the
     /// stale value it was read with, so a row changed in the meantime is left
     /// alone.
-    func repairNumbers(_ repairs: [String: TrackNumberRepair]) throws {
+    @discardableResult
+    func repairNumbers(_ repairs: [String: TrackNumberRepair]) throws -> BrowseTouch {
         guard !repairs.isEmpty else {
-            return
+            return BrowseTouch()
         }
 
-        try database.run(transaction: { _ in
+        let touch = try updateInPlace(trackIDs: repairs.keys) {
             for (trackID, repair) in repairs {
                 if let change = repair.track {
                     try updateColumn(.trackNumber, to: change.position, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.trackNumber == change.stale)
@@ -247,8 +380,9 @@ struct IndexStore {
                     try updateColumn(.discNumber, to: change.position, where: TrackRow.Properties.trackID == trackID && TrackRow.Properties.discNumber == change.stale)
                 }
             }
-        })
+        }
         logger.info("IndexStore", "repairNumbers count=\(repairs.count)")
+        return touch
     }
 
     /// The tag backfill version this index has completed (see
@@ -279,43 +413,9 @@ struct IndexStore {
         )
     }
 
-    func deleteTracks(relativePaths: [String]) throws {
-        guard !relativePaths.isEmpty else {
-            return
-        }
-
-        try database.run(transaction: { _ in
-            for relativePath in relativePaths {
-                try database.delete(
-                    fromTable: TrackRow.tableName,
-                    where: TrackRow.Properties.relativePath == relativePath,
-                )
-            }
-        })
-        logger.info("IndexStore", "deleteTracks count=\(relativePaths.count)")
-    }
-
-    func deleteTrack(trackID: String) throws {
-        try database.delete(
-            fromTable: TrackRow.tableName,
-            where: TrackRow.Properties.trackID == trackID,
-        )
-    }
-
-    /// Deletes these rows in one transaction.
-    func deleteTracks(trackIDs: some Collection<String>) throws {
-        let chunks = QueryChunking.chunks(of: trackIDs)
-        guard !chunks.isEmpty else {
-            return
-        }
-        try database.run(transaction: { _ in
-            for chunk in chunks {
-                try database.delete(
-                    fromTable: TrackRow.tableName,
-                    where: TrackRow.Properties.trackID.in(chunk),
-                )
-            }
-        })
-        logger.info("IndexStore", "deleteTracks(trackIDs:) count=\(trackIDs.count)")
+    /// Deletes these rows and their derived rows in one transaction.
+    @discardableResult
+    func deleteTracks(trackIDs: some Collection<String>) throws -> BrowseTouch {
+        try applyTrackWrites(upserts: [], deletes: Array(trackIDs))
     }
 }

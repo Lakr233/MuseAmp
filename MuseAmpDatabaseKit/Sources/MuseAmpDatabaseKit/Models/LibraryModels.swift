@@ -60,6 +60,20 @@ public struct AlbumGroup: Sendable, Codable, Hashable, Identifiable {
     public let artworkTrackID: String?
     public let totalDurationSeconds: Double
     public let latestModifiedAt: Date?
+    /// From the browse index; nil when the album came from the slower path.
+    public let year: Int?
+    public let genreName: String?
+    /// Newest `createdAt` of its tracks.
+    public let latestAddedAt: Date?
+    public let totalSizeBytes: Int64?
+    /// Named, compilation (no single album artist) or unknown.
+    public let artistKind: ArtistKind?
+    /// Owners from its album-artist credit: role main, then also-on.
+    public let owners: [ArtistCredit]?
+
+    public var isCompilation: Bool {
+        artistKind == .compilation
+    }
 
     public init(
         albumID: String,
@@ -70,6 +84,12 @@ public struct AlbumGroup: Sendable, Codable, Hashable, Identifiable {
         artworkTrackID: String? = nil,
         totalDurationSeconds: Double,
         latestModifiedAt: Date? = nil,
+        year: Int? = nil,
+        genreName: String? = nil,
+        latestAddedAt: Date? = nil,
+        totalSizeBytes: Int64? = nil,
+        artistKind: ArtistKind? = nil,
+        owners: [ArtistCredit]? = nil,
     ) {
         self.albumID = albumID
         self.albumTitle = albumTitle
@@ -79,6 +99,12 @@ public struct AlbumGroup: Sendable, Codable, Hashable, Identifiable {
         self.artworkTrackID = artworkTrackID
         self.totalDurationSeconds = totalDurationSeconds
         self.latestModifiedAt = latestModifiedAt
+        self.year = year
+        self.genreName = genreName
+        self.latestAddedAt = latestAddedAt
+        self.totalSizeBytes = totalSizeBytes
+        self.artistKind = artistKind
+        self.owners = owners
     }
 }
 

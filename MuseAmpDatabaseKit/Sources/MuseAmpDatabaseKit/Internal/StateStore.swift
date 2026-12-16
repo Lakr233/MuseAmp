@@ -13,9 +13,23 @@ struct StateStore {
 
     private let database: WCDBSwift.Database
 
-    init(databaseURL: URL) throws {
+    /// - Parameter corruptionMarker: a file written when WCDB reports
+    ///   corruption during use, so the next launch checks the file before
+    ///   trusting it. WCDB also keeps backup material for retrieval.
+    init(databaseURL: URL, corruptionMarker: URL? = nil) throws {
         database = WCDBSwift.Database(at: databaseURL.path)
+        database.setAutoBackup(enable: true)
+        if let corruptionMarker {
+            database.setNotification(whenCorrupted: { _ in
+                FileManager.default.createFile(atPath: corruptionMarker.path, contents: Data())
+            })
+        }
         try createTablesIfNeeded()
+    }
+
+    /// Full scan of the file; slow, so only after a reported corruption.
+    func isIntact() -> Bool {
+        !database.checkIfCorrupted()
     }
 
     private func createTablesIfNeeded() throws {
