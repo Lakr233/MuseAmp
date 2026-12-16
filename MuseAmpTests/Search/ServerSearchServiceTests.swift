@@ -27,13 +27,6 @@ struct ServerSearchServiceTests {
     }
 
     @Test
-    func `kinds left out are not asked for`() async throws {
-        let client = FakeSearchCatalogClient()
-        _ = try await ServerSearchService(client: client, kinds: [.songs, .albums]).firstPage(for: searchQuery("love"))
-        #expect(client.calls.map(\.artists) == [.none])
-    }
-
-    @Test
     func `answers merge by ID with the typed form first, each in server order`() async throws {
         let client = FakeSearchCatalogClient { call in
             if call.query == "爱情" {

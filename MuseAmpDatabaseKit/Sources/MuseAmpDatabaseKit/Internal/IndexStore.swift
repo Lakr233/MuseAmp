@@ -315,10 +315,6 @@ struct IndexStore {
         return touch
     }
 
-    func upsertTracks(_ records: [AudioTrackRecord]) throws {
-        try applyTrackWrites(upserts: records)
-    }
-
     /// Runs `body` and then refreshes the derived rows of `trackIDs`, in one
     /// transaction.
     private func updateInPlace(trackIDs: some Collection<String>, _ body: () throws -> Void) throws -> BrowseTouch {
