@@ -30,7 +30,10 @@ public extension CatalogMetadataCache {
     }
 
     /// Deletes everything stored for one server and account (sign-out).
+    /// Answers to requests that started before this call are dropped from
+    /// then on, for the rest of the process.
     func removeAll(server: CatalogServerKey) {
+        removedAt[server.rawValue] = clock()
         withDatabase("removeAll(server:)", fallback: ()) { db in
             try db.run(transaction: { [self] _ in
                 try deleteServer(server.rawValue, db: db)
@@ -217,6 +220,7 @@ extension CatalogMetadataCache {
 
     @discardableResult
     func deleteServer(_ server: String, db: WCDBSwift.Database) throws -> Int {
+        serverNotedAt[server] = nil
         let removed = try CatalogAlbumRow.evictionKeys(db: db).count(where: { $0.serverKey == server })
             + CatalogSongRow.evictionKeys(db: db).count(where: { $0.serverKey == server })
             + CatalogArtistRow.evictionKeys(db: db).count(where: { $0.serverKey == server })

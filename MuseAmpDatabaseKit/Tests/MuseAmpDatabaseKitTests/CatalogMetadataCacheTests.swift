@@ -277,14 +277,14 @@ struct CatalogMetadataCacheTests {
         let cache = harness.makeCache()
         let start = harness.clock.now
 
-        await cache.storeAlbumStubs([albumRecord("al-1", title: "Stub Title", cover: nil)], server: serverA)
+        await cache.storeAlbumStubs([albumRecord("al-1", title: "Stub Title", cover: nil)], server: serverA, requestedAt: harness.clock.now)
         let stub = try #require(await cache.album(id: "al-1", server: serverA))
         #expect(stub.completeness == .stub)
         #expect(stub.fetchedAt == nil)
         #expect(stub.trackIDs.isEmpty)
 
         await cache.storeAlbum(albumRecord("al-1", title: "Full Title", songCount: 1), tracks: songs(["a"], album: "al-1"), server: serverA, requestedAt: start)
-        await cache.storeAlbumStubs([albumRecord("al-1", title: "Search Title", cover: "cv-9", genre: "Rock")], server: serverA)
+        await cache.storeAlbumStubs([albumRecord("al-1", title: "Search Title", cover: "cv-9", genre: "Rock")], server: serverA, requestedAt: harness.clock.now)
         let album = try #require(await cache.album(id: "al-1", server: serverA))
         #expect(album.record.title == "Full Title")
         #expect(album.record.coverArtID == "cv-9")
@@ -294,12 +294,12 @@ struct CatalogMetadataCacheTests {
         #expect(album.fetchedAt == start)
 
         await cache.markNotFound(album: "al-1", server: serverA, requestedAt: start.addingTimeInterval(1))
-        await cache.storeAlbumStubs([albumRecord("al-1", title: "Back Again")], server: serverA)
+        await cache.storeAlbumStubs([albumRecord("al-1", title: "Back Again")], server: serverA, requestedAt: harness.clock.now)
         #expect(await cache.album(id: "al-1", server: serverA)?.state == .notFound)
 
         // Song stubs follow the same rule.
         await cache.storeSongs([songRecord("s1", title: "Real")], server: serverA, requestedAt: start)
-        await cache.storeSongStubs([songRecord("s1", title: "Stub"), songRecord("s2", title: "New Stub")], server: serverA)
+        await cache.storeSongStubs([songRecord("s1", title: "Stub"), songRecord("s2", title: "New Stub")], server: serverA, requestedAt: harness.clock.now)
         #expect(await cache.song(id: "s1", server: serverA)?.record.title == "Real")
         #expect(await cache.song(id: "s1", server: serverA)?.completeness == .complete)
         #expect(await cache.song(id: "s2", server: serverA)?.completeness == .stub)
@@ -346,7 +346,7 @@ struct CatalogMetadataCacheTests {
 
         await cache.storeAlbum(albumRecord("al-1", title: "On A", songCount: 1), tracks: songs(["s1"], album: "al-1"), server: serverA, requestedAt: now)
         await cache.storeAlbum(albumRecord("al-1", title: "On B", songCount: 1), tracks: songs(["s9"], album: "al-1"), server: serverB, requestedAt: now)
-        await cache.storeArtistStubs([CatalogArtistRecord(artistID: "ar-1", name: "Only A")], server: serverA)
+        await cache.storeArtistStubs([CatalogArtistRecord(artistID: "ar-1", name: "Only A")], server: serverA, requestedAt: harness.clock.now)
 
         #expect(await cache.album(id: "al-1", server: serverA)?.record.title == "On A")
         #expect(await cache.album(id: "al-1", server: serverB)?.record.title == "On B")
@@ -367,6 +367,44 @@ struct CatalogMetadataCacheTests {
     }
 
     @Test
+    func `answers to requests started before sign-out never store that account again`() async throws {
+        let harness = try CatalogCacheHarness()
+        defer { harness.cleanup() }
+        let cache = harness.makeCache()
+        let inFlight = harness.clock.now
+        await cache.storeAlbum(albumRecord("al-1", songCount: 1), tracks: songs(["s1"], album: "al-1"), server: serverA, requestedAt: inFlight)
+        harness.clock.advance(10)
+        await cache.removeAll(server: serverA)
+
+        // Answers to requests that were in flight at sign-out.
+        let late = await [
+            cache.storeAlbum(albumRecord("al-2", songCount: 1), tracks: songs(["s2"], album: "al-2"), server: serverA, requestedAt: inFlight),
+            cache.storeSongs([songRecord("s3")], server: serverA, requestedAt: inFlight),
+            cache.storeArtist(CatalogArtistRecord(artistID: "ar-1", name: "A"), albums: [albumRecord("al-3")], server: serverA, requestedAt: inFlight),
+            cache.storeAlbumStubs([albumRecord("al-4")], server: serverA, requestedAt: inFlight),
+            cache.storeSongStubs([songRecord("s4")], server: serverA, requestedAt: inFlight),
+            cache.storeArtistStubs([CatalogArtistRecord(artistID: "ar-2", name: "B")], server: serverA, requestedAt: inFlight),
+            cache.markNotFound(album: "al-1", server: serverA, requestedAt: inFlight),
+        ]
+        #expect(late.allSatisfy { $0 == .ignoredOlderAnswer })
+        // Another server or account is not affected.
+        #expect(await cache.storeAlbumStubs([albumRecord("al-5")], server: serverB, requestedAt: inFlight) == .written)
+        let counts = await cache.storedRowCounts()
+        #expect(counts.albums == 1)
+        #expect(counts.songs == 0)
+        #expect(counts.artists == 0)
+
+        // Signing in again: requests started after the removal store as usual.
+        harness.clock.advance(1)
+        let again = harness.clock.now
+        #expect(await cache.storeAlbum(albumRecord("al-1", songCount: 1), tracks: songs(["s1"], album: "al-1"), server: serverA, requestedAt: again) == .written)
+        #expect(await cache.storeAlbumStubs([albumRecord("al-6")], server: serverA, requestedAt: again) == .written)
+        #expect(await cache.album(id: "al-1", server: serverA)?.completeness == .complete)
+        // The account is tracked again, so the server limits still apply to it.
+        #expect(await cache.storedRowCounts().servers == 2)
+    }
+
+    @Test
     func `at most three servers stay, and the one in use is never dropped for age`() async throws {
         let harness = try CatalogCacheHarness()
         defer { harness.cleanup() }
@@ -374,7 +412,7 @@ struct CatalogMetadataCacheTests {
 
         for index in 0 ..< 4 {
             let server = CatalogServerKey(rawValue: "server-\(index)")
-            await cache.storeAlbumStubs([albumRecord("al-\(index)")], server: server)
+            await cache.storeAlbumStubs([albumRecord("al-\(index)")], server: server, requestedAt: harness.clock.now)
             harness.clock.advance(120)
         }
         await cache.evictIfNeeded()
@@ -431,7 +469,7 @@ struct CatalogMetadataCacheTests {
         let harness = try CatalogCacheHarness(limits: CatalogCacheLimits(maximumAlbums: 2))
         defer { harness.cleanup() }
         let cache = harness.makeCache()
-        await cache.storeAlbumStubs((0 ..< 5).map { albumRecord("al-\($0)") }, server: serverA)
+        await cache.storeAlbumStubs((0 ..< 5).map { albumRecord("al-\($0)") }, server: serverA, requestedAt: harness.clock.now)
         harness.clock.advance(90 * 24 * 3600)
         harness.protection.value = nil
         await cache.evictIfNeeded()
@@ -443,7 +481,7 @@ struct CatalogMetadataCacheTests {
         let harness = try CatalogCacheHarness()
         defer { harness.cleanup() }
         let cache = harness.makeCache()
-        await cache.storeAlbumStubs([albumRecord("old"), albumRecord("read"), albumRecord("mine")], server: serverA)
+        await cache.storeAlbumStubs([albumRecord("old"), albumRecord("read"), albumRecord("mine")], server: serverA, requestedAt: harness.clock.now)
         harness.clock.advance(40 * 24 * 3600)
         _ = await cache.album(id: "read", server: serverA)
         harness.clock.advance(30 * 24 * 3600)
@@ -489,7 +527,7 @@ struct CatalogMetadataCacheTests {
         let harness = try CatalogCacheHarness()
         defer { harness.cleanup() }
         var cache: CatalogMetadataCache? = harness.makeCache()
-        await cache?.storeAlbumStubs([albumRecord("before")], server: serverA)
+        await cache?.storeAlbumStubs([albumRecord("before")], server: serverA, requestedAt: harness.clock.now)
         cache = nil
         // Overwrite the header page and some of the next with garbage.
         let handle = try FileHandle(forWritingTo: harness.url)
@@ -497,7 +535,7 @@ struct CatalogMetadataCacheTests {
         try handle.close()
 
         let reopened = harness.makeCache()
-        let result = await reopened.storeAlbumStubs([albumRecord("after")], server: serverA)
+        let result = await reopened.storeAlbumStubs([albumRecord("after")], server: serverA, requestedAt: harness.clock.now)
         #expect(result == .written)
         #expect(await reopened.album(id: "after", server: serverA) != nil)
     }
@@ -507,12 +545,12 @@ struct CatalogMetadataCacheTests {
         let harness = try CatalogCacheHarness()
         defer { harness.cleanup() }
         var cache: CatalogMetadataCache? = harness.makeCache()
-        await cache?.storeAlbumStubs([albumRecord("before")], server: serverA)
+        await cache?.storeAlbumStubs([albumRecord("before")], server: serverA, requestedAt: harness.clock.now)
         cache = nil
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: harness.url.path)
 
         let reopened = harness.makeCache()
-        #expect(await reopened.storeAlbumStubs([albumRecord("after")], server: serverA) == .written)
+        #expect(await reopened.storeAlbumStubs([albumRecord("after")], server: serverA, requestedAt: harness.clock.now) == .written)
         #expect(await reopened.album(id: "after", server: serverA) != nil)
     }
 
@@ -521,7 +559,7 @@ struct CatalogMetadataCacheTests {
         let harness = try CatalogCacheHarness()
         defer { harness.cleanup() }
         var cache: CatalogMetadataCache? = harness.makeCache()
-        await cache?.storeAlbumStubs([albumRecord("before")], server: serverA)
+        await cache?.storeAlbumStubs([albumRecord("before")], server: serverA, requestedAt: harness.clock.now)
         cache = nil
         let database = WCDBSwift.Database(at: harness.url.path)
         try database.setMetaValue("99", in: CatalogMetadataCache.metaTableName, for: "schema_version")
@@ -529,7 +567,7 @@ struct CatalogMetadataCacheTests {
 
         let reopened = harness.makeCache()
         #expect(await reopened.album(id: "before", server: serverA) == nil)
-        #expect(await reopened.storeAlbumStubs([albumRecord("after")], server: serverA) == .written)
+        #expect(await reopened.storeAlbumStubs([albumRecord("after")], server: serverA, requestedAt: harness.clock.now) == .written)
     }
 
     @Test
@@ -537,12 +575,13 @@ struct CatalogMetadataCacheTests {
         let harness = try CatalogCacheHarness()
         defer { harness.cleanup() }
         let cache = harness.makeCache()
-        await cache.storeAlbumStubs([albumRecord("a")], server: serverA)
-        await cache.storeAlbumStubs([albumRecord("b")], server: serverB)
+        await cache.storeAlbumStubs([albumRecord("a")], server: serverA, requestedAt: harness.clock.now)
+        await cache.storeAlbumStubs([albumRecord("b")], server: serverB, requestedAt: harness.clock.now)
         await cache.removeAll()
         #expect(await cache.album(id: "a", server: serverA) == nil)
         #expect(await cache.album(id: "b", server: serverB) == nil)
-        #expect(await cache.storeAlbumStubs([albumRecord("c")], server: serverA) == .written)
+        #expect(await cache.storeAlbumStubs([albumRecord("c")], server: serverA, requestedAt: harness.clock.now) == .written)
+        #expect(await cache.storedRowCounts().servers == 1)
     }
 
     // MARK: Search and artists
@@ -554,12 +593,12 @@ struct CatalogMetadataCacheTests {
         let cache = harness.makeCache()
 
         // Written before folding is configured: folded when it is.
-        await cache.storeSongStubs([CatalogSongRecord(songID: "s1", title: "Qing Hua Ci", artistName: "Jay Chou", albumTitle: "On the Run")], server: serverA)
+        await cache.storeSongStubs([CatalogSongRecord(songID: "s1", title: "Qing Hua Ci", artistName: "Jay Chou", albumTitle: "On the Run")], server: serverA, requestedAt: harness.clock.now)
         await cache.configureSearchText(CatalogSearchTextFolding(version: 1) { $0.lowercased() })
-        await cache.storeAlbumStubs([albumRecord("al-1", title: "Fantasy", artist: "Jay Chou")], server: serverA)
-        await cache.storeAlbumStubs([albumRecord("al-2", title: "Fantasy", artist: "Jay Chou")], server: serverB)
-        await cache.storeArtistStubs([CatalogArtistRecord(artistID: "ar-1", name: "Jay Chou")], server: serverA)
-        await cache.storeAlbumStubs([albumRecord("al-3", title: "Gone", artist: "Jay Chou")], server: serverA)
+        await cache.storeAlbumStubs([albumRecord("al-1", title: "Fantasy", artist: "Jay Chou")], server: serverA, requestedAt: harness.clock.now)
+        await cache.storeAlbumStubs([albumRecord("al-2", title: "Fantasy", artist: "Jay Chou")], server: serverB, requestedAt: harness.clock.now)
+        await cache.storeArtistStubs([CatalogArtistRecord(artistID: "ar-1", name: "Jay Chou")], server: serverA, requestedAt: harness.clock.now)
+        await cache.storeAlbumStubs([albumRecord("al-3", title: "Gone", artist: "Jay Chou")], server: serverA, requestedAt: harness.clock.now)
         await cache.storeAlbum(albumRecord("al-3", title: "Gone", artist: "Jay Chou", songCount: 1), tracks: songs(["x"], album: "al-3"), server: serverA, requestedAt: harness.clock.now)
         await cache.markNotFound(album: "al-3", server: serverA, requestedAt: harness.clock.now)
 
@@ -595,7 +634,7 @@ struct CatalogMetadataCacheTests {
             ),
             albumRecord("solo", title: "Solo", artist: "周杰伦", year: 2010),
             albumRecord("other", title: "Other", artist: "Someone Else"),
-        ], server: serverA)
+        ], server: serverA, requestedAt: harness.clock.now)
 
         #expect(await cache.albums(artistKey: ArtistIdentity.key(for: "周杰伦"), server: serverA).map(\.record.albumID) == ["solo", "duet"])
         #expect(await cache.albums(artistKey: ArtistIdentity.key(for: "费玉清"), server: serverA).map(\.record.albumID) == ["duet"])
@@ -639,7 +678,7 @@ struct CatalogMetadataCacheTests {
         let cache = harness.makeCache()
         #expect(await cache.storeAlbum(albumRecord(""), tracks: [], server: serverA, requestedAt: harness.clock.now) == .ignoredEmptyAnswer)
         #expect(await cache.storeSongs([songRecord("")], server: serverA, requestedAt: harness.clock.now) == .ignoredEmptyAnswer)
-        #expect(await cache.storeAlbumStubs([], server: serverA) == .ignoredEmptyAnswer)
+        #expect(await cache.storeAlbumStubs([], server: serverA, requestedAt: harness.clock.now) == .ignoredEmptyAnswer)
         #expect(FileManager.default.fileExists(atPath: harness.url.path) == false)
     }
 }

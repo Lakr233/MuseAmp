@@ -240,7 +240,8 @@ public enum CatalogWriteResult: Sendable, Hashable {
     case written
     /// The answer matched what was stored (`accessed_at` aside).
     case unchanged
-    /// The request started before the stored answer's; nothing was written.
+    /// The request started before the stored answer's, or before its server
+    /// was removed (sign-out); nothing was written.
     case ignoredOlderAnswer
     /// The answer carried nothing usable (no ID, or an empty list where the
     /// store knows more); nothing was written.

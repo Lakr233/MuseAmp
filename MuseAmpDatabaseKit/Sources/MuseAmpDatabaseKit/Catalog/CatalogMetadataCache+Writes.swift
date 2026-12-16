@@ -11,7 +11,9 @@ import Foundation
 // DATA 10.7: what each answer does to the stored copy.
 // - A full answer merges field by field: a filled value never yields to an
 //   empty one. It sets `state = present` and `fetched_at = requestedAt`.
-// - An answer to a request older than the stored `fetched_at` is ignored.
+// - An answer to a request older than the stored `fetched_at` is ignored,
+//   and so is any answer to a request that started before its server was
+//   removed (sign-out), stubs included.
 // - A stub (search, a song's album, an artist's album list) only fills
 //   empty fields and never touches `is_complete`, `state` or `fetched_at`.
 // - Not found keeps fields and lists until the row expires.
@@ -32,6 +34,9 @@ public extension CatalogMetadataCache {
         guard !album.albumID.isEmpty else {
             return .ignoredEmptyAnswer
         }
+        guard !wasRemoved(server, after: requestedAt) else {
+            return .ignoredOlderAnswer
+        }
         return withWritableDatabase("storeAlbum") { db in
             var result = CatalogWriteResult.unchanged
             try db.run(transaction: { [self] _ in
@@ -48,6 +53,9 @@ public extension CatalogMetadataCache {
         let songs = songs.filter { !$0.songID.isEmpty }
         guard !songs.isEmpty else {
             return .ignoredEmptyAnswer
+        }
+        guard !wasRemoved(server, after: requestedAt) else {
+            return .ignoredOlderAnswer
         }
         return withWritableDatabase("storeSongs") { db in
             var result = CatalogWriteResult.unchanged
@@ -76,6 +84,9 @@ public extension CatalogMetadataCache {
         guard !artist.artistID.isEmpty else {
             return .ignoredEmptyAnswer
         }
+        guard !wasRemoved(server, after: requestedAt) else {
+            return .ignoredOlderAnswer
+        }
         return withWritableDatabase("storeArtist") { db in
             var result = CatalogWriteResult.unchanged
             try db.run(transaction: { [self] _ in
@@ -85,23 +96,25 @@ public extension CatalogMetadataCache {
         }
     }
 
+    /// Albums named by another answer (search, a song's album, an artist's
+    /// list). `requestedAt` is when that request started.
     @discardableResult
-    func storeAlbumStubs(_ albums: [CatalogAlbumRecord], server: CatalogServerKey) -> CatalogWriteResult {
-        storeStubs(albums.filter { !$0.albumID.isEmpty }, server: server, operation: "storeAlbumStubs") { [self] record, db in
+    func storeAlbumStubs(_ albums: [CatalogAlbumRecord], server: CatalogServerKey, requestedAt: Date) -> CatalogWriteResult {
+        storeStubs(albums.filter { !$0.albumID.isEmpty }, server: server, requestedAt: requestedAt, operation: "storeAlbumStubs") { [self] record, db in
             try writeAlbumStub(record, server: server, db: db)
         }
     }
 
     @discardableResult
-    func storeSongStubs(_ songs: [CatalogSongRecord], server: CatalogServerKey) -> CatalogWriteResult {
-        storeStubs(songs.filter { !$0.songID.isEmpty }, server: server, operation: "storeSongStubs") { [self] record, db in
+    func storeSongStubs(_ songs: [CatalogSongRecord], server: CatalogServerKey, requestedAt: Date) -> CatalogWriteResult {
+        storeStubs(songs.filter { !$0.songID.isEmpty }, server: server, requestedAt: requestedAt, operation: "storeSongStubs") { [self] record, db in
             try writeSongStub(record, server: server, db: db)
         }
     }
 
     @discardableResult
-    func storeArtistStubs(_ artists: [CatalogArtistRecord], server: CatalogServerKey) -> CatalogWriteResult {
-        storeStubs(artists.filter { !$0.artistID.isEmpty }, server: server, operation: "storeArtistStubs") { [self] record, db in
+    func storeArtistStubs(_ artists: [CatalogArtistRecord], server: CatalogServerKey, requestedAt: Date) -> CatalogWriteResult {
+        storeStubs(artists.filter { !$0.artistID.isEmpty }, server: server, requestedAt: requestedAt, operation: "storeArtistStubs") { [self] record, db in
             try writeArtistStub(record, server: server, db: db)
         }
     }
@@ -443,11 +456,15 @@ extension CatalogMetadataCache {
     func storeStubs<Record>(
         _ records: [Record],
         server: CatalogServerKey,
+        requestedAt: Date,
         operation: String,
         write: @escaping (Record, WCDBSwift.Database) throws -> CatalogWriteResult,
     ) -> CatalogWriteResult {
         guard !records.isEmpty else {
             return .ignoredEmptyAnswer
+        }
+        guard !wasRemoved(server, after: requestedAt) else {
+            return .ignoredOlderAnswer
         }
         return withWritableDatabase(operation) { db in
             var result = CatalogWriteResult.unchanged
@@ -471,6 +488,9 @@ extension CatalogMetadataCache {
     ) -> CatalogWriteResult {
         guard !id.isEmpty else {
             return .ignoredEmptyAnswer
+        }
+        guard !wasRemoved(server, after: requestedAt) else {
+            return .ignoredOlderAnswer
         }
         return withWritableDatabase("markNotFound") { db in
             let existing: Row? = try db.getObject(

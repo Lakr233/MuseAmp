@@ -41,8 +41,8 @@ struct CatalogCacheProtectionTests {
 
         // The manager's own cache uses these when it evicts.
         let server = CatalogServerKey(rawValue: "s")
-        await manager.catalogCache.storeAlbumStubs([CatalogAlbumRecord(albumID: "server-album", title: "Kept", artistName: "A")], server: server)
-        await manager.catalogCache.storeAlbumStubs([CatalogAlbumRecord(albumID: "stranger", title: "Gone", artistName: "B")], server: server)
+        await manager.catalogCache.storeAlbumStubs([CatalogAlbumRecord(albumID: "server-album", title: "Kept", artistName: "A")], server: server, requestedAt: Date())
+        await manager.catalogCache.storeAlbumStubs([CatalogAlbumRecord(albumID: "stranger", title: "Gone", artistName: "B")], server: server, requestedAt: Date())
         let db = manager.catalogCache
         await db.evictIfNeeded()
         #expect(await db.album(id: "server-album", server: server) != nil)

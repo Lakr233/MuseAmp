@@ -237,6 +237,52 @@ struct CatalogAnswerRecorderTests {
     }
 
     @Test
+    func `an answer that arrives after sign-out stores nothing for that account`() async throws {
+        let harness = try CatalogRecorderHarness()
+        defer { harness.cleanup() }
+        let otherServer = CatalogStubServer()
+        let otherClient = otherServer.makeClient(username: "alice")
+        let otherKey = try #require(otherClient.catalogServerKey)
+        harness.server.reply = { request in
+            switch request.url?.lastPathComponent {
+            case "getAlbum.view": try CatalogStubServer.ok(CatalogStubServer.album(songCount: 2))
+            case "getSong.view": try CatalogStubServer.ok(CatalogStubServer.song)
+            case "search3.view": try CatalogStubServer.ok(CatalogStubServer.search)
+            default: (500, Data())
+            }
+        }
+        otherServer.reply = { _ in try CatalogStubServer.ok(CatalogStubServer.album(songCount: 2, title: "Other server's")) }
+
+        // Requests that were in flight when the user signed out.
+        let requestedAt = Date()
+        let album = await Result { try await harness.client.album(id: "al-1") }
+        let song = await Result { try await harness.client.song(id: "so-9") }
+        let found = try await harness.client.searchAlbums(query: "jay", limit: 10, offset: 0)
+        let otherAlbum = await Result { try await otherClient.album(id: "al-1") }
+        #expect(!found.isEmpty)
+        await harness.cache.removeAll(server: harness.key)
+
+        let late = await CatalogAnswerRecorder.recordAlbum(
+            album, albumID: "al-1", server: harness.key, requestedAt: requestedAt, in: harness.cache,
+        )
+        #expect(late == .stored(.ignoredOlderAnswer))
+        #expect(await CatalogAnswerRecorder.recordSong(
+            song, songID: "so-9", server: harness.key, requestedAt: requestedAt, in: harness.cache,
+        ) == .stored(.ignoredOlderAnswer))
+        await CatalogAnswerRecorder.recordStubs(albums: found, server: harness.key, requestedAt: requestedAt, in: harness.cache)
+        #expect(await CatalogAnswerRecorder.recordAlbum(
+            otherAlbum, albumID: "al-1", server: otherKey, requestedAt: requestedAt, in: harness.cache,
+        ) == .stored(.written))
+        #expect(await harness.cache.storedRowCounts().albums == 1)
+        #expect(await harness.cache.album(id: "al-1", server: harness.key) == nil)
+        #expect(await harness.cache.album(id: "al-1", server: otherKey)?.record.title == "Other server's")
+
+        // Signing in to the same account again stores new answers as usual.
+        #expect(await harness.recordAlbum("al-1", bypassCache: true) == .stored(.written))
+        #expect(await harness.cache.album(id: "al-1", server: harness.key) != nil)
+    }
+
+    @Test
     func `no stored byte holds the user name, the password, a token or a URL`() async throws {
         let harness = try CatalogRecorderHarness(username: "catalog-user-zq7", password: "hunter2-pass-zq7")
         defer { harness.cleanup() }
@@ -258,7 +304,9 @@ struct CatalogAnswerRecorderTests {
         #expect(!songs.isEmpty && !albums.isEmpty && !artists.isEmpty)
         // The answers do carry signed URLs; none of it may reach the file.
         #expect(songs.first?.attributes.artwork?.url?.contains("catalog-user-zq7") == true)
-        await CatalogAnswerRecorder.recordStubs(songs: songs, albums: albums, artists: artists, server: harness.key, in: harness.cache)
+        await CatalogAnswerRecorder.recordStubs(
+            songs: songs, albums: albums, artists: artists, server: harness.key, requestedAt: Date(), in: harness.cache,
+        )
         #expect(await harness.cache.artist(id: "ar-5", server: harness.key) != nil)
 
         let bytes = try harness.cacheFileBytes()
