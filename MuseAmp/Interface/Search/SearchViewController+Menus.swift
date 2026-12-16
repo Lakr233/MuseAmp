@@ -252,11 +252,13 @@ extension SearchViewController {
                 let detail = try await environment.apiClient.album(id: album.id)
                 submitDownload(detail?.relationships?.tracks?.data ?? [], albumID: album.id)
             } catch {
+                // The transport error names the host and the request; the
+                // wording of the album page says what to do instead.
                 AppLog.error(self, "downloadAlbum failed albumID=\(album.id) error=\(error)")
                 ConfirmationAlertPresenter.presentNotice(
                     on: self,
-                    title: String(localized: "Connection Failed"),
-                    message: error.localizedDescription,
+                    title: String(localized: "Can't Reach Server"),
+                    message: String(localized: "Make sure your server is running and available on this network."),
                 )
             }
         }
@@ -271,7 +273,7 @@ extension SearchViewController {
         UIAction(
             title: String(localized: "Download"),
             image: UIImage(systemName: "arrow.down.circle"),
-            attributes: environment.networkMonitor.connectionType == .none ? .disabled : [],
+            attributes: environment.serverAvailability.availability == .offline ? .disabled : [],
         ) { _ in perform() }
     }
 
