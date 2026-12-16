@@ -7,10 +7,10 @@ import Foundation
 /// - tag line `^\[.+\]$` and ID tag
 ///   `(?i)\[(?:ti|ar|al|au|by|re|ve|la|id|tool|length|offset|#)\s*:[^\]]*\]`.
 ///
-/// Lines in the usual shape (ASCII timestamps at the start, ASCII offset
-/// tags, no other bracket that could begin either) are scanned as bytes,
-/// which gives the same result about 200 times faster; any other line goes to
-/// the patterns. `LyricParserParityTests` compares both with the old parser.
+/// Lines whose timestamps and offset tags are ASCII, wherever they are, and
+/// whose other brackets cannot begin either are scanned as bytes, which gives
+/// the same result about 200 times faster; any other line goes to the
+/// patterns. `LyricParserParityTests` compares both with the old parser.
 nonisolated enum LyricParser {
     static func parse(lrc: String) -> [LyricLine] {
         var source = lrc
@@ -165,23 +165,15 @@ private nonisolated extension LyricParser {
         body(start ..< count)
     }
 
-    /// The patterns on a line whose timestamps are ASCII and at its start,
-    /// whose offset tags are ASCII, and whose other brackets cannot begin
-    /// either; nil for any other line. A scalar that could join a bracket
-    /// into a larger Character also gives nil.
+    /// The patterns on a line whose timestamps and offset tags are ASCII
+    /// and whose other brackets cannot begin either; nil for any other line.
+    /// A scalar that could join a matched bracket into a larger Character
+    /// also gives nil.
     static func scanLine(_ bytes: UnsafeBufferPointer<UInt8>, _ line: Range<Int>) -> LineScan? {
         var scan = LineScan()
+        var text = ""
+        var kept = line.lowerBound
         var index = line.lowerBound
-        while index < line.upperBound, bytes[index] == UInt8(ascii: "["),
-              let (end, time) = timestamp(bytes, from: index + 1, end: line.upperBound)
-        {
-            scan.times.append(time)
-            index = end
-        }
-        let textStart = index
-        if !scan.times.isEmpty, joinsPrevious(bytes, at: textStart, end: line.upperBound) {
-            return nil
-        }
         while let bracket = bytes[index ..< line.upperBound].firstIndex(of: UInt8(ascii: "[")) {
             index = bracket + 1
             guard index < line.upperBound else {
@@ -189,20 +181,46 @@ private nonisolated extension LyricParser {
             }
             let keyword = "offset:".utf8
             if bytes[index ..< line.upperBound].starts(with: keyword) {
-                guard bracket == line.lowerBound || bytes[bracket - 1] < 0x80,
+                guard startsCharacter(bytes, at: bracket, lineStart: line.lowerBound),
                       let (end, digits) = offset(bytes, from: index + keyword.count, end: line.upperBound)
                 else {
                     return nil
                 }
                 scan.offsets.append(digits)
                 index = end
-            } else if bytes[index] >= 0x80 || isDigit(bytes[index]) {
+            } else if isDigit(bytes[index]) {
+                // Timestamps anywhere in the line, as in word-timed lyrics.
+                guard startsCharacter(bytes, at: bracket, lineStart: line.lowerBound),
+                      let (end, time) = timestamp(bytes, from: index, end: line.upperBound),
+                      !joinsPrevious(bytes, at: end, end: line.upperBound)
+                else {
+                    return nil
+                }
+                scan.times.append(time)
+                text += String(decoding: UnsafeBufferPointer(rebasing: bytes[kept ..< bracket]), as: UTF8.self)
+                kept = end
+                index = end
+            } else if bytes[index] >= 0x80 {
                 return nil
             }
         }
-        scan.text = String(decoding: UnsafeBufferPointer(rebasing: bytes[textStart ..< line.upperBound]), as: UTF8.self)
-            .trimmingCharacters(in: .whitespaces)
+        text += String(decoding: UnsafeBufferPointer(rebasing: bytes[kept ..< line.upperBound]), as: UTF8.self)
+        scan.text = text.trimmingCharacters(in: .whitespaces)
         return scan
+    }
+
+    /// Whether the `[` at `index` begins a Character: only a prepended scalar
+    /// (U+0600 and the like) before it joins it, so the platform is asked
+    /// about the scalar before it.
+    static func startsCharacter(_ bytes: UnsafeBufferPointer<UInt8>, at index: Int, lineStart: Int) -> Bool {
+        guard index > lineStart, bytes[index - 1] >= 0x80 else {
+            return true
+        }
+        var start = index - 1
+        while start > lineStart, bytes[start] & 0xC0 == 0x80 {
+            start -= 1
+        }
+        return (String(decoding: UnsafeBufferPointer(rebasing: bytes[start ..< index]), as: UTF8.self) + "[").count == 2
     }
 
     /// `[+-]?\d+]` in ASCII from `start`: the index after the `]` and the
