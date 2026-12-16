@@ -39,6 +39,13 @@ public struct LibraryPaths: Sendable {
         databaseDirectory.appendingPathComponent("library_state.sqlite", isDirectory: false)
     }
 
+    /// Stored server metadata (`CatalogMetadataCache`). Next to the library
+    /// databases, not in Caches, which iOS may purge: offline pages depend on
+    /// it. Excluded from backup with the rest of `baseDirectory`.
+    public var catalogCacheDatabaseURL: URL {
+        databaseDirectory.appendingPathComponent("catalog_cache.sqlite", isDirectory: false)
+    }
+
     public var artworkCacheDirectory: URL {
         cacheRootDirectory.appendingPathComponent("LibraryArtwork", isDirectory: true)
     }
