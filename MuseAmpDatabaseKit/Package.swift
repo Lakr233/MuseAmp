@@ -41,6 +41,9 @@ let package = Package(
                 "MuseAmpDatabaseKit",
                 .product(name: "WCDBSwift", package: "wcdb-spm-prebuilt"),
             ],
+            resources: [
+                .copy("Fixtures"),
+            ],
         ),
     ],
     swiftLanguageModes: [.v6],

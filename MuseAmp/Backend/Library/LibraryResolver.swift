@@ -34,7 +34,7 @@ actor LibraryResolver: AlbumUpdatesProviding {
         case failed(CatalogAnswerFailure)
     }
 
-    private nonisolated struct RequestKey: Hashable {
+    nonisolated struct RequestKey: Hashable {
         let server: CatalogServerKey
         let id: String
     }
@@ -55,15 +55,15 @@ actor LibraryResolver: AlbumUpdatesProviding {
     /// Session answers kept in memory, so a page rebuilt after a library
     /// change keeps the server's rows even when the cache could not store
     /// them.
-    private static let rememberedAnswerLimit = 64
+    static let rememberedAnswerLimit = 64
     /// Song lookups run at most this many at a time (playlist refresh).
     private static let songRefreshConcurrency = 6
 
-    private let database: DatabaseManager
-    private let catalog: CatalogMetadataCache
-    private let apiClient: APIClient
-    private let availability: ServerAvailabilityMonitor
-    private let now: @Sendable () -> Date
+    let database: DatabaseManager
+    let catalog: CatalogMetadataCache
+    let apiClient: APIClient
+    let availability: ServerAvailabilityMonitor
+    let now: @Sendable () -> Date
 
     private var albumRequests: [RequestKey: Task<ServerFetch<ServerAlbumSnapshot>, Never>] = [:]
     private var songRequests: [RequestKey: Task<ServerFetch<CatalogSong>, Never>] = [:]
@@ -74,6 +74,17 @@ actor LibraryResolver: AlbumUpdatesProviding {
     /// failed read never drops rows the page shows.
     private var lastLibrary: [String: LocalAlbumSnapshot] = [:]
     private var lastLibraryOrder: [String] = []
+
+    /// Artists (LibraryResolver+Artists.swift)
+    var artistRequests: [RequestKey: Task<ServerFetch<CatalogArtist>, Never>] = [:]
+    /// Session answers per artist ID, so a page keeps the server's albums
+    /// even when the cache could not store them.
+    var artistAnswers: [RequestKey: ArtistServerEntry] = [:]
+    var artistAnswerOrder: [RequestKey] = []
+    /// Name lookups per identity key: when they ran and the IDs they found.
+    var artistLookups: [RequestKey: (date: Date, artistIDs: [String])] = [:]
+    /// The last library read per artist key, used only when a read fails.
+    var lastArtistLibrary: [String: LibraryArtistPage] = [:]
 
     init(
         database: DatabaseManager,
@@ -231,7 +242,7 @@ actor LibraryResolver: AlbumUpdatesProviding {
     }
 
     /// The availability a failed request leaves the page in.
-    private func availability(after failure: CatalogAnswerFailure) async -> CatalogAvailability {
+    func availability(after failure: CatalogAnswerFailure) async -> CatalogAvailability {
         let current = await availability.availability
         switch failure {
         case .transport, .server, .invalidAnswer:
@@ -513,5 +524,6 @@ actor LibraryResolver: AlbumUpdatesProviding {
             answeredAt[key] = nil
         }
         answerOrder.removeAll { $0.server == server }
+        forgetArtists(server: server)
     }
 }

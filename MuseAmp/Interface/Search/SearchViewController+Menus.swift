@@ -28,7 +28,7 @@ extension SearchViewController {
                 onDelete: { [weak self] album in self?.confirmDeleteAlbum(album) },
             )
         case let .artist(hit):
-            artistMenu(for: hit)
+            artistMenuProvider.menu(for: hit.artist) { [weak self] in self?.open(row) }
         case let .playlist(hit):
             playlistMenu(for: hit.playlistID)
         case let .lyrics(hit):
@@ -43,7 +43,7 @@ extension SearchViewController {
             serverAlbumMenu(for: hit)
         case let .serverArtist(hit):
             UIMenu(children: [
-                openAction { [weak self] in self?.openArtist(hit.artist) },
+                openAction { [weak self] in self?.open(row) },
                 copyArtistNameAction(hit.artist.name, title: String(localized: "Copy Artist Name")),
             ])
         }
@@ -83,6 +83,11 @@ extension SearchViewController {
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
                 showInAlbum: { [weak self] in self?.showInAlbum(track) },
+                goToArtist: ArtistMenuProvider.goToArtist(
+                    forTrackID: track.trackID,
+                    artistName: track.artistName,
+                    environment: environment,
+                ) { [weak self] artist in self?.goToArtist(artist) },
                 exportItems: { [weak self] in self.map { [track.exportItem(paths: $0.environment.paths)] } ?? [] },
                 primaryActions: menus.playback.songPrimaryActions(
                     trackProvider: { [weak self] in self.map { track.playbackTrack(paths: $0.environment.paths) } },
@@ -139,26 +144,18 @@ extension SearchViewController {
         menus.navigator.open(.album(AlbumReference(track: track)))
     }
 
+    private func goToArtist(_ artist: ArtistReference) {
+        session.commit()
+        dismissKeyboard()
+        openArtist(artist)
+    }
+
     private func playlistMenu(for playlistID: UUID) -> UIMenu {
         playlistMenuProvider.menu(
             playlistProvider: { [weak self] in self?.environment.playlistStore.playlist(for: playlistID) },
             onOpen: { [weak self] playlist in self?.openPlaylist(playlist.id) },
             onShare: { [weak self] playlist in self?.playlistTransferCoordinator.share(playlist: playlist) },
         )
-    }
-
-    private func artistMenu(for hit: ArtistSearchHit) -> UIMenu {
-        let playback = menus.playback.listPrimaryActions(
-            tracksProvider: { [weak self] in
-                guard let self else { return [] }
-                return hit.trackIDs
-                    .compactMap(environment.libraryDatabase.trackOrNil(byID:))
-                    .map { $0.playbackTrack(paths: environment.paths) }
-            },
-            sourceProvider: { .adHoc(name: hit.artist.name) },
-        )
-        let sections = [playback, [copyArtistNameAction(hit.artist.name, title: String(localized: "Copy Artist Name"))]].compactMap(MenuSectionProvider.inline)
-        return UIMenu(children: sections)
     }
 
     private func confirmDeleteSong(_ track: AudioTrackRecord) {
@@ -208,6 +205,11 @@ extension SearchViewController {
                     title: String(localized: "Show in Album"),
                     image: UIImage(systemName: "music.note.list"),
                 ) { [weak self] _ in self?.open(.serverSong(hit)) },
+                ArtistMenuProvider.goToArtist(
+                    forTrackID: song.id,
+                    artistName: song.attributes.artistName,
+                    environment: environment,
+                ) { [weak self] artist in self?.goToArtist(artist) },
             ],
             [CopyMenuProvider.menu(children: [
                 CopyMenuProvider.copyAction(
@@ -230,6 +232,11 @@ extension SearchViewController {
         let sections: [[UIMenuElement]] = [
             [
                 openAction { [weak self] in self?.open(.serverAlbum(hit)) },
+                ArtistMenuProvider.goToArtist(
+                    forAlbumID: album.id,
+                    artistName: album.attributes.artistName,
+                    environment: environment,
+                ) { [weak self] artist in self?.goToArtist(artist) },
                 downloadAction { [weak self] in self?.downloadAlbum(album) },
             ],
             [CopyMenuProvider.menu(children: [

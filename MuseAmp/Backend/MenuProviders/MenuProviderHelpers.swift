@@ -48,6 +48,17 @@ enum CellContextMenuPreviewHelper {
         )
         return UITargetedPreview(view: cell, parameters: parameters)
     }
+
+    /// A preview of one view of a cell, such as an album cover on a shelf,
+    /// clipped to its rounded corners. Nil when the view has left its window.
+    static func targetedPreview(for view: UIView, cornerRadius: CGFloat) -> UITargetedPreview? {
+        guard view.window != nil else {
+            return nil
+        }
+        let parameters = UIPreviewParameters()
+        parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
+        return UITargetedPreview(view: view, parameters: parameters)
+    }
 }
 
 enum DownloadMenuProvider {

@@ -1,6 +1,7 @@
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
+import SubsonicClientKit
 import Testing
 
 @Suite(.timeLimit(.minutes(1)))
@@ -255,43 +256,82 @@ struct LibrarySearchEngineTests {
     // MARK: Artists
 
     @Test
-    func `artists are left out unless enabled`() async throws {
-        let source = FakeLibrarySearchSource(tracks: [searchTrack("t1", title: "X", artist: "Adele")])
+    func `artists come from the library's artist rows, performers only`() async throws {
+        let source = FakeLibrarySearchSource(
+            tracks: [searchTrack("t1", title: "Duet", artist: "Alpha & Beta", album: "Duets")],
+            artists: [
+                libraryArtist("Alpha", albums: 2, songs: 5, artworkTrackID: "t1"),
+                libraryArtist("Alpha Guest", isListed: false, albums: 0, songs: 0, guestSongs: 2),
+                libraryArtist("Alpha Hits", kind: .compilation, albums: 1, songs: 0),
+                libraryArtist("", kind: .unknown, albums: 0, songs: 4),
+            ],
+        )
         let engine = await makeReadyEngine(source)
-        let results = try await engine.search(searchQuery("adele"), scope: .all)
-        #expect(results.section(.artists) == nil)
+
+        let alpha = try await engine.search(searchQuery("alpha"), scope: .artists)
+        let hits = alpha.section(.artists)?.rows.compactMap { row -> ArtistSearchHit? in
+            guard case let .artist(hit) = row else { return nil }
+            return hit
+        } ?? []
+        // The compilation label and the unknown artist are left out; a guest
+        // is found although the Artists list does not list it.
+        #expect(hits.map(\.artist.name) == ["Alpha", "Alpha Guest"])
+        #expect(hits.first?.artist.key == ArtistIdentity.key(for: "Alpha"))
+        #expect(hits.first?.albumCount == 2)
+        #expect(hits.first?.songCount == 5)
+        #expect(hits.first?.artworkTrackID == "t1")
+        // A guest counts the songs it appears on.
+        #expect(hits.last?.albumCount == 0)
+        #expect(hits.last?.songCount == 2)
+
+        let all = try await engine.search(searchQuery("alpha"), scope: .all)
+        #expect(all.section(.artists)?.rows.count == 2)
     }
 
     @Test
-    func `a combined credit splits only when every part is an artist on its own`() async throws {
-        let source = FakeLibrarySearchSource(tracks: [
-            searchTrack("t1", title: "Duet", artist: "Alpha & Beta", album: "Duets"),
-            searchTrack("t2", title: "Solo A", artist: "Alpha", album: "A Album"),
-            searchTrack("t3", title: "Solo B", artist: "Beta", album: "B Album"),
-            searchTrack("t4", title: "Sound", artist: "Simon & Garfunkel", album: "Bridge"),
-            searchTrack("t5", title: "Mix", artist: "Various Artists", album: "Hits"),
+    func `a track change reads the artists again`() async throws {
+        let source = FakeLibrarySearchSource(
+            tracks: [searchTrack("t1", title: "One", artist: "Gamma")],
+            artists: [libraryArtist("Gamma")],
+        )
+        let engine = await makeReadyEngine(source)
+        #expect(try await engine.search(searchQuery("delta"), scope: .artists).section(.artists) == nil)
+
+        source.upsert(searchTrack("t2", title: "Two", artist: "Delta"))
+        source.setArtists([libraryArtist("Gamma"), libraryArtist("Delta")])
+        let readsBefore = source.artistReads
+        engine.handle(LibraryChange(insertedTrackIDs: ["t2"], albumIDs: ["album-t2"]))
+        let found = await eventually {
+            await (try? engine.search(searchQuery("delta"), scope: .artists).section(.artists)?.rows.count) == 1
+        }
+        #expect(found)
+        #expect(source.artistReads == readsBefore + 1)
+
+        // A recomputed artist row alone (a new cover) is read again too.
+        source.setArtists([libraryArtist("Gamma", artworkTrackID: "t1"), libraryArtist("Delta")])
+        engine.handle(LibraryChange(artistKeys: [ArtistIdentity.key(for: "Gamma")]))
+        let recovered = await eventually {
+            guard case let .artist(hit)? = try? await engine.search(searchQuery("gamma"), scope: .artists)
+                .section(.artists)?.rows.first
+            else { return false }
+            return hit.artworkTrackID == "t1"
+        }
+        #expect(recovered)
+    }
+
+    @Test
+    func `a server artist the library has is left out`() async {
+        let source = FakeLibrarySearchSource(
+            tracks: [searchTrack("t1", title: "One", artist: "Epsilon")],
+            artists: [libraryArtist("Epsilon")],
+        )
+        let engine = await makeReadyEngine(source)
+        let server = ServerSearchResults(artists: [
+            CatalogArtist(id: "ar-1", attributes: CatalogArtistAttributes(name: "EPSILON")),
+            CatalogArtist(id: "ar-2", attributes: CatalogArtistAttributes(name: "Zeta")),
         ])
-        let engine = await makeReadyEngine(source, includesArtists: true)
-
-        let alpha = try await engine.search(searchQuery("alpha"), scope: .artists)
-        guard case let .artist(hit) = alpha.section(.artists)?.rows.first else {
-            Issue.record("expected an artist row")
-            return
-        }
-        #expect(hit.artist.name == "Alpha")
-        #expect(hit.trackIDs == ["t2", "t1"])
-        #expect(hit.albumCount == 2)
-        #expect(alpha.section(.artists)?.rows.count == 1)
-
-        let simon = try await engine.search(searchQuery("simon"), scope: .artists)
-        guard case let .artist(whole) = simon.section(.artists)?.rows.first else {
-            Issue.record("expected an artist row")
-            return
-        }
-        #expect(whole.artist.name == "Simon & Garfunkel")
-
-        let various = try await engine.search(searchQuery("various"), scope: .artists)
-        #expect(various.section(.artists) == nil)
+        let reconciled = await engine.reconcile(server)
+        #expect(reconciled.results.artists.map(\.id) == ["ar-2"])
     }
 
     // MARK: Cancellation and empty states

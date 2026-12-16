@@ -19,6 +19,10 @@ nonisolated protocol LibrarySearchSource: Sendable {
     func albums(byIDs albumIDs: Set<String>) throws -> [String: AlbumGroup]
     /// Playlists with their entries (no lyrics).
     func playlists() throws -> [Playlist]
+    /// Every artist row of the library, guests included, as the Artists
+    /// list and the artist page count them. The index keeps the performers
+    /// (critique 21), so compilation labels and Unknown Artist stay out.
+    func artists() throws -> [LibraryArtist]
     /// The IDs among `trackIDs` that have stored lyrics, so the index reads
     /// only those files.
     func trackIDsWithLyrics(among trackIDs: [String]) -> Set<String>
@@ -56,6 +60,10 @@ nonisolated struct DatabaseLibrarySearchSource: LibrarySearchSource {
 
     func playlists() throws -> [Playlist] {
         try databaseManager.fetchPlaylists()
+    }
+
+    func artists() throws -> [LibraryArtist] {
+        try databaseManager.artists(includeUnlisted: true).rows
     }
 
     func trackIDsWithLyrics(among trackIDs: [String]) -> Set<String> {

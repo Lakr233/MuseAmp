@@ -7,6 +7,7 @@
 
 @preconcurrency import Combine
 import Foundation
+@preconcurrency import WCDBSwift
 
 @globalActor
 public actor DatabaseActor {
@@ -14,9 +15,16 @@ public actor DatabaseActor {
 }
 
 public enum DatabaseFormat {
-    public static let indexSchemaVersion = 1
-    public static let indexFormatVersion = 1
+    /// Version 2 adds the browse index (derived albums, artists, credits
+    /// and keys). Builds before it rewrite the stamp to 1 when they open the
+    /// file, which version 2 reads as "an older build wrote here".
+    public static let indexSchemaVersion = 2
+    public static let indexFormatVersion = 2
+    /// The state database keeps its version 1 schema.
     public static let stateSchemaVersion = 1
+    /// Version of the derived-data algorithm; bump it (with
+    /// `LibraryIndexKey.algorithmVersion`) to compute every row again.
+    public static let browseIndexVersion = LibraryIndexKey.algorithmVersion
 }
 
 public struct AudioFileInspection: Sendable {
@@ -65,6 +73,29 @@ public final class DatabaseManager: @unchecked Sendable {
 
     var indexStore: IndexStore?
     var stateStore: StateStore?
+
+    let browseStatus = BrowseIndexStatus()
+    let maintenanceScheduler = BrowseMaintenanceScheduler()
+    private let recoveryLock = NSLock()
+    private var storedRecoveryReport = DatabaseRecoveryReport.clean
+    /// Tests stop the background pass at a phase by throwing here.
+    nonisolated(unsafe) var browseFaultHook: (@Sendable (BrowseMaintenancePhase) throws -> Void)?
+    @DatabaseActor var browseMaintenanceTask: Task<Void, Error>?
+    /// Rows per background batch; tests lower it to get several batches.
+    nonisolated(unsafe) var browseBatchSize = 500
+
+    /// What bootstrap had to repair. Read after `initialize()`.
+    public var recoveryReport: DatabaseRecoveryReport {
+        recoveryLock.lock()
+        defer { recoveryLock.unlock() }
+        return storedRecoveryReport
+    }
+
+    /// Progress of the browse index. Lists read the slower path, without
+    /// sections, until it is `.ready`.
+    public var browseIndexState: BrowseIndexState {
+        browseStatus.state
+    }
 
     public convenience init(baseDirectory: URL? = nil, dependencies: RuntimeDependencies, logSink: LogSink? = nil) {
         self.init(
@@ -188,33 +219,23 @@ public final class DatabaseManager: @unchecked Sendable {
         logger.info("DatabaseManager", "bootstrap started baseDirectory=\(paths.baseDirectory.path)")
         try paths.ensureDirectoriesExist()
 
-        let indexStore: IndexStore
-        do {
-            let indexFileExists = FileManager.default.fileExists(atPath: paths.indexDatabaseURL.path)
-            logger.info("DatabaseManager", "index database path=\(paths.indexDatabaseURL.path) exists=\(indexFileExists)")
-            let candidate = try IndexStore(databaseURL: paths.indexDatabaseURL, logger: logger)
-            let oldSchema = try candidate.schemaVersion()
-            let oldFormat = try candidate.formatVersion()
-            let trackCount = (try? candidate.trackCount()) ?? -1
-            logger.info("DatabaseManager", "index database opened schema=\(oldSchema.map(String.init) ?? "nil") format=\(oldFormat.map(String.init) ?? "nil") tracks=\(trackCount)")
-            if oldSchema != DatabaseFormat.indexSchemaVersion || oldFormat != DatabaseFormat.indexFormatVersion {
-                logger.info("DatabaseManager", "index schema stamp needed expected=\(DatabaseFormat.indexSchemaVersion)/\(DatabaseFormat.indexFormatVersion)")
-                try candidate.setSchemaVersions(
-                    schema: DatabaseFormat.indexSchemaVersion,
-                    format: DatabaseFormat.indexFormatVersion,
-                )
-            }
-            indexStore = candidate
-        } catch {
-            logger.critical("DatabaseManager", "index bootstrap failed error=\(error.localizedDescription)")
-            throw error
-        }
+        var report = DatabaseRecoveryReport.clean
+        let indexStore = try openIndexStore(report: &report)
 
         let stateStore: StateStore
         do {
             let stateFileExists = FileManager.default.fileExists(atPath: paths.stateDatabaseURL.path)
             logger.info("DatabaseManager", "state database path=\(paths.stateDatabaseURL.path) exists=\(stateFileExists)")
-            let candidate = try StateStore(databaseURL: paths.stateDatabaseURL)
+            let opened = try DatabaseRecovery.openStateStore(paths: paths, logger: logger)
+            if opened.recovered {
+                report = DatabaseRecoveryReport(
+                    indexRecreated: report.indexRecreated,
+                    stateRecovered: true,
+                    stateRecoveryScore: opened.score,
+                    indexUpgradeDeferred: report.indexUpgradeDeferred,
+                )
+            }
+            let candidate = opened.store
             let oldVersion = try candidate.schemaVersion()
             logger.info("DatabaseManager", "state database opened schema=\(oldVersion.map(String.init) ?? "nil")")
             try candidate.migrateIfNeeded(from: oldVersion, to: DatabaseFormat.stateSchemaVersion)
@@ -224,8 +245,59 @@ public final class DatabaseManager: @unchecked Sendable {
             throw error
         }
 
+        recoveryLock.lock()
+        storedRecoveryReport = report
+        recoveryLock.unlock()
         logger.info("DatabaseManager", "bootstrap completed")
         return (indexStore, stateStore)
+    }
+
+    /// Opens and migrates the index. Damage sets the file aside and starts
+    /// an empty index marked for a rebuild; any other failure of the
+    /// version 2 upgrade keeps the file on the version 1 path and tries
+    /// again at the next launch.
+    private func openIndexStore(report: inout DatabaseRecoveryReport) throws -> IndexStore {
+        let url = paths.indexDatabaseURL
+        logger.info("DatabaseManager", "index database path=\(url.path) exists=\(FileManager.default.fileExists(atPath: url.path))")
+        do {
+            var store = try IndexStore(databaseURL: url, logger: logger, artworkFileExists: cacheCoordinator.hasArtwork)
+            if store.browseEnabled {
+                do {
+                    let migration = try store.migrate()
+                    logger.info("DatabaseManager", "index migrated stamp=\(migration.stampBefore.map(String.init) ?? "nil")->\(migration.stampAfter) maxSeen=\(migration.maxSeenBefore.map(String.init) ?? "nil") regressed=\(migration.regressed) steps=\(migration.stepsRun)")
+                    if try store.formatVersion() != DatabaseFormat.indexFormatVersion {
+                        try store.setMeta(String(DatabaseFormat.indexFormatVersion), for: "format_version")
+                    }
+                } catch {
+                    if IndexStore.isDamage(error) || store.database.isAlreadyCorrupted() {
+                        throw error
+                    }
+                    logger.error("DatabaseManager", "index upgrade deferred to the next launch error=\(error.localizedDescription)")
+                    store.disableBrowse(error)
+                }
+            }
+            if !store.browseEnabled {
+                report = DatabaseRecoveryReport(indexUpgradeDeferred: true)
+            }
+            loadBrowseStatus(from: store)
+            return store
+        } catch {
+            let damaged = IndexStore.isDamage(error) || WCDBSwift.Database(at: url.path).isAlreadyCorrupted()
+            guard damaged else {
+                logger.critical("DatabaseManager", "index bootstrap failed error=\(error.localizedDescription)")
+                throw error
+            }
+            logger.critical("DatabaseManager", "index database damaged, setting it aside error=\(error.localizedDescription)")
+            let moved = try DatabaseRecovery.moveAside(url, paths: paths, logger: logger)
+            let store = try IndexStore(databaseURL: url, logger: logger, artworkFileExists: cacheCoordinator.hasArtwork)
+            _ = try store.migrate()
+            DatabaseRecovery.salvageIndex(from: moved, into: store, logger: logger)
+            try store.setMeta("1", for: BrowseIndexMeta.needsRebuildKey)
+            try store.setSchemaVersions(schema: DatabaseFormat.indexSchemaVersion, format: DatabaseFormat.indexFormatVersion)
+            report = DatabaseRecoveryReport(indexRecreated: true)
+            loadBrowseStatus(from: store)
+            return store
+        }
     }
 
     private func notInitializedError() -> NSError {

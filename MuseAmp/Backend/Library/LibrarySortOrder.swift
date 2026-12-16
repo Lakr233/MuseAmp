@@ -12,7 +12,9 @@ import MuseAmpDatabaseKit
 nonisolated enum LibraryAlbumSortOption: String, CaseIterable {
     case album
     case artist
-    case recentlyModified
+    /// Stored as "recentlyModified", the option it replaced, so the saved
+    /// choice carries over.
+    case recentlyAdded = "recentlyModified"
     case recentlyPlayed
     case trackCount
     case duration
@@ -23,7 +25,9 @@ nonisolated enum LibrarySongSortOption: String, CaseIterable {
     case title
     case artist
     case album
-    case recentlyModified
+    /// Stored as "recentlyModified", the option it replaced, so the saved
+    /// choice carries over.
+    case recentlyAdded = "recentlyModified"
     case recentlyPlayed
     case duration
 }
@@ -73,8 +77,8 @@ nonisolated enum LibrarySortOrder {
             sortByText(albums, keys: [\.albumTitle, \.artistName])
         case .artist:
             sortByText(albums, keys: [\.artistName, \.albumTitle])
-        case .recentlyModified:
-            sortByDescending(albums, value: { $0.latestModifiedAt ?? .distantPast }, tieBreaker: \.albumTitle)
+        case .recentlyAdded:
+            sortByDescending(albums, value: { $0.latestAddedAt ?? $0.latestModifiedAt ?? .distantPast }, tieBreaker: \.albumTitle)
         case .recentlyPlayed:
             // An album's recency is the latest play of any of its songs; albums
             // never played keep the default (album title) order after the played ones.
@@ -112,8 +116,8 @@ nonisolated enum LibrarySortOrder {
                 }
                 return AudioTrackRecord.isInAlbumOrder($0, $1)
             }
-        case .recentlyModified:
-            tracks.sorted { $0.fileModifiedAt > $1.fileModifiedAt }
+        case .recentlyAdded:
+            tracks.sorted { $0.createdAt > $1.createdAt }
         case .recentlyPlayed:
             // Songs never played keep the default (title) order after the played ones.
             PlayHistoryStore.sortedByRecentlyPlayed(sortByText(tracks, keys: [\.title, \.artistName])) {

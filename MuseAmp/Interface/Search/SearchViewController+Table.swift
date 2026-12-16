@@ -51,13 +51,18 @@ extension SearchViewController {
             )
 
         case let (.artist(hit), cell as SearchMediaCell):
-            let albumCount = hit.albumCount == 1
-                ? String(localized: "1 album")
-                : String(localized: "\(hit.albumCount) albums")
+            // Counted and drawn as in the Artists list.
+            let row = ArtistRowContent(
+                reference: hit.artist,
+                title: hit.name.text,
+                albumCount: hit.albumCount,
+                songCount: hit.songCount,
+                artwork: nil,
+            )
             cell.configure(
-                content: MediaRowContent(title: hit.name.text, placeholderIcon: "person.fill", cornerRadius: 22),
+                content: Self.artistContent(title: hit.name.text),
                 title: hit.name,
-                subtitle: .joinedForDisplay([HighlightedText(text: albumCount), Self.songCount(hit.trackCount)]),
+                subtitle: HighlightedText(text: row.subtitle),
                 artworkURL: hit.artworkTrackID.flatMap(environment.paths.cachedArtworkURL(for:)),
             )
 
@@ -114,11 +119,18 @@ extension SearchViewController {
             markAsNotDownloaded(cell)
 
         case let (.serverArtist(hit), cell as SearchMediaCell):
+            let row = ArtistRowContent(
+                reference: hit.artist,
+                title: hit.name.text,
+                albumCount: hit.albumCount ?? 0,
+                songCount: 0,
+                artwork: nil,
+            )
             cell.configure(
-                content: MediaRowContent(title: hit.name.text, placeholderIcon: "person.fill", cornerRadius: 22),
+                content: Self.artistContent(title: hit.name.text),
                 title: hit.name,
-                subtitle: HighlightedText(text: ""),
-                artworkURL: environment.apiClient.mediaURL(from: hit.artworkURL, width: 88, height: 88),
+                subtitle: HighlightedText(text: row.subtitle),
+                artworkURL: serverArtworkURL(hit.artwork),
             )
 
         default:
@@ -130,6 +142,15 @@ extension SearchViewController {
     /// signed here, at the size the row shows.
     private func serverArtworkURL(_ artwork: Artwork?) -> URL? {
         ArtworkReference(artwork: artwork)?.displayURL(paths: environment.paths, apiClient: environment.apiClient, size: 88)
+    }
+
+    /// A round image with the Artists list's placeholder.
+    private static func artistContent(title: String) -> MediaRowContent {
+        MediaRowContent(
+            title: title,
+            placeholderIcon: ArtistMenuProvider.symbol,
+            cornerRadius: AmMediaCell.artistArtworkSide / 2,
+        )
     }
 
     private static func songCount(_ count: Int) -> HighlightedText {
@@ -382,9 +403,11 @@ extension SearchViewController {
         )
     }
 
-    /// Nothing to open yet: `scopes` leaves artist rows out until the artist
-    /// page exists.
-    func openArtist(_: ArtistReference) {}
+    /// A server artist carries its ID; a library artist opens from the
+    /// library, offline too.
+    func openArtist(_ artist: ArtistReference) {
+        menus.navigator.open(.artist(artist))
+    }
 
     private func play(_ track: AudioTrackRecord) {
         Task { @MainActor [weak self] in

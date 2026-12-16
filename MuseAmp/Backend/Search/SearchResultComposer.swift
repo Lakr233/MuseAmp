@@ -20,7 +20,6 @@ nonisolated struct SearchComposition: Sendable {
     /// Server kinds that may have more rows than listed.
     var serverHasMore: Set<ServerSearchKind>
     var expandedLyrics: Set<String>
-    var includesArtists: Bool
 
     init(
         query: SearchQuery,
@@ -29,7 +28,6 @@ nonisolated struct SearchComposition: Sendable {
         server: ServerReconciliation = ServerReconciliation(results: ServerSearchResults()),
         serverHasMore: Set<ServerSearchKind> = [],
         expandedLyrics: Set<String> = [],
-        includesArtists: Bool = false,
     ) {
         self.query = query
         self.scope = scope
@@ -37,7 +35,6 @@ nonisolated struct SearchComposition: Sendable {
         self.server = server
         self.serverHasMore = serverHasMore
         self.expandedLyrics = expandedLyrics
-        self.includesArtists = includesArtists
     }
 }
 
@@ -50,9 +47,7 @@ nonisolated enum SearchResultComposer {
 
     static func sections(for composition: SearchComposition) -> [SearchResultSection] {
         let scope = composition.scope
-        var sections = composition.local.sections.filter { section in
-            section.kind.isShown(in: scope) && (composition.includesArtists || section.kind != .artists)
-        }
+        var sections = composition.local.sections.filter { $0.kind.isShown(in: scope) }
         sections = sections.map { section in
             section.kind == .lyrics ? expandingLyrics(section, scope: scope, expanded: composition.expandedLyrics) : section
         }
@@ -181,15 +176,14 @@ nonisolated enum SearchResultComposer {
                 artist: SearchMatcher.highlight(album.attributes.artistName, query: query),
             ))
         })
-        if composition.includesArtists {
-            add(.serverArtists, results.artists.map { artist in
-                .serverArtist(ServerArtistHit(
-                    artist: ArtistReference(name: artist.attributes.name, serverID: artist.id),
-                    name: SearchMatcher.highlight(artist.attributes.name, query: query),
-                    artworkURL: artist.attributes.artwork?.url,
-                ))
-            })
-        }
+        add(.serverArtists, results.artists.map { artist in
+            .serverArtist(ServerArtistHit(
+                artist: ArtistReference(name: artist.attributes.name, serverID: artist.id),
+                name: SearchMatcher.highlight(artist.attributes.name, query: query),
+                artwork: artist.attributes.artwork,
+                albumCount: artist.attributes.albumCount,
+            ))
+        })
         return sections
     }
 

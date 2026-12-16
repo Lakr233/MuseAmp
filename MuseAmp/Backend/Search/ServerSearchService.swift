@@ -140,13 +140,6 @@ nonisolated struct ServerSearchService: Sendable {
     static let maximumForms = 3
 
     let client: any SearchCatalogClient
-    /// Kinds asked for; the others are left out of every request.
-    let kinds: Set<ServerSearchKind>
-
-    init(client: any SearchCatalogClient, kinds: Set<ServerSearchKind> = Set(ServerSearchKind.allCases)) {
-        self.client = client
-        self.kinds = kinds
-    }
 
     /// The query as typed, then its Simplified and Traditional Chinese
     /// versions when they differ. Servers do not fold scripts.
@@ -170,7 +163,7 @@ nonisolated struct ServerSearchService: Sendable {
     func firstPage(for query: SearchQuery) async throws -> ServerSearchPage {
         let forms = Self.forms(for: query)
         var page = ServerSearchPage(query: query, forms: forms)
-        try await request(&page, forms: Array(forms.indices), kinds: kinds)
+        try await request(&page, forms: Array(forms.indices), kinds: Set(ServerSearchKind.allCases))
         return page
     }
 
@@ -178,7 +171,7 @@ nonisolated struct ServerSearchService: Sendable {
     /// is returned unchanged when none has.
     func nextPage(after page: ServerSearchPage, kind: ServerSearchKind) async throws -> ServerSearchPage {
         let open = page.cursors.indices.filter { page.cursors[$0][kind]?.isExhausted != true }
-        guard kinds.contains(kind), !open.isEmpty else {
+        guard !open.isEmpty else {
             return page
         }
         var next = page

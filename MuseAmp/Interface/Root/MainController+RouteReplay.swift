@@ -56,14 +56,9 @@ extension MainController {
 
     /// Shows the tab layout's navigation in the sidebar layout about to be
     /// installed. Sections off screen are rebuilt in their own sidebar
-    /// destinations. Returns the Settings pages to open as a sheet when the
-    /// Settings tab was on screen and Settings is a sheet here.
-    func applySidebarNavigationState(_ state: RootNavigationState) -> SectionNavigationState? {
-        let settingsOpensAsSheet = Self.settingsOpensAsSheet
+    /// destinations.
+    func applySidebarNavigationState(_ state: RootNavigationState) {
         for (section, sectionState) in state.sections where section != state.selectedSection {
-            if section == .settings, settingsOpensAsSheet {
-                continue
-            }
             let navigationController = contentNavigationControllers[section]
                 ?? (sectionState.pages.isEmpty ? nil : contentNavigationController(for: section))
             guard let navigationController else { continue }
@@ -75,11 +70,7 @@ extension MainController {
             )
         }
 
-        let placement = RootNavigationState.sidebarPlacement(
-            for: state.selectedSection,
-            state: state.selectedState,
-            settingsOpensAsSheet: settingsOpensAsSheet,
-        )
+        let placement = RootNavigationState.sidebarPlacement(for: state.selectedSection, state: state.selectedState)
         switch placement {
         case let .playlist(playlistID, sectionState)
             where environment.playlistStore.playlist(for: playlistID) != nil:
@@ -89,11 +80,7 @@ extension MainController {
             showSidebarDestination(.playlistList, state: SectionNavigationState())
         case let .destination(destination, sectionState):
             showSidebarDestination(destination, state: sectionState)
-        case let .settingsSheet(sectionState):
-            // The sidebar keeps its own entry beneath the sheet.
-            return sectionState
         }
-        return nil
     }
 
     private func showSidebarDestination(_ destination: RootDestination, state: SectionNavigationState) {
@@ -130,45 +117,17 @@ extension MainController {
         }
     }
 
-    // MARK: - Settings Sheet and Settings Tab
+    // MARK: - Settings Across a Root Swap
 
-    /// The Settings sheet, when folding can turn it into the Settings tab:
-    /// it is up and settled, nothing covers it, and every page in it can be
-    /// rebuilt. Otherwise it stays up over the tab layout, as every sheet
-    /// does.
-    var carriableSettingsSheet: UINavigationController? {
-        guard let sheet = settingsSheetNavigationController,
-              presentedViewController === sheet,
-              !sheet.isBeingPresented,
-              !sheet.isBeingDismissed,
-              sheet.presentedViewController == nil,
-              RouteReplay.capture(sheet).pages.count == sheet.viewControllers.count - 1
-        else { return nil }
-        return sheet
-    }
-
-    /// Takes the Settings sheet away once the fold has finished; the
-    /// Settings tab shows the same pages beneath it by then.
-    func dismissSettingsSheetAfterTransition(_ sheet: UINavigationController) {
-        let generation = layoutTransitionGeneration
-        afterLayoutTransition { [weak self, weak sheet] in
-            guard let self, let sheet,
-                  layoutTransitionGeneration == generation,
-                  presentedViewController === sheet,
-                  !sheet.isBeingDismissed
-            else { return }
-            sheet.dismiss(animated: false)
-        }
-    }
-
-    /// Opens the Settings tab's pages as the Settings sheet once the
-    /// unfold has finished, unless something else is up by then.
-    func presentSettingsSheetAfterTransition(_ state: SectionNavigationState) {
+    /// Opens Settings, or Downloads in it, as the sheet once the swap to
+    /// `mode` has finished, unless something else is up by then. For a
+    /// sidebar page the new layout keeps as a sheet.
+    func presentSettingsSheetAfterTransition(_ state: SectionNavigationState, in mode: LayoutMode) {
         let generation = layoutTransitionGeneration
         afterLayoutTransition { [weak self] in
             guard let self,
                   layoutTransitionGeneration == generation,
-                  currentLayoutMode == .relaxed,
+                  currentLayoutMode == mode,
                   presentedViewController == nil
             else { return }
             presentSettingsSheet(state: state, animated: false)

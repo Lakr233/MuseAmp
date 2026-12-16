@@ -118,12 +118,10 @@ extension LibrarySearchEngine {
                 hits.albums.append(RankedMatch(position: position, match: match))
             }
         }
-        if index.includesArtists {
-            let skipArtists = Set(exact?.artists.map(\.position) ?? [])
-            for (position, artist) in index.artists.enumerated() where !skipArtists.contains(position) {
-                if let match = SearchMatcher.matchMetadata(artist.fields, query: query, tier: tier) {
-                    hits.artists.append(RankedMatch(position: position, match: match))
-                }
+        let skipArtists = Set(exact?.artists.map(\.position) ?? [])
+        for (position, artist) in index.artists.enumerated() where !skipArtists.contains(position) {
+            if let match = SearchMatcher.matchMetadata(artist.fields, query: query, tier: tier) {
+                hits.artists.append(RankedMatch(position: position, match: match))
             }
         }
         let skipPlaylists = Set(exact?.playlists.map(\.position) ?? [])
@@ -295,7 +293,7 @@ extension LibrarySearchEngine {
             append(.albums, rows: rows, total: albums.count, band: best.match.band)
         }
 
-        if index.includesArtists, SearchSectionKind.artists.isShown(in: scope) {
+        if SearchSectionKind.artists.isShown(in: scope) {
             let artists = hits.artists.sorted { lhs, rhs in
                 let left = index.artists[lhs.position].reference
                 let right = index.artists[rhs.position].reference
@@ -308,8 +306,7 @@ extension LibrarySearchEngine {
                         artist: artist.reference,
                         name: SearchMatcher.highlight(artist.reference.name, query: query, allowsFuzzy: hit.match.isFuzzy),
                         albumCount: artist.albumCount,
-                        trackCount: artist.trackIDs.count,
-                        trackIDs: artist.trackIDs,
+                        songCount: artist.songCount,
                         artworkTrackID: artist.artworkTrackID,
                     ))
                 }

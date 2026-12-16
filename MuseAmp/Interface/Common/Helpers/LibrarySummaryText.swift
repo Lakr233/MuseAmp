@@ -8,12 +8,21 @@
 import Foundation
 import MuseAmpDatabaseKit
 
-/// The song count and total time shown under albums and playlists. Every
-/// screen words and rounds them here, so a list row and the page it opens
-/// never disagree.
+/// The counts and total time shown under artists, albums and playlists.
+/// Every screen words and rounds them here, so a list row and the page it
+/// opens never disagree.
 nonisolated enum LibrarySummaryText {
     static func songCount(_ count: Int) -> String {
         count == 1 ? String(localized: "1 song") : String(localized: "\(count) songs")
+    }
+
+    static func albumCount(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 album") : String(localized: "\(count) albums")
+    }
+
+    /// "3 albums, 27 songs" for an artist; a part is left out at zero.
+    static func artistCounts(albums: Int, songs: Int) -> String {
+        [albums > 0 ? albumCount(albums) : "", songs > 0 ? songCount(songs) : ""].joinedForDisplay
     }
 
     /// Rounded to the nearest minute, and at least one. Nil when the length

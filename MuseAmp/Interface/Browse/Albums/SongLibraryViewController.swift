@@ -13,6 +13,8 @@ final class SongLibraryViewController: LibraryListViewController {
 
     var albums: [AlbumGroup] = []
     var albumsByID: [String: AlbumGroup] = [:]
+    /// The letters of `albums`, in the current order.
+    private var letterSections: [LibraryIndexSection] = []
     var sortOption: SortOption = AppPreferences.storedSortOption(
         forKey: AppPreferences.libraryAlbumSortOptionKey,
         defaultValue: .album,
@@ -22,6 +24,8 @@ final class SongLibraryViewController: LibraryListViewController {
     /// Set when the library changed while the list was off screen (or a
     /// read failed); the next appearance reloads.
     private var albumsNeedReload = true
+    /// The order of the rows on screen; nil before the first read.
+    private var shownSortOption: SortOption?
 
     lazy var importPresenter = AudioImportPresenter(
         viewController: self,
@@ -72,6 +76,7 @@ final class SongLibraryViewController: LibraryListViewController {
                     subtitle: albumSubtitle(for: album),
                     placeholderIcon: "square.stack.fill",
                 ),
+                showsDisclosureIndicator: !showsLetterIndex,
             )
             cell.loadArtwork(url: environment.paths.cachedArtworkURL(for: artworkTrackID))
             return cell
@@ -130,8 +135,9 @@ final class SongLibraryViewController: LibraryListViewController {
         }
     }
 
-    /// Reads and sorts the albums off the main thread. A failed read keeps
-    /// the list on screen instead of showing an empty library.
+    /// Reads the albums, in the kit's order for the sort option, off the
+    /// main thread. A failed read keeps the list on screen instead of
+    /// showing an empty library.
     func reloadAlbums(animatingDifferences: Bool? = nil) {
         albumsNeedReload = false
         albumsLoadToken += 1
@@ -140,10 +146,10 @@ final class SongLibraryViewController: LibraryListViewController {
         let lastPlayed = loadSort == .recentlyPlayed ? environment.playHistoryStore.albumLastPlayedDates() : [:]
         let databaseManager = environment.databaseManager
         Task { [weak self] in
-            let loaded: [AlbumGroup]
+            let loaded: LibraryList<AlbumGroup>
             do {
                 loaded = try await databaseManager.read { manager in
-                    try LibrarySortOrder.sortedAlbums(manager.listAlbums(), by: loadSort, albumLastPlayedDates: lastPlayed)
+                    try LibrarySortOrder.loadAlbums(from: manager, by: loadSort, albumLastPlayedDates: lastPlayed)
                 }
             } catch {
                 AppLog.error("SongLibraryViewController", "reloadAlbums failed, keeping the current list: \(error)")
@@ -156,16 +162,21 @@ final class SongLibraryViewController: LibraryListViewController {
     }
 
     private func applyLoadedAlbums(
-        _ loaded: [AlbumGroup],
+        _ loaded: LibraryList<AlbumGroup>,
         sortedBy loadSort: LibraryAlbumSortOption,
         animatingDifferences: Bool?,
     ) {
-        let previousAlbumsByID = albumsByID
-        albums = loaded
-        if loadSort != sortOption {
-            applySort()
+        // The sort changed while reading: read again in the new order.
+        guard loadSort == sortOption else {
+            reloadAlbums(animatingDifferences: animatingDifferences)
+            return
         }
-        albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
+        let isNewOrder = shownSortOption != nil && shownSortOption != loadSort
+        shownSortOption = loadSort
+        let previousAlbumsByID = albumsByID
+        albums = loaded.rows
+        letterSections = loaded.sections
+        albumsByID = Dictionary(albums.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Album IDs stay the same when an album's details change (a new
         // album artist, title or track count), so those rows are reconfigured.
         let changedAlbumIDs = albums.compactMap { album -> LibraryListItem? in
@@ -173,20 +184,25 @@ final class SongLibraryViewController: LibraryListViewController {
             return .primary(album.id)
         }
 
-        applyAlbumsSnapshot(animatingDifferences: animatingDifferences, reconfiguring: changedAlbumIDs)
-    }
-
-    func applyAlbumsSnapshot(animatingDifferences: Bool? = nil, reconfiguring: [LibraryListItem] = []) {
-        applyListSnapshot(
-            items: albums.map { .primary($0.id) },
-            reconfiguring: reconfiguring,
+        applyAlbumsSnapshot(
+            isNewOrder: isNewOrder,
             animatingDifferences: animatingDifferences,
+            reconfiguring: changedAlbumIDs,
         )
     }
 
-    func applySort() {
-        let lastPlayed = sortOption == .recentlyPlayed ? environment.playHistoryStore.albumLastPlayedDates() : [:]
-        albums = LibrarySortOrder.sortedAlbums(albums, by: sortOption, albumLastPlayedDates: lastPlayed)
+    func applyAlbumsSnapshot(
+        isNewOrder: Bool = false,
+        animatingDifferences: Bool? = nil,
+        reconfiguring: [LibraryListItem] = [],
+    ) {
+        applyListSnapshot(
+            items: albums.map { .primary($0.id) },
+            letterSections: letterSections,
+            isNewOrder: isNewOrder,
+            reconfiguring: reconfiguring,
+            animatingDifferences: animatingDifferences,
+        )
     }
 
     func localTracks(inAlbumID albumID: String, context: String) -> [AudioTrackRecord] {
@@ -204,7 +220,7 @@ nonisolated extension LibraryAlbumSortOption: LibrarySortOptionDisplayable {
         switch self {
         case .album: String(localized: "Sort by Album")
         case .artist: String(localized: "Sort by Artist")
-        case .recentlyModified: String(localized: "Sort by Recently Modified")
+        case .recentlyAdded: String(localized: "Sort by Recently Added")
         case .recentlyPlayed: String(localized: "Sort by Recently Played")
         case .trackCount: String(localized: "Sort by Track Count")
         case .duration: String(localized: "Sort by Duration")
@@ -215,7 +231,7 @@ nonisolated extension LibraryAlbumSortOption: LibrarySortOptionDisplayable {
         switch self {
         case .album: "rectangle.stack"
         case .artist: "person"
-        case .recentlyModified: "clock"
+        case .recentlyAdded: "clock"
         case .recentlyPlayed: "clock.arrow.circlepath"
         case .trackCount: "number"
         case .duration: "timer"

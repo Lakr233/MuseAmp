@@ -6,12 +6,15 @@
 //
 
 import Combine
+import MuseAmpDatabaseKit
 import SnapKit
 import Then
 import UIKit
 
 nonisolated enum LibraryListSection: Hashable {
     case items
+    /// The rows under one letter of the index.
+    case letter(String)
 }
 
 nonisolated enum LibraryListItem: Hashable {
@@ -25,8 +28,22 @@ nonisolated enum LibraryListItem: Hashable {
 }
 
 final class LibraryListDiffableDataSource: UITableViewDiffableDataSource<LibraryListSection, LibraryListItem> {
+    /// The letters beside the list, one per section; empty without an index.
+    fileprivate(set) var letters: [String] = []
+
+    override func sectionIndexTitles(for _: UITableView) -> [String]? {
+        letters.isEmpty ? nil : letters
+    }
+
+    override func tableView(_: UITableView, sectionForSectionIndexTitle _: String, at index: Int) -> Int {
+        index
+    }
+
+    /// False for lists whose rows cannot be selected together or deleted.
+    var rowsAreEditable = true
+
     override func tableView(_: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
-        itemIdentifier(for: indexPath) != nil
+        rowsAreEditable && itemIdentifier(for: indexPath) != nil
     }
 }
 
@@ -40,6 +57,8 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         var menuAccessibilityLabel: String?
         var observesLibraryNotifications = false
         var observesCleanSongTitle = false
+        /// Rows can be selected together (Select, two-finger drag) and swiped.
+        var allowsEditingRows = true
     }
 
     let environment: AppEnvironment
@@ -113,6 +132,15 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         updateNavigationItems()
     }
 
+    /// The leading item outside Select mode, such as the Settings gear of
+    /// the tab layout. Select mode puts its finish button there instead.
+    var leadingRootItem: UIBarButtonItem? {
+        didSet {
+            guard !isEditing else { return }
+            navigationItem.leftBarButtonItem = leadingRootItem
+        }
+    }
+
     func updateNavigationItems() {
         if isEditing {
             navigationItem.leftBarButtonItem = finishSelectionButton
@@ -125,14 +153,15 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
             return
         }
 
-        navigationItem.leftBarButtonItem = nil
+        navigationItem.leftBarButtonItem = leadingRootItem
+        let menu = makePrimaryMenu()
         let menuButton = UIBarButtonItem(
             image: UIImage(systemName: "ellipsis.circle"),
-            menu: makePrimaryMenu(),
+            menu: menu,
         ).then {
             $0.accessibilityLabel = configuration.menuAccessibilityLabel
         }
-        navigationItem.rightBarButtonItems = [menuButton] + trailingNavigationBarButtons()
+        navigationItem.rightBarButtonItems = (menu.children.isEmpty ? [] : [menuButton]) + trailingNavigationBarButtons()
     }
 
     func makeSelectAction() -> UIAction {
@@ -151,15 +180,44 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         }
     }
 
+    /// True while the rows are grouped under letters, with the index beside
+    /// them. Rows then hide their chevron, which the index would cover.
+    var showsLetterIndex: Bool {
+        !dataSource.letters.isEmpty
+    }
+
+    /// `letterSections` groups the rows under letters and shows the index,
+    /// when the list is long enough (`LibraryLetterIndex`). Pass
+    /// `isNewOrder` after a sort change: the rows are replaced in one
+    /// cross-dissolve and the list starts at the top, instead of every row
+    /// moving to its new place.
     func applyListSnapshot(
         items: [LibraryListItem],
+        letterSections: [LibraryIndexSection] = [],
+        isNewOrder: Bool = false,
         reconfiguring: [LibraryListItem] = [],
         reconfigureExisting: Bool = false,
         animatingDifferences: Bool? = nil,
     ) {
         var snapshot = NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>()
-        snapshot.appendSections([.items])
-        snapshot.appendItems(items, toSection: .items)
+        let letterSections = LibraryLetterIndex.visibleSections(letterSections, rowCount: items.count)
+        if letterSections.isEmpty {
+            snapshot.appendSections([.items])
+            snapshot.appendItems(items, toSection: .items)
+        }
+        for letterSection in letterSections {
+            snapshot.appendSections([.letter(letterSection.letter)])
+            snapshot.appendItems(Array(items[letterSection.range]), toSection: .letter(letterSection.letter))
+        }
+        let togglesLetterIndex = dataSource.letters.isEmpty != letterSections.isEmpty
+        let lettersChanged = dataSource.letters != letterSections.map(\.letter)
+        dataSource.letters = letterSections.map(\.letter)
+
+        if hasAppliedInitialSnapshot, isNewOrder || togglesLetterIndex {
+            replaceRows(with: snapshot, scrollsToTop: isNewOrder)
+            emptyStateView.isHidden = !items.isEmpty
+            return
+        }
 
         if reconfigureExisting {
             let previousItems = Set(dataSource.snapshot().itemIdentifiers)
@@ -173,8 +231,28 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
 
         let animate = hasAppliedInitialSnapshot && (animatingDifferences ?? (view.window != nil))
         dataSource.apply(snapshot, animatingDifferences: animate)
+        if lettersChanged {
+            tableView.reloadSectionIndexTitles()
+        }
         hasAppliedInitialSnapshot = true
         emptyStateView.isHidden = !items.isEmpty
+    }
+
+    private func replaceRows(
+        with snapshot: NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>,
+        scrollsToTop: Bool,
+    ) {
+        let replace = { [self] in
+            dataSource.applySnapshotUsingReloadData(snapshot)
+            guard scrollsToTop else { return }
+            tableView.layoutIfNeeded()
+            tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
+        }
+        guard view.window != nil else {
+            replace()
+            return
+        }
+        Interface.transition(with: tableView, duration: 0.25, animations: replace)
     }
 
     func reconfigureItemsMatching(_ predicate: (LibraryListItem) -> Bool) {
@@ -227,6 +305,20 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
 
     // MARK: - UITableViewDelegate
 
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        guard dataSource.letters.indices.contains(section),
+              let header = tableView.dequeueReusableHeaderFooterView(
+                  withIdentifier: LibraryLetterHeaderView.reuseID,
+              ) as? LibraryLetterHeaderView
+        else { return nil }
+        header.configure(letter: dataSource.letters[section])
+        return header
+    }
+
+    func tableView(_: UITableView, heightForHeaderInSection _: Int) -> CGFloat {
+        showsLetterIndex ? UITableView.automaticDimension : 0
+    }
+
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         if isEditing {
             updateNavigationItems()
@@ -243,7 +335,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     }
 
     func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
-        dataSource.itemIdentifier(for: indexPath) != nil
+        configuration.allowsEditingRows && dataSource.itemIdentifier(for: indexPath) != nil
     }
 
     func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
@@ -301,12 +393,21 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         tableView.estimatedRowHeight = configuration.estimatedRowHeight
         tableView.separatorStyle = .none
         tableView.allowsMultipleSelectionDuringEditing = true
+        tableView.sectionHeaderTopPadding = 0
+        tableView.register(
+            LibraryLetterHeaderView.self,
+            forHeaderFooterViewReuseIdentifier: LibraryLetterHeaderView.reuseID,
+        )
         tableView.applySoftEdgeEffects()
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
 
         view.addSubview(emptyStateView)
-        emptyStateView.snp.makeConstraints { $0.center.equalTo(view.safeAreaLayoutGuide) }
+        emptyStateView.snp.makeConstraints { make in
+            make.center.equalTo(view.safeAreaLayoutGuide)
+            // A long subtitle wraps inside the margins instead of running off the sides.
+            make.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(InterfaceStyle.Spacing.large)
+        }
         // Lists that load off the main thread must not flash "No Songs Yet"
         // before their first snapshot; `applyListSnapshot` reveals it.
         emptyStateView.isHidden = true
@@ -318,6 +419,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
             return dequeueCell(for: tableView, at: indexPath, item: item)
         }
         dataSource.defaultRowAnimation = .fade
+        dataSource.rowsAreEditable = configuration.allowsEditingRows
     }
 
     private func configureObservers() {

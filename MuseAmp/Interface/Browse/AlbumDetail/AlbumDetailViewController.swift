@@ -416,6 +416,9 @@ class AlbumDetailViewController: MediaDetailViewController {
         return MediaHeaderContent(
             title: album.attributes.name,
             subtitle: album.attributes.artistName,
+            // Tapping the artist opens the artist page (UI 9), offline too:
+            // the names come from whatever the page was built from.
+            subtitleLinks: resolved.isCompilation ? [] : resolved.artists.map { MediaHeaderLink(id: $0.key, title: $0.name) },
             detail: AlbumPagePresentation.headerDetail(year: resolved.year, rows: resolved.tracks),
             artworkURL: resolved.artwork?.displayURL(
                 paths: environment.paths,
@@ -521,6 +524,10 @@ class AlbumDetailViewController: MediaDetailViewController {
                 shownHeader = content
                 cell.configure(content)
                 cell.onButtonTap = { [weak self] id in self?.handleHeaderButton(id) }
+                cell.onSubtitleLink = { [weak self] key in
+                    guard let self, let artist = model.state.album.artists.first(where: { $0.key == key }) else { return }
+                    menus.navigator.open(.artist(artist))
+                }
                 return cell
 
             case .skeleton:
@@ -685,7 +692,7 @@ class AlbumDetailViewController: MediaDetailViewController {
         case .offline, .unreachable:
             model.retry()
         case .noServer:
-            (view.window?.rootViewController as? MainController)?.selectDestination(.settings)
+            (view.window?.rootViewController as? MainController)?.openSettings()
         case .notFound:
             break
         }

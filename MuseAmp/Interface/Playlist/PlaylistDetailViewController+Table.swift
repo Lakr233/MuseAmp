@@ -68,6 +68,13 @@ extension PlaylistDetailViewController {
                 configuration: .init(
                     availablePlaylists: { [weak self] in self?.availableTargetPlaylists(for: song) ?? [] },
                     showInAlbum: { [weak self] in self?.openAlbum(for: song) },
+                    goToArtist: ArtistMenuProvider.goToArtist(
+                        forTrackID: song.trackID,
+                        artistName: song.artistName,
+                        environment: environment,
+                    ) { [weak self] artist in
+                        self?.menus.navigator.open(.artist(artist))
+                    },
                     exportItems: { [weak self] in
                         guard let item = self?.exportItem(for: song) else { return [] }
                         return [item]

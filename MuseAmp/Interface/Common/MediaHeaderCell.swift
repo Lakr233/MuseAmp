@@ -25,10 +25,20 @@ nonisolated struct MediaHeaderButton: Hashable {
     var isSecondary = false
 }
 
+/// A name in the header's subtitle that opens a page, such as an album's
+/// artist (UI 7.1). `id` is what the tap reports.
+nonisolated struct MediaHeaderLink: Hashable {
+    let id: String
+    let title: String
+}
+
 /// What a media header shows. Equal contents leave the cell untouched.
 nonisolated struct MediaHeaderContent: Hashable {
     var title: String
     var subtitle: String
+    /// When set, the subtitle is a button: one link opens at a tap, several
+    /// open a menu with one entry each. Copy moves to its long-press menu.
+    var subtitleLinks: [MediaHeaderLink] = []
     /// One line under the subtitle, such as "2003, 11 songs, 46 min".
     var detail: String
     var artworkURL: URL?
@@ -52,6 +62,8 @@ final class MediaHeaderCell: TableBaseCell {
 
     let artworkImageView = MuseAmpImageView()
     var onButtonTap: (String) -> Void = { _ in }
+    /// Called with a `MediaHeaderLink.id`.
+    var onSubtitleLink: (String) -> Void = { _ in }
 
     private let shadowContainer: UIView = {
         let view = UIView()
@@ -72,14 +84,30 @@ final class MediaHeaderCell: TableBaseCell {
         return label
     }()
 
+    private static var subtitleFont: UIFont {
+        UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17, weight: .medium))
+    }
+
     private let subtitleLabel: CopyableLabel = {
         let label = CopyableLabel()
-        label.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17, weight: .medium))
+        label.font = subtitleFont
         label.adjustsFontForContentSizeCategory = true
         label.textColor = .tintColor
         label.textAlignment = .center
         label.numberOfLines = 0
         return label
+    }()
+
+    /// Stands in for the subtitle when it holds links, in the same font.
+    private lazy var subtitleButton: UIButton = {
+        let button = UIButton(configuration: .plain(), primaryAction: UIAction { [weak self] _ in
+            // Several links open the menu instead.
+            guard let links = self?.content?.subtitleLinks, links.count == 1 else { return }
+            self?.onSubtitleLink(links[0].id)
+        })
+        button.isHidden = true
+        button.accessibilityIdentifier = "header.subtitle"
+        return button
     }()
 
     private let detailLabel: UILabel = {
@@ -124,6 +152,7 @@ final class MediaHeaderCell: TableBaseCell {
         infoStack.alignment = .center
         infoStack.addArrangedSubview(titleLabel)
         infoStack.addArrangedSubview(subtitleLabel)
+        infoStack.addArrangedSubview(subtitleButton)
         infoStack.addArrangedSubview(detailLabel)
         infoStack.addArrangedSubview(buttonStack)
         infoStack.setCustomSpacing(InterfaceStyle.Spacing.small, after: detailLabel)
@@ -136,6 +165,10 @@ final class MediaHeaderCell: TableBaseCell {
 
         contentView.addSubview(contentStack)
 
+        subtitleButton.snp.makeConstraints { make in
+            make.height.greaterThanOrEqualTo(Layout.minimumButtonHeight)
+            make.width.lessThanOrEqualToSuperview()
+        }
         artworkImageView.snp.makeConstraints { $0.edges.equalToSuperview() }
         shadowContainer.snp.makeConstraints { make in
             artworkSizeConstraint = make.size.equalTo(Layout.artworkSize).constraint
@@ -156,7 +189,12 @@ final class MediaHeaderCell: TableBaseCell {
         let applyText = { [self] in
             titleLabel.text = content.title
             subtitleLabel.text = content.subtitle
-            subtitleLabel.isHidden = content.subtitle.isEmpty
+            let links = content.subtitle.isEmpty ? [] : content.subtitleLinks
+            subtitleLabel.isHidden = content.subtitle.isEmpty || !links.isEmpty
+            subtitleButton.isHidden = links.isEmpty
+            if !links.isEmpty {
+                applySubtitleLinks(links, title: content.subtitle)
+            }
             detailLabel.text = content.detail
             detailLabel.isHidden = content.detail.isEmpty
             applyButtons(content.buttons)
@@ -166,12 +204,6 @@ final class MediaHeaderCell: TableBaseCell {
             Interface.transition(with: infoStack, duration: 0.2, animations: applyText)
         } else {
             applyText()
-        }
-        if previous?.placeholderSymbol != content.placeholderSymbol || previous?.isArtworkCircular != content.isArtworkCircular {
-            artworkImageView.configure(
-                placeholder: content.placeholderSymbol,
-                cornerRadius: content.isArtworkCircular ? Layout.artworkSize / 2 : 12,
-            )
         }
         artworkImageView.loadImage(url: content.artworkURL)
         updateLayout()
@@ -184,6 +216,7 @@ final class MediaHeaderCell: TableBaseCell {
         subtitleLabel.text = nil
         detailLabel.text = nil
         onButtonTap = { _ in }
+        onSubtitleLink = { _ in }
         artworkImageView.reset()
     }
 
@@ -194,6 +227,35 @@ final class MediaHeaderCell: TableBaseCell {
         {
             updateLayout()
         }
+    }
+
+    // MARK: - Subtitle links
+
+    private func applySubtitleLinks(_ links: [MediaHeaderLink], title: String) {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = title
+        configuration.baseForegroundColor = .tintColor
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        configuration.titleLineBreakMode = .byWordWrapping
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = Self.subtitleFont
+            return attributes
+        }
+        subtitleButton.configuration = configuration
+        let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIPasteboard.general.string = title
+        }
+        let entries = links.map { link in
+            UIAction(title: link.title, image: UIImage(systemName: ArtistMenuProvider.symbol)) { [weak self] _ in
+                self?.onSubtitleLink(link.id)
+            }
+        }
+        // One link opens at a tap and keeps Copy for a long press.
+        subtitleButton.showsMenuAsPrimaryAction = links.count > 1
+        subtitleButton.menu = links.count > 1
+            ? UIMenu(children: [UIMenu(options: .displayInline, children: entries), copy])
+            : UIMenu(children: [copy])
     }
 
     // MARK: - Buttons
@@ -271,9 +333,18 @@ final class MediaHeaderCell: TableBaseCell {
         titleLabel.textAlignment = alignment
         subtitleLabel.textAlignment = alignment
         detailLabel.textAlignment = alignment
+        subtitleButton.configuration?.titleAlignment = isSideBySide ? .leading : .center
         // At accessibility sizes the buttons stack instead of truncating.
         primaryButtonRow.axis = isAccessibilitySize ? .vertical : .horizontal
         secondaryButtonRow.axis = isAccessibilitySize ? .vertical : .horizontal
-        artworkSizeConstraint?.update(offset: isAccessibilitySize ? 160 : Layout.artworkSize)
+        let artworkSide: CGFloat = isAccessibilitySize ? 160 : Layout.artworkSize
+        artworkSizeConstraint?.update(offset: artworkSide)
+        // A round image stays round at every size.
+        if let content {
+            artworkImageView.configure(
+                placeholder: content.placeholderSymbol,
+                cornerRadius: content.isArtworkCircular ? artworkSide / 2 : 12,
+            )
+        }
     }
 }

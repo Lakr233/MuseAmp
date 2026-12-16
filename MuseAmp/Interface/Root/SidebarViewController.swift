@@ -197,6 +197,7 @@ final class SidebarViewController: UIViewController {
         snapshot.appendSections([.library])
         var libraryItems: [SidebarItem] = [
             .destination(.albums),
+            .destination(.artists),
             .destination(.songs),
         ]
         if isDownloadsListed {

@@ -12,6 +12,7 @@ extension DatabaseManager {
     func rebuildIndex(
         pruneInvalidFiles: Bool,
         forceArtwork: Bool = false,
+        pruneOrphanCaches: Bool = true,
         progressCallback: (@Sendable (Int, Int) -> Void)? = nil,
     ) async throws -> LibraryCommandResult {
         let indexStore = try requireIndexStore()
@@ -19,8 +20,10 @@ extension DatabaseManager {
         let result = try await libraryScanner().rebuildIndexFromDisk(
             pruneInvalidFiles: pruneInvalidFiles,
             forceArtwork: forceArtwork,
+            pruneOrphanCaches: pruneOrphanCaches,
             progressCallback: progressCallback,
         )
+        recordBrowseTouch(result.touch)
         try indexStore.setSchemaVersions(
             schema: DatabaseFormat.indexSchemaVersion,
             format: DatabaseFormat.indexFormatVersion,
@@ -78,6 +81,12 @@ extension DatabaseManager {
         }
 
         let existing = try indexStore.track(byID: metadata.trackID)
+        let sources: [String: TrackSourceCreditsUpdate] = metadata.artistCredits == nil && metadata.albumArtistCredits == nil
+            ? [:]
+            : [metadata.trackID: TrackSourceCreditsUpdate(
+                artistNames: metadata.artistCredits,
+                albumArtistNames: metadata.albumArtistCredits,
+            )]
         // Values the caller does not know (a download the server sent without
         // them) come from the file's own tags.
         let record = AudioTrackRecord.from(
@@ -93,7 +102,8 @@ extension DatabaseManager {
             hasEmbeddedArtwork: inspection.embeddedArtwork != nil,
             createdAt: existing?.createdAt,
         )
-        try indexStore.upsertTracks([record])
+        let touch = try indexStore.applyTrackWrites(upserts: [record], sources: sources)
+        recordBrowseTouch(touch)
         recordChange { change in
             if existing == nil {
                 change.insertTracks([metadata.trackID])
@@ -126,7 +136,8 @@ extension DatabaseManager {
         }
         try fileManager.removeTrackFile(relativePath: track.relativePath)
         cacheCoordinator.removeTrackCaches(trackID: trackID)
-        try indexStore.deleteTrack(trackID: trackID)
+        let touch = try indexStore.deleteTracks(trackIDs: [trackID])
+        recordBrowseTouch(touch)
         recordChange { change in
             change.deleteTracks([trackID])
             change.albumIDs.insert(track.albumID)
@@ -159,7 +170,8 @@ extension DatabaseManager {
             return
         }
         let removedIDs = removable.map(\.trackID)
-        try indexStore.deleteTracks(trackIDs: removedIDs)
+        let touch = try indexStore.deleteTracks(trackIDs: removedIDs)
+        recordBrowseTouch(touch)
         for trackID in removedIDs {
             cacheCoordinator.removeTrackCaches(trackID: trackID)
         }

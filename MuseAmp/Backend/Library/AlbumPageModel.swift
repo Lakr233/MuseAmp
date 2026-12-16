@@ -45,10 +45,34 @@ final class TaskAlbumPageScheduler: AlbumPageScheduling {
     }
 }
 
-/// The album page without its views (UI 7.5 and 8): which state the page is
-/// in, when it asks the server again, and when it holds updates back.
-/// Merging belongs to `AlbumMerge`; this type only decides what to show of
-/// the merged album and when.
+/// What a page model shows: an album or an artist merged from the library,
+/// stored data and the server. It supplies the few rules in which the two
+/// pages differ.
+nonisolated protocol CatalogPage: Hashable, Sendable {
+    associatedtype Reference: Sendable
+    /// The opener's hints, before anything is read.
+    static func hints(for reference: Reference, availability: CatalogAvailability) -> Self
+    var refresh: CatalogRefreshOutcome? { get set }
+    var availability: CatalogAvailability { get set }
+    var serverState: CatalogEntityState? { get }
+    /// There are rows to show, not placeholders or a message.
+    var hasRows: Bool { get }
+    /// Nothing is known beyond the opener's hints.
+    var hasOnlyHints: Bool { get }
+    var placeholderCount: Int { get }
+    /// Songs on the page that play now.
+    var downloadedSongIDs: Set<String> { get }
+    func isTouched(by change: LibraryChange, opener: Reference) -> Bool
+    /// The reference a library read starts from: the opener with what the
+    /// page found since.
+    func libraryReference(from opener: Reference) -> Reference
+}
+
+/// The values `CatalogPageModel` publishes, and its rules. The model is the
+/// album or artist page without its views (UI 4, 7.5 and 8): which state the
+/// page is in, when it asks the server again, and when it holds updates
+/// back. Merging belongs to `AlbumMerge` and `ArtistMerge`; the model only
+/// decides what to show of the merged page and when.
 ///
 /// - One update runs at a time. Triggers that arrive meanwhile are dropped;
 ///   a library change is applied when the update ends.
@@ -64,8 +88,7 @@ final class TaskAlbumPageScheduler: AlbumPageScheduling {
 ///   published when the last touch ends. Two signals pass a hold, because
 ///   they move nothing: `onDownloadedSongsChange` and `onUpdateEnded`.
 /// - A state equal to the one published is not published again.
-@MainActor
-final class AlbumPageModel {
+nonisolated enum CatalogPageTypes {
     enum Message: Hashable {
         case offline
         case unreachable
@@ -74,7 +97,7 @@ final class AlbumPageModel {
     }
 
     enum Content: Hashable {
-        /// The album has rows to show.
+        /// The page has rows to show.
         case tracks
         /// Nothing to show yet and an update is running. `placeholders` is
         /// nil for the first 300 ms, then the number of rows to fake.
@@ -85,10 +108,10 @@ final class AlbumPageModel {
         case empty
     }
 
-    struct State: Hashable {
+    struct State<Page: CatalogPage>: Hashable {
         /// `refresh` is always nil here and `availability` is the live
         /// value, so a refresh that changes nothing publishes nothing.
-        var album: ResolvedAlbum
+        var page: Page
         var content: Content
         /// An update with a server step is running (pull to refresh).
         var isRefreshing: Bool
@@ -100,21 +123,33 @@ final class AlbumPageModel {
         case swipe
         case accessibilityFocus
     }
+}
+
+/// The rules are on `CatalogPageTypes`.
+@MainActor
+final class CatalogPageModel<Page: CatalogPage> {
+    typealias Message = CatalogPageTypes.Message
+    typealias Content = CatalogPageTypes.Content
+    typealias State = CatalogPageTypes.State<Page>
+    typealias HoldReason = CatalogPageTypes.HoldReason
 
     private enum Phase: Equatable {
         case refreshing
         case finished(CatalogRefreshOutcome)
     }
 
-    static let retryDelays: [TimeInterval] = [2, 5, 15, 60]
-    static let placeholderDelay: TimeInterval = 0.3
-    static let defaultPlaceholderCount = 10
-    static let maximumPlaceholderCount = 50
+    static var retryDelays: [TimeInterval] {
+        [2, 5, 15, 60]
+    }
 
-    let reference: AlbumReference
+    static var placeholderDelay: TimeInterval {
+        0.3
+    }
+
+    let reference: Page.Reference
     private(set) var state: State
     var onStateChange: ((State) -> Void)?
-    /// Songs of this album that play now, from the newest data even while
+    /// Songs of the page that play now, from the newest data even while
     /// `state` is held back, so a row's download mark is never out of date.
     private(set) var downloadedSongIDs: Set<String> = []
     var onDownloadedSongsChange: (() -> Void)?
@@ -122,9 +157,10 @@ final class AlbumPageModel {
     /// Ends pull to refresh and Try Again.
     var onUpdateEnded: (() -> Void)?
 
-    private let resolver: AlbumUpdatesProviding
+    private let updates: (Page.Reference, CatalogRefreshPolicy) -> AsyncStream<Page>
+    private let readStored: @Sendable (Page.Reference) async -> Page
     private let scheduler: AlbumPageScheduling
-    private var album: ResolvedAlbum
+    private var page: Page
     private var phase: Phase
     private var liveAvailability: CatalogAvailability
     private var updateTask: Task<Void, Never>?
@@ -146,29 +182,23 @@ final class AlbumPageModel {
     private var cancellables: Set<AnyCancellable> = []
 
     init(
-        reference: AlbumReference,
-        resolver: AlbumUpdatesProviding,
+        reference: Page.Reference,
+        updates: @escaping (Page.Reference, CatalogRefreshPolicy) -> AsyncStream<Page>,
+        stored: @escaping @Sendable (Page.Reference) async -> Page,
         availability: AnyPublisher<CatalogAvailability, Never>,
         initialAvailability: CatalogAvailability,
         serverAnswers: AnyPublisher<Void, Never>,
         scheduler: AlbumPageScheduling = TaskAlbumPageScheduler(),
     ) {
         self.reference = reference
-        self.resolver = resolver
+        self.updates = updates
+        readStored = stored
         self.scheduler = scheduler
         liveAvailability = initialAvailability
-        let hints = AlbumMerge.resolve(
-            reference: reference,
-            albumID: reference.albumID,
-            library: nil,
-            stored: nil,
-            server: nil,
-            availability: initialAvailability,
-            refresh: nil,
-        )
-        album = hints
+        let hints = Page.hints(for: reference, availability: initialAvailability)
+        page = hints
         phase = .refreshing
-        state = State(album: hints, content: .loading(placeholders: nil), isRefreshing: true)
+        state = State(page: hints, content: .loading(placeholders: nil), isRefreshing: true)
 
         availability
             .removeDuplicates()
@@ -184,14 +214,16 @@ final class AlbumPageModel {
     }
 
     convenience init(
-        reference: AlbumReference,
-        resolver: AlbumUpdatesProviding,
+        reference: Page.Reference,
+        updates: @escaping (Page.Reference, CatalogRefreshPolicy) -> AsyncStream<Page>,
+        stored: @escaping @Sendable (Page.Reference) async -> Page,
         monitor: ServerAvailabilityMonitor,
         scheduler: AlbumPageScheduling = TaskAlbumPageScheduler(),
     ) {
         self.init(
             reference: reference,
-            resolver: resolver,
+            updates: updates,
+            stored: stored,
             availability: monitor.availabilityPublisher.eraseToAnyPublisher(),
             initialAvailability: monitor.availability,
             serverAnswers: monitor.serverAnswerPublisher.eraseToAnyPublisher(),
@@ -282,12 +314,6 @@ final class AlbumPageModel {
         updateTask != nil
     }
 
-    /// The reference with the album ID found by the resolver, for opening
-    /// the same page from elsewhere.
-    var resolvedAlbumID: String? {
-        album.albumID
-    }
-
     // MARK: - Updates
 
     private func runUpdate(_ policy: CatalogRefreshPolicy) {
@@ -305,7 +331,7 @@ final class AlbumPageModel {
         updateGeneration += 1
         let generation = updateGeneration
         schedulePlaceholdersIfNeeded()
-        let stream = resolver.albumUpdates(for: reference, refresh: policy)
+        let stream = updates(reference, policy)
         updateTask = Task { [weak self] in
             for await snapshot in stream {
                 self?.receive(snapshot, generation: generation)
@@ -318,12 +344,12 @@ final class AlbumPageModel {
     /// The snapshot that carries `refresh` is the update's last: the update
     /// ends with it, not when the stream is seen to end a turn later, so a
     /// signal arriving in between finds no update running.
-    private func receive(_ snapshot: ResolvedAlbum, generation: Int) {
+    private func receive(_ snapshot: Page, generation: Int) {
         guard generation == updateGeneration, updateTask != nil else {
             return
         }
-        album = snapshot
-        if !snapshot.tracks.isEmpty {
+        page = snapshot
+        if snapshot.hasRows {
             cancelPlaceholderTimer()
         }
         guard let outcome = snapshot.refresh else {
@@ -372,15 +398,15 @@ final class AlbumPageModel {
     }
 
     private func readLibraryAgain() {
-        let reference = reference.resolving(albumID: album.albumID)
-        let resolver = resolver
+        let reference = page.libraryReference(from: reference)
+        let readStored = readStored
         libraryTask = Task { [weak self] in
-            let snapshot = await resolver.storedAlbum(for: reference)
+            let snapshot = await readStored(reference)
             self?.libraryReadDidFinish(snapshot)
         }
     }
 
-    private func libraryReadDidFinish(_ snapshot: ResolvedAlbum) {
+    private func libraryReadDidFinish(_ snapshot: Page) {
         libraryTask = nil
         guard updateTask == nil else {
             // An update started meanwhile and reads the library itself.
@@ -388,8 +414,8 @@ final class AlbumPageModel {
             return
         }
         var merged = snapshot
-        merged.refresh = album.refresh
-        album = merged
+        merged.refresh = page.refresh
+        page = merged
         publish()
         if libraryChangePending {
             libraryChangePending = false
@@ -403,17 +429,7 @@ final class AlbumPageModel {
         guard let change else {
             return true
         }
-        if change.isFullReload {
-            return true
-        }
-        if let albumID = album.albumID, change.albumIDs.contains(albumID) {
-            return true
-        }
-        let changed = change.changedTrackIDs
-        if let songID = reference.songID, changed.contains(songID) {
-            return true
-        }
-        return album.tracks.contains { changed.contains($0.songID) }
+        return page.isTouched(by: change, opener: reference)
     }
 
     // MARK: - Recovery
@@ -472,7 +488,7 @@ final class AlbumPageModel {
     private func schedulePlaceholdersIfNeeded() {
         cancelPlaceholderTimer()
         placeholdersDue = false
-        guard album.tracks.isEmpty else {
+        guard !page.hasRows else {
             return
         }
         placeholderTimer = scheduler.schedule(after: Self.placeholderDelay) { [weak self] in
@@ -493,7 +509,7 @@ final class AlbumPageModel {
     // MARK: - State
 
     private func publish() {
-        let downloaded = Set(album.tracks.lazy.filter(\.isDownloaded).map(\.songID))
+        let downloaded = page.downloadedSongIDs
         if downloaded != downloadedSongIDs {
             downloadedSongIDs = downloaded
             onDownloadedSongsChange?()
@@ -501,10 +517,10 @@ final class AlbumPageModel {
         guard holdReasons.isEmpty else {
             return
         }
-        var shown = album
+        var shown = page
         shown.refresh = nil
         shown.availability = liveAvailability
-        let next = State(album: shown, content: deriveContent(), isRefreshing: phase == .refreshing)
+        let next = State(page: shown, content: deriveContent(), isRefreshing: phase == .refreshing)
         guard next != state else {
             return
         }
@@ -513,16 +529,16 @@ final class AlbumPageModel {
     }
 
     private func deriveContent() -> Content {
-        if !album.tracks.isEmpty {
+        if page.hasRows {
             return .tracks
         }
         if phase == .refreshing {
             if let messageBeforeUpdate, !placeholdersDue || isStillTrue(messageBeforeUpdate) {
                 return .message(messageBeforeUpdate)
             }
-            return .loading(placeholders: placeholdersDue ? placeholderCount : nil)
+            return .loading(placeholders: placeholdersDue ? page.placeholderCount : nil)
         }
-        if album.serverState == .notFound {
+        if page.serverState == .notFound {
             return .message(.notFound)
         }
         switch phase {
@@ -531,7 +547,7 @@ final class AlbumPageModel {
         case .finished(.notFound):
             return .message(.notFound)
         default:
-            if liveAvailability == .notConfigured, album.sources == [.hints] {
+            if liveAvailability == .notConfigured, page.hasOnlyHints {
                 return .message(.noServer)
             }
             return .empty
@@ -550,7 +566,7 @@ final class AlbumPageModel {
         case .offline:
             return .message(.offline)
         case .unknown:
-            return .loading(placeholders: placeholdersDue ? placeholderCount : nil)
+            return .loading(placeholders: placeholdersDue ? page.placeholderCount : nil)
         case .unreachable, .available:
             return .message(.unreachable)
         }
@@ -567,11 +583,113 @@ final class AlbumPageModel {
             true
         }
     }
+}
 
-    private var placeholderCount: Int {
-        guard let count = album.serverTrackCount, count > 0 else {
-            return Self.defaultPlaceholderCount
+typealias AlbumPageModel = CatalogPageModel<ResolvedAlbum>
+
+extension CatalogPageModel where Page == ResolvedAlbum {
+    nonisolated static var defaultPlaceholderCount: Int {
+        10
+    }
+
+    nonisolated static var maximumPlaceholderCount: Int {
+        50
+    }
+
+    convenience init(
+        reference: AlbumReference,
+        resolver: AlbumUpdatesProviding,
+        availability: AnyPublisher<CatalogAvailability, Never>,
+        initialAvailability: CatalogAvailability,
+        serverAnswers: AnyPublisher<Void, Never>,
+        scheduler: AlbumPageScheduling = TaskAlbumPageScheduler(),
+    ) {
+        self.init(
+            reference: reference,
+            updates: { resolver.albumUpdates(for: $0, refresh: $1) },
+            stored: { await resolver.storedAlbum(for: $0) },
+            availability: availability,
+            initialAvailability: initialAvailability,
+            serverAnswers: serverAnswers,
+            scheduler: scheduler,
+        )
+    }
+
+    convenience init(
+        reference: AlbumReference,
+        resolver: AlbumUpdatesProviding,
+        monitor: ServerAvailabilityMonitor,
+        scheduler: AlbumPageScheduling = TaskAlbumPageScheduler(),
+    ) {
+        self.init(
+            reference: reference,
+            updates: { resolver.albumUpdates(for: $0, refresh: $1) },
+            stored: { await resolver.storedAlbum(for: $0) },
+            monitor: monitor,
+            scheduler: scheduler,
+        )
+    }
+
+    /// The reference with the album ID found by the resolver, for opening
+    /// the same page from elsewhere.
+    var resolvedAlbumID: String? {
+        page.albumID
+    }
+}
+
+extension CatalogPageTypes.State where Page == ResolvedAlbum {
+    var album: ResolvedAlbum {
+        page
+    }
+}
+
+nonisolated extension ResolvedAlbum: CatalogPage {
+    static func hints(for reference: AlbumReference, availability: CatalogAvailability) -> ResolvedAlbum {
+        AlbumMerge.resolve(
+            reference: reference,
+            albumID: reference.albumID,
+            library: nil,
+            stored: nil,
+            server: nil,
+            availability: availability,
+            refresh: nil,
+        )
+    }
+
+    var hasRows: Bool {
+        !tracks.isEmpty
+    }
+
+    var hasOnlyHints: Bool {
+        sources == [.hints]
+    }
+
+    var placeholderCount: Int {
+        guard let count = serverTrackCount, count > 0 else {
+            return AlbumPageModel.defaultPlaceholderCount
         }
-        return min(count, Self.maximumPlaceholderCount)
+        return min(count, AlbumPageModel.maximumPlaceholderCount)
+    }
+
+    var downloadedSongIDs: Set<String> {
+        Set(tracks.lazy.filter(\.isDownloaded).map(\.songID))
+    }
+
+    func isTouched(by change: LibraryChange, opener: AlbumReference) -> Bool {
+        if change.isFullReload {
+            return true
+        }
+        if let albumID, change.albumIDs.contains(albumID) {
+            return true
+        }
+        let changed = change.changedTrackIDs
+        if let songID = opener.songID, changed.contains(songID) {
+            return true
+        }
+        return tracks.contains { changed.contains($0.songID) }
+    }
+
+    func libraryReference(from opener: AlbumReference) -> AlbumReference {
+        opener.resolving(albumID: albumID)
     }
 }

@@ -44,7 +44,7 @@ final class CarPlayLibraryProvider {
     }
 
     func songs(limits: CarPlayListLimits) -> CarPlayListContent {
-        CarPlayContentBuilder.songs(sortedTracks(), limits: limits)
+        CarPlayContentBuilder.songs(sortedSongs(), limits: limits)
     }
 
     func playlists(limits: CarPlayListLimits) -> CarPlayListContent {
@@ -99,14 +99,14 @@ final class CarPlayLibraryProvider {
         switch action {
         case let .playAlbum(albumID, startTrackID, shuffle):
             return await play(
-                albumTracks(albumID: albumID),
+                albumTracks(albumID: albumID).map { $0.playbackTrack(paths: environment.paths) },
                 startTrackID: startTrackID,
                 source: .album(id: albumID),
                 shuffle: shuffle,
             )
         case let .playLibrary(startTrackID, shuffle):
             return await play(
-                sortedTracks(),
+                sortedSongs().map { $0.playbackTrack(paths: environment.paths) },
                 startTrackID: startTrackID,
                 source: .library,
                 shuffle: shuffle,
@@ -162,12 +162,11 @@ final class CarPlayLibraryProvider {
     }
 
     private func play(
-        _ records: [AudioTrackRecord],
+        _ tracks: [PlaybackTrack],
         startTrackID: String?,
         source: PlaybackSource,
         shuffle: Bool,
     ) async -> Bool {
-        let tracks = records.map { $0.playbackTrack(paths: environment.paths) }
         let startIndex = startTrackID.flatMap { id in tracks.firstIndex { $0.id == id } }
         return await play(tracks, startIndex: startIndex, source: source, shuffle: shuffle)
     }
@@ -203,28 +202,27 @@ final class CarPlayLibraryProvider {
         }
     }
 
+    /// The kit's browse queries, in the order the iPhone lists use.
     private func sortedAlbums(lastPlayed: [String: Date]) -> [AlbumGroup] {
-        let albums = readLibrary("sortedAlbums", fallback: []) {
-            try environment.libraryDatabase.allAlbums()
+        readLibrary("sortedAlbums", fallback: []) {
+            try LibrarySortOrder.loadAlbums(
+                from: environment.databaseManager,
+                by: LibrarySortOrder.storedAlbumSortOption,
+                albumLastPlayedDates: lastPlayed,
+            ).rows
         }
-        guard !albums.isEmpty else { return [] }
-        return LibrarySortOrder.sortedAlbums(
-            albums,
-            by: LibrarySortOrder.storedAlbumSortOption,
-            albumLastPlayedDates: lastPlayed,
-        )
     }
 
-    private func sortedTracks() -> [AudioTrackRecord] {
-        let tracks = readLibrary("sortedTracks", fallback: []) {
-            try environment.libraryDatabase.allTracks()
+    private func sortedSongs() -> [LibrarySongRow] {
+        let option = LibrarySortOrder.storedSongSortOption
+        let lastPlayed = option == .recentlyPlayed ? environment.playHistoryStore.trackLastPlayedDates() : [:]
+        return readLibrary("sortedSongs", fallback: []) {
+            try LibrarySortOrder.loadSongs(
+                from: environment.databaseManager,
+                by: option,
+                trackLastPlayedDates: lastPlayed,
+            ).rows
         }
-        guard !tracks.isEmpty else { return [] }
-        return LibrarySortOrder.sortedTracks(
-            tracks,
-            by: LibrarySortOrder.storedSongSortOption,
-            trackLastPlayedDates: environment.playHistoryStore.trackLastPlayedDates(),
-        )
     }
 
     private func sortedPlaylists() -> [Playlist] {
