@@ -284,6 +284,38 @@ struct SearchViewControllerTests {
         #expect(text.string == "Lantern")
     }
 
+    /// Albums known only from stored song rows have no artist or song
+    /// count, so their row is a title alone.
+    @Test(arguments: [false, true])
+    func `A row without details centres its title on the artwork`(hasDetails: Bool) throws {
+        let cell = SearchMediaCell(style: .default, reuseIdentifier: nil)
+        let details = hasDetails ? "陳靜, 3 songs" : ""
+        cell.configure(
+            content: MediaRowContent(title: "燈火 Remote Only", placeholderIcon: "square.stack.fill"),
+            title: HighlightedText(text: "燈火 Remote Only"),
+            subtitle: HighlightedText(text: details),
+            artworkURL: nil,
+        )
+        cell.frame = CGRect(x: 0, y: 0, width: 402, height: 60)
+        cell.layoutIfNeeded()
+
+        let artwork = try #require(Self.descendants(of: cell.contentView).first { $0 is MuseAmpImageView })
+        let title = try #require(Self.descendants(of: cell.contentView)
+            .compactMap { $0 as? UILabel }
+            .first { $0.attributedText?.string == "燈火 Remote Only" })
+        let artworkFrame = artwork.convert(artwork.bounds, to: cell.contentView)
+        let titleFrame = title.convert(title.bounds, to: cell.contentView)
+        if hasDetails {
+            #expect(abs(titleFrame.minY - artworkFrame.minY) < 1)
+        } else {
+            #expect(abs(titleFrame.midY - artworkFrame.midY) < 1)
+        }
+    }
+
+    private static func descendants(of view: UIView) -> [UIView] {
+        view.subviews.flatMap { [$0] + descendants(of: $0) }
+    }
+
     @Test
     func `A long lyric line loses its front, not its match`() {
         let front = String(repeating: "some words before ", count: 12)
