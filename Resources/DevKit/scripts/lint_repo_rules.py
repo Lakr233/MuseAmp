@@ -2062,6 +2062,32 @@ def rule_fold_api_through_helper(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_playerkit_queue_change_through_publish(ctx: RepoContext) -> list[Violation]:
+    # The lock screen, Control Center and CarPlay enable Next from the queue,
+    # and Next on the last song with repeat off clears the queue. Queue edits
+    # once told only the delegate, so those controls kept a stale Next.
+    rule = "playerkit-queue-change-through-publish"
+    call_re = re.compile(r"\bdidChangeQueue\s*:")
+    allowed = ("publishQueueChange", "finalizeTransition", "stop")
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpPlayerKit/Sources"):
+        st = ctx.swift(rel_path)
+        code = st.code_only
+        spans = [span for name in allowed for span in _named_function_bodies(code, name)]
+        for m in call_re.finditer(code):
+            if any(open_b < m.start() < close_b for open_b, close_b in spans):
+                continue
+            violations.append(
+                Violation(
+                    rule,
+                    rel_path,
+                    st.line_of(m.start()),
+                    "Report a queue change with `publishQueueChange()`, which also refreshes the system Next and Previous controls.",
+                )
+            )
+    return violations
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -2119,6 +2145,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-dictionary-order-pick", rule_no_dictionary_order_pick),
     ("next-availability-single-source", rule_next_availability_single_source),
     ("fold-api-through-helper", rule_fold_api_through_helper),
+    ("playerkit-queue-change-through-publish", rule_playerkit_queue_change_through_publish),
 )
 
 RULE_MAP = dict(RULES)
@@ -2532,6 +2559,29 @@ def run_self_test() -> int:
         "fold-api-through-helper",
         {"MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift": "reservedRegions(kind: .division)\n"},
         False,
+    )
+    queue_publish_ok = (
+        "func publishQueueChange() {\n"
+        "    remoteCommandManager.updateEnabledCommands(queue: queue)\n"
+        "    delegate?.musicPlayer(self, didChangeQueue: queue)\n"
+        "}\n"
+        "func stop() { delegate?.musicPlayer(self, didChangeQueue: queue) }\n"
+        "protocol P { func musicPlayer(_ player: MusicPlayer, didChangeQueue snapshot: QueueSnapshot) }\n"
+    )
+    check(
+        "queue-publish-ok",
+        "playerkit-queue-change-through-publish",
+        {"MuseAmpPlayerKit/Sources/A.swift": queue_publish_ok},
+        False,
+    )
+    check(
+        "queue-publish-bad",
+        "playerkit-queue-change-through-publish",
+        {
+            "MuseAmpPlayerKit/Sources/A.swift": queue_publish_ok
+            + "func addToQueue() {\n    delegate?.musicPlayer(self, didChangeQueue: queue)\n}\n"
+        },
+        True,
     )
     check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
     check("date-le-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = blockedUntil <= Date()\n"}, True)

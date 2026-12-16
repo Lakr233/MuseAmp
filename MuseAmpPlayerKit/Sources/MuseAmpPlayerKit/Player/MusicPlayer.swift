@@ -169,6 +169,15 @@ public final class MusicPlayer {
 
     func notifyPlaybackModeChanged() {
         preloadNextItem()
+        publishQueueChange()
+    }
+
+    /// Tells the system controls and the delegate that the queue changed.
+    /// The lock screen, Control Center and CarPlay enable Next from the
+    /// queue, and with repeat off Next on the last song ends the queue and
+    /// clears it, so every queue edit has to refresh them, not only a move to
+    /// another song.
+    func publishQueueChange() {
         let snap = queue
         remoteCommandManager.updateEnabledCommands(queue: snap)
         delegate?.musicPlayer(self, didChangeQueue: snap)

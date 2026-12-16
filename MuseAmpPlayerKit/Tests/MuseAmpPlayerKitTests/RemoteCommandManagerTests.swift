@@ -161,6 +161,36 @@ struct RemoteCommandManagerTests {
         resetCommandCenter()
     }
 
+    @Test func `queue edits keep the lock screen Next in step with the songs still to come`() {
+        let player = MusicPlayer(engine: MockAudioPlaybackEngine())
+        let items = MusicPlayerTests.makeItems(3)
+        player.startPlayback(items: [items[0], items[1]])
+        let nextCommand = player.mediaCenterCoordinator.commandCenter.nextTrackCommand
+        #expect(nextCommand.isEnabled)
+
+        // With repeat off, Next on the last song ends the queue and clears it.
+        player.removeFromQueue(at: 0)
+        #expect(nextCommand.isEnabled == false)
+
+        player.addToQueue(items[2])
+        #expect(nextCommand.isEnabled)
+
+        player.removeFromQueue(id: items[2].id)
+        #expect(nextCommand.isEnabled == false)
+
+        player.playNext(items[1])
+        #expect(nextCommand.isEnabled)
+
+        player.removeFromQueue { $0.id == items[1].id }
+        #expect(nextCommand.isEnabled == false)
+
+        player.replaceUpcomingQueue([items[2]])
+        #expect(nextCommand.isEnabled)
+
+        player.stop()
+        resetCommandCenter()
+    }
+
     @Test func `unregister disables commands`() {
         let provider = CommandProvider()
         let manager = RemoteCommandManager(provider: provider)

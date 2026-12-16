@@ -63,7 +63,7 @@ public extension MusicPlayer {
         log(.info, "playNext count=\(items.count)")
         playbackQueue.playNext(items)
         preloadNextItem()
-        delegate?.musicPlayer(self, didChangeQueue: queue)
+        publishQueueChange()
         log(.verbose, "queue after playNext \(describe(queue: queue))")
     }
 
@@ -79,7 +79,7 @@ public extension MusicPlayer {
 
         log(.info, "addToQueue count=\(items.count)")
         playbackQueue.append(items)
-        delegate?.musicPlayer(self, didChangeQueue: queue)
+        publishQueueChange()
         log(.verbose, "queue after addToQueue \(describe(queue: queue))")
     }
 
@@ -90,7 +90,7 @@ public extension MusicPlayer {
         if index == 0 {
             preloadNextItem()
         }
-        delegate?.musicPlayer(self, didChangeQueue: queue)
+        publishQueueChange()
         log(.verbose, "removeFromQueue removed=\(describe(item: removed)) queue=\(describe(queue: queue))")
         return removed
     }
@@ -99,7 +99,7 @@ public extension MusicPlayer {
         log(.info, "removeFromQueue id=\(id)")
         _ = playbackQueue.remove(id: id)
         preloadNextItem()
-        delegate?.musicPlayer(self, didChangeQueue: queue)
+        publishQueueChange()
         log(.verbose, "queue after removeFromQueue id=\(id) \(describe(queue: queue))")
     }
 
@@ -114,7 +114,7 @@ public extension MusicPlayer {
         }
         log(.info, "removeFromQueue matching count=\(removed.count)")
         preloadNextItem()
-        delegate?.musicPlayer(self, didChangeQueue: queue)
+        publishQueueChange()
         log(.verbose, "queue after removeFromQueue matching \(describe(queue: queue))")
         return removed.count
     }
@@ -124,7 +124,7 @@ public extension MusicPlayer {
         playbackQueue.clearUpcoming()
         playbackQueue.append(items)
         preloadNextItem()
-        delegate?.musicPlayer(self, didChangeQueue: queue)
+        publishQueueChange()
         log(.verbose, "queue after replaceUpcomingQueue \(describe(queue: queue))")
     }
 }
