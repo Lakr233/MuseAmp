@@ -35,7 +35,9 @@ nonisolated struct EmptySearchCatalogCache: SearchCatalogCache {
 nonisolated enum SearchCatalogText {
     /// Bump when `SearchTextFolder` changes its output; the store then
     /// folds every row again.
-    static let version = 1
+    /// 2: Simplified forms outside the BMP fold to their Traditional
+    /// character.
+    static let version = 2
 
     /// Pass to `CatalogMetadataCache.configureSearchText` once at launch.
     static let folding = CatalogSearchTextFolding(version: version) { text in

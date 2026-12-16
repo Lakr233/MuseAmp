@@ -190,8 +190,15 @@ private nonisolated struct Folder {
                 continue
             }
             guard scalar.value <= 0xFFFF else {
-                // Outside the BMP: emoji and rare Han characters stay as
-                // they are.
+                // A Simplified form of a BMP Traditional character folds to
+                // that character, as the Traditional one does.
+                if let unit = SearchCharacterTable.supplementaryFolds[scalar.value] {
+                    emit(unit, source: start, end: end)
+                    firstUnit = firstUnit ?? output.units.count - 1
+                    continue
+                }
+                // Outside the BMP: emoji and other rare Han characters stay
+                // as they are.
                 guard !SearchCharacterTable.joinsNeighbour(scalar) else {
                     continue
                 }

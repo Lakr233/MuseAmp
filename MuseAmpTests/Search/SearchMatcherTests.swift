@@ -1,5 +1,6 @@
 import Foundation
 @testable import MuseAmp
+import MuseAmpDatabaseKit
 import Testing
 
 /// One row of the example table in SEARCH_DESIGN 3.8.
@@ -330,5 +331,36 @@ nonisolated struct SearchMatcherTests {
             )
         }
         #expect(failures.isEmpty, "\(failures.count) failures, first: \(failures.prefix(5))")
+    }
+
+    // MARK: - Characters outside the BMP
+
+    /// ICU gives 168 BMP Traditional characters a Simplified form outside the
+    /// BMP. The table keeps the Traditional one, and the Simplified one folds
+    /// to it, so either spelling finds the other.
+    @Test
+    func `Simplified forms outside the BMP find their Traditional character and back`() throws {
+        var pairs: [(traditional: String, simplified: String)] = []
+        for value in UInt32(0x3400) ... 0x9FFF {
+            guard let scalar = Unicode.Scalar(value) else {
+                continue
+            }
+            let simplified = ChineseVariantSupplement.simplify(String(scalar))
+            if simplified.unicodeScalars.count == 1, let first = simplified.unicodeScalars.first, first.value > 0xFFFF {
+                pairs.append((String(scalar), simplified))
+            }
+        }
+        #expect(pairs.count >= 100)
+        let unequal = pairs.filter { SearchTextFolder.fold($0.traditional) != SearchTextFolder.fold($0.simplified) }
+        #expect(unequal.isEmpty, "\(unequal.count) pairs differ, first: \(unequal.prefix(5))")
+        // Two Traditional characters that share one Simplified form fold alike.
+        #expect(SearchTextFolder.fold("蒍") == SearchTextFolder.fold("蔿"))
+
+        let simplifiedQuery = try #require(SearchQuery("\u{2B8B8}心"))
+        let traditional = SearchMatcher.highlight("好僤心", query: simplifiedQuery)
+        #expect(traditional.ranges == ranges((1, 2)))
+        let traditionalQuery = try #require(SearchQuery("僤心"))
+        let simplified = SearchMatcher.highlight("好\u{2B8B8}心", query: traditionalQuery)
+        #expect(simplified.ranges == ranges((1, 3)))
     }
 }

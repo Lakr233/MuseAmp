@@ -13,16 +13,28 @@ import MuseAmpDatabaseKit
 ///   composed character instead.
 ///
 /// Han characters are folded to Simplified Chinese one character at a time
-/// with ``ChineseVariantSupplement``. The few that ICU maps to a character
+/// with ``ChineseVariantSupplement``. The 168 that ICU maps to a character
 /// outside the Basic Multilingual Plane keep their own form, because one
-/// UTF-16 unit cannot hold the result.
+/// UTF-16 unit cannot hold the result; that Simplified form folds to them
+/// instead (``supplementaryFolds``), so both spellings still find each other.
 nonisolated enum SearchCharacterTable {
     static let drop: UInt16 = 0
     static let complex: UInt16 = 1
     static let separator: UInt16 = 0x20
 
     /// 65,536 entries, indexed by UTF-16 unit.
-    static let values: [UInt16] = build()
+    static var values: [UInt16] {
+        tables.values
+    }
+
+    /// Simplified characters outside the BMP, mapped to the BMP Traditional
+    /// character whose ICU Simplified form they are (僤 for 𫢸). Folding
+    /// writes that unit in their place.
+    static var supplementaryFolds: [UInt32: UInt16] {
+        tables.supplementaryFolds
+    }
+
+    private static let tables = build()
 
     /// Scripts written without spaces between words, plus surrogates (emoji
     /// and rare Han characters). A separator next to one of these is dropped,
@@ -142,7 +154,12 @@ private nonisolated extension SearchCharacterTable {
     /// Symbols that read as separators in titles.
     static let separatorSymbols: Set<UInt32> = [0x7C, 0x7E, 0xFF5C, 0xFF5E]
 
-    static func build() -> [UInt16] {
+    struct Tables {
+        var values: [UInt16]
+        var supplementaryFolds: [UInt32: UInt16]
+    }
+
+    static func build() -> Tables {
         var table = [UInt16](repeating: complex, count: 0x10000)
         var hanCandidates: [UInt16] = []
 
@@ -181,10 +198,10 @@ private nonisolated extension SearchCharacterTable {
             }
         }
 
-        applySimplifiedChinese(to: &table, units: hanCandidates)
+        let supplementaryFolds = applySimplifiedChinese(to: &table, units: hanCandidates)
         applyKatakana(to: &table)
         resolveChains(in: &table)
-        return table
+        return Tables(values: table, supplementaryFolds: supplementaryFolds)
     }
 
     enum Kind {
@@ -257,7 +274,11 @@ private nonisolated extension SearchCharacterTable {
     /// One transform for all Han characters, separated by line breaks so that
     /// ICU sees each character on its own (the same result as one call per
     /// character, in a tenth of the time).
-    static func applySimplifiedChinese(to table: inout [UInt16], units: [UInt16]) {
+    ///
+    /// A character that ICU maps outside the BMP keeps its own form, and that
+    /// Simplified form is returned mapped back to it. Two that share one
+    /// Simplified form (蒍 and 蔿) fold to the lower of the two.
+    static func applySimplifiedChinese(to table: inout [UInt16], units: [UInt16]) -> [UInt32: UInt16] {
         let folded = units.map { table[Int($0)] }
         let source = folded
             .map { String(utf16CodeUnits: [$0], count: 1) }
@@ -265,15 +286,30 @@ private nonisolated extension SearchCharacterTable {
         let converted = ChineseVariantSupplement.simplify(source).components(separatedBy: "\n")
         guard converted.count == units.count else {
             assertionFailure("Han conversion changed the line count")
-            return
+            return [:]
         }
+        var supplementarySources: [UInt32: [Int]] = [:]
         for (index, unit) in units.enumerated() {
             let result = Array(converted[index].utf16)
-            guard result.count == 1 else {
-                continue // maps outside the BMP: keep the unit's own form
+            if result.count == 1 {
+                table[Int(unit)] = result[0]
+            } else if let scalar = converted[index].unicodeScalars.first,
+                      converted[index].unicodeScalars.count == 1, scalar.value > 0xFFFF
+            {
+                supplementarySources[scalar.value, default: []].append(index)
             }
-            table[Int(unit)] = result[0]
         }
+        var supplementaryFolds: [UInt32: UInt16] = [:]
+        for (scalar, indices) in supplementarySources {
+            guard let canonical = indices.map({ folded[$0] }).min() else {
+                continue
+            }
+            for index in indices {
+                table[Int(units[index])] = canonical
+            }
+            supplementaryFolds[scalar] = canonical
+        }
+        return supplementaryFolds
     }
 
     /// Hiragana folds to Katakana, so a query typed before conversion still
