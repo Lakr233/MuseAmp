@@ -197,6 +197,39 @@ struct RouteReplayTests {
     }
 
     @Test
+    func `A page still loading its rows gets its position once they arrive`() async throws {
+        let page = RowsViewController(rowHeight: 300, rowCount: 1)
+        page.isReadyForScrollRestore = false
+        let navigationController = UINavigationController(rootViewController: page)
+        try await withWindow(showing: navigationController, size: CGSize(width: 400, height: 700)) { _ in
+            let tableView = page.tableView
+            // Half way into the first row, as read off a page that had all
+            // its rows. The one row there now is too short to scroll.
+            ScrollPositionKeeper.restore(.row(IndexPath(row: 0, section: 0), scrolledPast: 150), in: page)
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(tableView.contentOffset.y == -tableView.adjustedContentInset.top)
+
+            page.rowCount = 20
+            tableView.reloadData()
+            page.isReadyForScrollRestore = true
+            await waitUntil("the position is applied once the rows are there") {
+                tableView.contentOffset.y == 150 - tableView.adjustedContentInset.top
+            }
+        }
+    }
+
+    @Test
+    func `An album page is ready for its scroll position once it shows its result`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let page = makeAlbumPage(id: "al-5", environment: sandbox.makeEnvironment())
+        page.loadViewIfNeeded()
+        #expect(!page.isReadyForScrollRestore)
+        try await withWindow(showing: UINavigationController(rootViewController: page)) { _ in
+            await waitUntil("the page shows its rows or a message") { page.isReadyForScrollRestore }
+        }
+    }
+
+    @Test
     func `A page still waiting for its position reports that position`() {
         let page = RowsViewController(rowHeight: 44, rowCount: 100)
         let navigationController = UINavigationController(rootViewController: page)
@@ -327,10 +360,13 @@ struct RootSwapNavigationTests {
 
 // MARK: - Helpers
 
-private final class RowsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+private final class RowsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate,
+    ScrollRestoreReadiness
+{
     let tableView = UITableView(frame: .zero, style: .plain)
     var rowHeight: CGFloat
-    let rowCount: Int
+    var rowCount: Int
+    var isReadyForScrollRestore = true
 
     init(rowHeight: CGFloat, rowCount: Int) {
         self.rowHeight = rowHeight
