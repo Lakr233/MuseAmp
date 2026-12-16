@@ -125,6 +125,15 @@ class MainController: UIViewController {
     private var contentNavigationControllers: [RootDestination: UINavigationController] = [:]
     private var playlistNavigationControllers: [UUID: UINavigationController] = [:]
 
+    /// From iOS 26 the sidebar layout opens Settings as a sheet instead of a
+    /// sidebar page.
+    static var settingsOpensAsSheet: Bool {
+        if #available(iOS 26.0, *) {
+            return true
+        }
+        return false
+    }
+
     var popupContainerController: UIViewController {
         rootSplitViewController
     }
@@ -221,11 +230,11 @@ class MainController: UIViewController {
         view.backgroundColor = .systemBackground
         view.clipsToBounds = true
 
-        sidebarViewController.onDestinationSelected = { [weak self] destination in
-            self?.selectDestination(destination)
+        sidebarViewController.onItemTapped = { [weak self] item in
+            self?.showSidebarItem(item)
         }
-        sidebarViewController.onPlaylistSelected = { [weak self] playlistID in
-            self?.openPlaylistDetail(playlistID: playlistID)
+        sidebarViewController.onFallbackDestination = { [weak self] destination in
+            self?.selectDestination(destination)
         }
         sidebarViewController.onPlaylistsDidReload = { [weak self] playlistIDs in
             self?.cleanupStalePlaylistControllers(activeIDs: Set(playlistIDs))
@@ -331,6 +340,7 @@ class MainController: UIViewController {
             } else {
                 installRelaxedLayout()
             }
+            syncSidebarSelection()
         }
 
         if mode != .compact, previousMode == nil || previousMode == .compact {
@@ -450,22 +460,63 @@ class MainController: UIViewController {
 
     /// Shows the tab's section in the sidebar layout about to be installed.
     /// From iOS 26 Settings opens as a sheet there, so that tab keeps the
-    /// sidebar's previous section.
+    /// sidebar's previous section. A section the sidebar no longer lists,
+    /// such as Search after the server was removed, falls back.
     private func adoptSidebarDestination(_ destination: RootDestination?) {
         guard let destination else { return }
-        if #available(iOS 26.0, *), destination == .settings {
+        if Self.settingsOpensAsSheet, destination == .settings {
             return
         }
         selectedDestination = destination
         selectedPlaylistID = nil
+        let fallback = SidebarViewController.fallbackDestination(
+            for: destination,
+            isPlaylistSelected: false,
+            isSearchAvailable: AppPreferences.currentSubsonicConfiguration != nil,
+        )
+        if let fallback {
+            selectedDestination = fallback
+        }
     }
 
     // MARK: - Destination Selection
 
-    func selectDestination(_ destination: RootDestination) {
+    /// A tap on a sidebar row. Tapping the row that is already open goes
+    /// back to its root list and up to its top, as tapping the selected tab
+    /// does.
+    func showSidebarItem(_ item: SidebarItem) {
+        guard currentLayoutMode != .compact else { return }
+        if isShowingSidebarItem(item), let activeContentNavigationController {
+            activeContentNavigationController.popToRootAndScrollToTop(animated: true)
+            syncSidebarSelection()
+            return
+        }
+        switch item {
+        case let .destination(destination):
+            selectDestination(destination, closesNowPlaying: true)
+        case let .playlist(playlistID):
+            openPlaylistDetail(playlistID: playlistID, closesNowPlaying: true)
+        }
+    }
+
+    func isShowingSidebarItem(_ item: SidebarItem) -> Bool {
+        switch item {
+        case let .destination(destination):
+            selectedPlaylistID == nil
+                && selectedDestination == destination
+                && !(Self.settingsOpensAsSheet && destination == .settings)
+        case let .playlist(playlistID):
+            selectedPlaylistID == playlistID
+        }
+    }
+
+    /// Shows a sidebar destination. Only a tap closes Now Playing; a page
+    /// the app opens by itself, such as a fallback when the open entry
+    /// goes away, leaves it open.
+    func selectDestination(_ destination: RootDestination, closesNowPlaying: Bool = false) {
         guard currentLayoutMode != .compact else { return }
 
-        if #available(iOS 26.0, *), destination == .settings {
+        if Self.settingsOpensAsSheet, destination == .settings {
             presentSettingsSheet()
             syncSidebarSelection()
             return
@@ -473,17 +524,26 @@ class MainController: UIViewController {
 
         selectedDestination = destination
         selectedPlaylistID = nil
-        presentContentNavigationController(contentNavigationController(for: destination))
+        presentContentNavigationController(
+            contentNavigationController(for: destination),
+            closesNowPlaying: closesNowPlaying,
+        )
+        syncSidebarSelection()
     }
 
-    func openPlaylistDetail(playlistID: UUID) {
+    func openPlaylistDetail(playlistID: UUID, closesNowPlaying: Bool = false) {
         guard currentLayoutMode != .compact else { return }
 
         selectedPlaylistID = playlistID
-        presentContentNavigationController(playlistNavigationController(for: playlistID))
+        presentContentNavigationController(
+            playlistNavigationController(for: playlistID),
+            closesNowPlaying: closesNowPlaying,
+        )
+        syncSidebarSelection()
     }
 
-    private func syncSidebarSelection() {
+    /// The sidebar highlights what MainController shows, whoever changed it.
+    func syncSidebarSelection() {
         if let selectedPlaylistID {
             sidebarViewController.selectItem(.playlist(selectedPlaylistID))
         } else {
@@ -491,8 +551,11 @@ class MainController: UIViewController {
         }
     }
 
-    private func presentContentNavigationController(_ navigationController: UINavigationController) {
-        if popupContainerController.popupPresentationState == .open {
+    private func presentContentNavigationController(
+        _ navigationController: UINavigationController,
+        closesNowPlaying: Bool,
+    ) {
+        if closesNowPlaying, popupContainerController.popupPresentationState == .open {
             popupContainerController.closePopup(animated: true)
         }
 
@@ -533,7 +596,6 @@ class MainController: UIViewController {
         if let selectedPlaylistID, !activeIDs.contains(selectedPlaylistID) {
             self.selectedPlaylistID = nil
             selectDestination(.albums)
-            sidebarViewController.selectItem(.destination(.albums))
         }
     }
 
@@ -684,7 +746,6 @@ class MainController: UIViewController {
                 animated: true,
             )
         case .relaxed, .catalyst, .none:
-            selectDestination(.playlistList)
             openPlaylistDetail(playlistID: playlistID)
         }
     }
