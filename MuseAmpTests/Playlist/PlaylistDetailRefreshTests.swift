@@ -94,31 +94,19 @@ struct PlaylistDetailRefreshTests {
     }
 
     @Test
-    func `the cover stays on screen while the page refreshes`() async throws {
+    func `the cover stays on screen while the page refreshes and follows artwork that is replaced`() async throws {
         try await withPlaylistPage { controller, environment, trackIDs in
             let artworkURL = environment.paths.artworkCacheURL(for: trackIDs[0])
-            try writeArtwork(.red, to: artworkURL)
+            try writeArtwork(.blue, to: artworkURL)
             postArtworkUpdate(trackIDs: [trackIDs[0]])
             await waitUntil("the cover appears once there is artwork") { controller.headerArtworkImage != nil }
             let cover = controller.headerArtworkImage
 
             controller.refreshDownloadStateUI()
-
             #expect(controller.headerArtworkImage === cover)
-        }
-    }
-
-    @Test
-    func `the cover follows artwork that is replaced`() async throws {
-        try await withPlaylistPage { controller, environment, trackIDs in
-            let artworkURL = environment.paths.artworkCacheURL(for: trackIDs[0])
-            try writeArtwork(.blue, to: artworkURL)
-            postArtworkUpdate(trackIDs: [trackIDs[0]])
-            await waitUntil("the cover appears") { controller.headerArtworkImage != nil }
 
             try writeArtwork(.red, to: artworkURL)
             postArtworkUpdate(trackIDs: [trackIDs[0]])
-
             await waitUntil("the cover shows the new artwork") { controller.headerArtworkImage?.isRed() == true }
         }
     }

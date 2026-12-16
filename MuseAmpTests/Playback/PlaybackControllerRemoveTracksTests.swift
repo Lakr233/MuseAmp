@@ -108,31 +108,17 @@ struct PlaybackControllerRemoveTracksTests {
         #expect(!controller.latestSnapshot.queue.map(\.id).contains(tracks[0].id))
     }
 
-    @Test
-    func `removing the playing last track with repeat all continues from the first track`() async throws {
+    @Test(arguments: [RepeatMode.queue, .track])
+    func `removing the playing last track with repeat on continues from the first track`(mode: RepeatMode) async throws {
         let (controller, tracks) = try await makeControllerPlaying(trackCount: 3, startAt: 2)
-        controller.setRepeatMode(.queue)
+        controller.setRepeatMode(mode)
 
         controller.removeTracksFromQueue(trackIDs: [tracks[2].id])
 
         #expect(controller.latestSnapshot.state.isActive)
         #expect(controller.latestSnapshot.currentTrack?.id == tracks[0].id)
+        #expect(controller.latestSnapshot.repeatMode == mode)
         #expect(controller.latestSnapshot.queue.map(\.id) == [tracks[0].id, tracks[1].id])
-    }
-
-    @Test
-    func `removing the playing last track with repeat one continues from the first track`() async throws {
-        let (controller, tracks) = try await makeControllerPlaying(trackCount: 3)
-        controller.next()
-        controller.next()
-        controller.setRepeatMode(.track)
-
-        controller.removeTracksFromQueue(trackIDs: [tracks[2].id])
-
-        #expect(controller.latestSnapshot.state.isActive)
-        #expect(controller.latestSnapshot.currentTrack?.id == tracks[0].id)
-        #expect(controller.latestSnapshot.repeatMode == .track)
-        #expect(!controller.latestSnapshot.queue.map(\.id).contains(tracks[2].id))
     }
 
     @Test
@@ -160,21 +146,8 @@ struct PlaybackControllerRemoveTracksTests {
 
     @Test
     func `a song removed from the library leaves the queue without the screen asking`() async throws {
-        let harness = try PlaybackHarness()
+        let (harness, tracks) = try await makeLibraryHarnessPlaying()
         let controller = harness.controller
-        controller.setUIPublishingSuspended(false)
-        var records: [AudioTrackRecord] = []
-        for index in 0 ..< 3 {
-            let record = makeMockTrack(
-                trackID: "library-\(index)",
-                relativePath: "Artist/Album/library-\(index).m4a",
-                title: "Library \(index)",
-            )
-            try await records.append(harness.sandbox.ingestTrack(record, into: controller.database))
-        }
-        let tracks = records.map { $0.playbackTrack(paths: controller.paths) }
-        let started = await controller.play(tracks: tracks, source: .library)
-        try #require(started)
         controller.next()
         #expect(controller.latestSnapshot.history.map(\.id) == [tracks[0].id])
 
@@ -189,21 +162,8 @@ struct PlaybackControllerRemoveTracksTests {
 
     @Test
     func `removing the playing song and the next one from the library never starts the deleted one`() async throws {
-        let harness = try PlaybackHarness()
+        let (harness, tracks) = try await makeLibraryHarnessPlaying()
         let controller = harness.controller
-        controller.setUIPublishingSuspended(false)
-        var records: [AudioTrackRecord] = []
-        for index in 0 ..< 3 {
-            let record = makeMockTrack(
-                trackID: "batch-\(index)",
-                relativePath: "Artist/Album/batch-\(index).m4a",
-                title: "Batch \(index)",
-            )
-            try await records.append(harness.sandbox.ingestTrack(record, into: controller.database))
-        }
-        let tracks = records.map { $0.playbackTrack(paths: controller.paths) }
-        let started = await controller.play(tracks: tracks, source: .library)
-        try #require(started)
         let deletedNext = try #require(tracks[1].localFileURL?.lastPathComponent)
         let survivor = try #require(tracks[2].localFileURL?.lastPathComponent)
 
@@ -220,6 +180,25 @@ struct PlaybackControllerRemoveTracksTests {
     }
 
     // MARK: - Helpers
+
+    /// Three songs in the library, playing from the first.
+    private func makeLibraryHarnessPlaying() async throws -> (PlaybackHarness, [PlaybackTrack]) {
+        let harness = try PlaybackHarness()
+        let controller = harness.controller
+        controller.setUIPublishingSuspended(false)
+        var records: [AudioTrackRecord] = []
+        for index in 0 ..< 3 {
+            let record = makeMockTrack(
+                trackID: "library-\(index)",
+                relativePath: "Artist/Album/library-\(index).m4a",
+                title: "Library \(index)",
+            )
+            try await records.append(harness.sandbox.ingestTrack(record, into: controller.database))
+        }
+        let tracks = records.map { $0.playbackTrack(paths: controller.paths) }
+        try #require(await controller.play(tracks: tracks, source: .library))
+        return (harness, tracks)
+    }
 
     private func makeControllerPlaying(
         trackCount: Int,

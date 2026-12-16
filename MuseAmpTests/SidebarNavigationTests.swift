@@ -1,7 +1,6 @@
 import Combine
 @testable import MuseAmp
 import MuseAmpDatabaseKit
-import SubsonicClientKit
 import Testing
 import UIKit
 
@@ -46,7 +45,7 @@ struct SidebarNavigationTests {
     }
 
     @Test
-    func `Tapping the open sidebar entry goes back to its root list`() {
+    func `Tapping another sidebar entry keeps its pages and tapping the open one goes back to its root list`() {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let mainController = MainController(environment: environment)
@@ -54,32 +53,16 @@ struct SidebarNavigationTests {
         mainController.transitionToMode(.relaxed)
         mainController.selectDestination(.albums)
         let albums = mainController.contentNavigationController(for: .albums)
-        albums.pushViewController(
-            makeAlbumPage(id: "al-1", environment: environment),
-            animated: false,
-        )
+        albums.pushViewController(makeAlbumPage(id: "al-1", environment: environment), animated: false)
+        let sidebar = mainController.sidebarViewController
 
-        mainController.sidebarViewController.onItemTapped(.destination(.albums))
-        #expect(albums.viewControllers.count == 1)
-    }
-
-    @Test
-    func `Tapping another sidebar entry keeps the pages of the one left`() {
-        let sandbox = TestLibrarySandbox()
-        let environment = sandbox.makeEnvironment()
-        let mainController = MainController(environment: environment)
-        mainController.loadViewIfNeeded()
-        mainController.transitionToMode(.relaxed)
-        mainController.selectDestination(.albums)
-        let albums = mainController.contentNavigationController(for: .albums)
-        albums.pushViewController(
-            makeAlbumPage(id: "al-1", environment: environment),
-            animated: false,
-        )
-
-        mainController.sidebarViewController.onItemTapped(.destination(.songs))
+        sidebar.onItemTapped(.destination(.songs))
         #expect(mainController.selectedDestination == .songs)
+        sidebar.onItemTapped(.destination(.albums))
         #expect(albums.viewControllers.count == 2)
+
+        sidebar.onItemTapped(.destination(.albums))
+        #expect(albums.viewControllers.count == 1)
     }
 
     @Test
@@ -90,6 +73,10 @@ struct SidebarNavigationTests {
         sidebar.loadViewIfNeeded()
 
         environment.downloadManager.tasksPublisher.send([makeDownloadTask()])
+        // Read in the same turn: the manager republishes its own, empty, tasks
+        // when the network monitor reports.
+        sidebar.selectItem(.destination(.albums))
+        #expect(sidebar.listedItems.contains(.destination(.downloads)), "listed while the queue has tasks")
         try await Task.sleep(for: .milliseconds(200))
         sidebar.selectItem(.destination(.downloads))
         #expect(sidebar.listedItems.contains(.destination(.downloads)))
@@ -102,32 +89,9 @@ struct SidebarNavigationTests {
         sidebar.selectItem(.destination(.albums))
         #expect(!sidebar.listedItems.contains(.destination(.downloads)))
     }
-
-    @Test
-    func `Downloads is listed while the queue has tasks or its page is open`() {
-        #expect(SidebarViewController.isDownloadsListed(hasDownloadTasks: true, selection: .destination(.albums)))
-        #expect(SidebarViewController.isDownloadsListed(hasDownloadTasks: false, selection: .destination(.downloads)))
-        #expect(!SidebarViewController.isDownloadsListed(hasDownloadTasks: false, selection: .destination(.albums)))
-        #expect(!SidebarViewController.isDownloadsListed(hasDownloadTasks: false, selection: .playlist(UUID())))
-    }
 }
 
 // MARK: - Helpers
-
-private func makeAlbum(id: String) -> CatalogAlbum {
-    CatalogAlbum(
-        id: id,
-        type: "albums",
-        href: nil,
-        attributes: CatalogAlbumAttributes(artistName: "Artist", name: "Album \(id)"),
-        relationships: nil,
-    )
-}
-
-@MainActor
-private func makeAlbumPage(id: String, environment: AppEnvironment) -> AlbumDetailViewController {
-    AlbumDetailViewController(reference: AlbumReference(album: makeAlbum(id: id)), environment: environment)
-}
 
 private func makePlaylist(name: String, updatedAt: Date) -> MuseAmpDatabaseKit.Playlist {
     var playlist = MuseAmpDatabaseKit.Playlist(name: name)
