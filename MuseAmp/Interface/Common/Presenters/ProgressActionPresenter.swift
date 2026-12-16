@@ -38,9 +38,10 @@ enum ProgressActionPresenter {
         let alert = AlertProgressIndicatorViewController(title: .init(title), message: .init(message))
         viewController.present(alert, animated: true)
 
-        let updateMessage: @Sendable (String) -> Void = { [weak alert] newMessage in
-            Task { @MainActor [weak alert] in
-                alert?.progressContext.purpose(message: newMessage)
+        let progress = ProgressAlertReference(alert)
+        let updateMessage: @Sendable (String) -> Void = { newMessage in
+            Task { @MainActor in
+                progress.alert?.progressContext.purpose(message: newMessage)
             }
         }
 
@@ -78,5 +79,18 @@ enum ProgressActionPresenter {
                 completion()
             },
         )
+    }
+}
+
+/// Holds the progress alert weakly for closures that run off the main actor.
+/// Capturing the alert weakly in both the `@Sendable` closure and its
+/// main-actor task makes some incremental builds report a data race that is
+/// not there.
+@MainActor
+private final class ProgressAlertReference {
+    private(set) weak var alert: AlertProgressIndicatorViewController?
+
+    init(_ alert: AlertProgressIndicatorViewController) {
+        self.alert = alert
     }
 }
