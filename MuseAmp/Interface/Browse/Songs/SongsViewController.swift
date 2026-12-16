@@ -11,7 +11,13 @@ import UIKit
 final class SongsViewController: LibraryListViewController {
     typealias SongSortOption = LibrarySongSortOption
 
+    /// Set when the list shows one artist's songs (Show All on the artist
+    /// page). It starts from the general sort order but does not store its
+    /// own.
+    let artist: ArtistReference?
     var allSongs: [LibrarySongRow] = []
+    /// The letters of `allSongs`, in the current order.
+    private var letterSections: [LibraryIndexSection] = []
     var songsByID: [String: LibrarySongRow] = [:]
     var filteredSongs: [LibrarySongRow] = []
     var searchSongsByID: [String: LibrarySongRow] = [:]
@@ -24,6 +30,8 @@ final class SongsViewController: LibraryListViewController {
     /// Set when the library changed while the list was off screen (or a
     /// read failed); the next appearance reloads.
     private var tracksNeedReload = true
+    /// The order of the rows on screen; nil before the first read.
+    private var shownSortOption: SongSortOption?
 
     lazy var importPresenter = AudioImportPresenter(
         viewController: self,
@@ -36,7 +44,8 @@ final class SongsViewController: LibraryListViewController {
         },
     )
 
-    init(environment: AppEnvironment) {
+    init(environment: AppEnvironment, artist: ArtistReference? = nil) {
+        self.artist = artist
         super.init(
             environment: environment,
             configuration: Configuration(
@@ -55,6 +64,14 @@ final class SongsViewController: LibraryListViewController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        if artist != nil {
+            navigationItem.searchController = nil
+            navigationItem.largeTitleDisplayMode = .never
+        }
     }
 
     override func configureTableCells() {
@@ -121,7 +138,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
-        [importButton]
+        artist == nil ? [importButton] : []
     }
 
     override func didSelectItem(_ item: LibraryListItem) {
@@ -173,12 +190,18 @@ final class SongsViewController: LibraryListViewController {
         let token = tracksLoadToken
         let loadSort = sortOption
         let lastPlayed = loadSort == .recentlyPlayed ? environment.playHistoryStore.trackLastPlayedDates() : [:]
+        let scope: LibrarySongScope = artist.map { .artist(key: $0.key) } ?? .all
         let databaseManager = environment.databaseManager
         Task { [weak self] in
-            let loaded: [LibrarySongRow]
+            let loaded: LibraryList<LibrarySongRow>
             do {
                 loaded = try await databaseManager.read { manager in
-                    try LibrarySortOrder.loadSongs(from: manager, by: loadSort, trackLastPlayedDates: lastPlayed)
+                    try LibrarySortOrder.loadSongs(
+                        from: manager,
+                        by: loadSort,
+                        scope: scope,
+                        trackLastPlayedDates: lastPlayed,
+                    )
                 }
             } catch {
                 AppLog.error("SongsViewController", "reloadTracks failed, keeping the current list: \(error)")
@@ -191,7 +214,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     private func applyLoadedTracks(
-        _ loaded: [LibrarySongRow],
+        _ loaded: LibraryList<LibrarySongRow>,
         sortedBy loadSort: SongSortOption,
         animatingDifferences: Bool?,
     ) {
@@ -200,27 +223,34 @@ final class SongsViewController: LibraryListViewController {
             reloadTracks(animatingDifferences: animatingDifferences)
             return
         }
-        allSongs = loaded
-        songsByID = Dictionary(loaded.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
+        let isNewOrder = shownSortOption != nil && shownSortOption != loadSort
+        shownSortOption = loadSort
+        allSongs = loaded.rows
+        letterSections = loaded.sections
+        songsByID = Dictionary(allSongs.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
 
         if isSearchActive {
             handleSearchQueryChange(currentQuery, debounce: false, animatingDifferences: animatingDifferences)
         } else {
-            applySongsSnapshot(animatingDifferences: animatingDifferences)
+            applySongsSnapshot(isNewOrder: isNewOrder, animatingDifferences: animatingDifferences)
         }
     }
 
-    func applySongsSnapshot(animatingDifferences: Bool? = nil) {
+    func applySongsSnapshot(isNewOrder: Bool = false, animatingDifferences: Bool? = nil) {
         applyListSnapshot(
             section: .items,
             items: allSongs.map { .primary($0.trackID) },
+            letterSections: letterSections,
+            isNewOrder: isNewOrder,
             animatingDifferences: animatingDifferences,
         )
     }
 
     func sortTracks(by option: SongSortOption) {
         sortOption = option
-        AppPreferences.setStoredSortOption(option, forKey: AppPreferences.songsSortOptionKey)
+        if artist == nil {
+            AppPreferences.setStoredSortOption(option, forKey: AppPreferences.songsSortOptionKey)
+        }
         reloadTracks()
         updateNavigationItems()
     }

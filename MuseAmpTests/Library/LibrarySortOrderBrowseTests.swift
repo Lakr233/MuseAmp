@@ -56,20 +56,21 @@ struct LibrarySortOrderBrowseTests {
         }
         try await manager.maintainBrowseIndexIfNeeded()
 
-        let byTitle = try LibrarySortOrder.loadSongs(from: manager, by: .title, trackLastPlayedDates: [:])
+        let byTitle = try LibrarySortOrder.loadSongs(from: manager, by: .title, trackLastPlayedDates: [:]).rows
         #expect(byTitle.map(\.title) == ["Alpha", "beta", "gamma"])
-        let byDuration = try LibrarySortOrder.loadSongs(from: manager, by: .duration, trackLastPlayedDates: [:])
+        let byDuration = try LibrarySortOrder.loadSongs(from: manager, by: .duration, trackLastPlayedDates: [:]).rows
         #expect(byDuration.map(\.trackID) == ["t2", "t1", "t0"])
         let played = try LibrarySortOrder.loadSongs(
             from: manager,
             by: .recentlyPlayed,
             trackLastPlayedDates: ["t2": Date(timeIntervalSince1970: 10)],
         )
-        #expect(played.map(\.trackID) == ["t2", "t1", "t0"])
+        #expect(played.sections.isEmpty)
+        #expect(played.rows.map(\.trackID) == ["t2", "t1", "t0"])
 
-        let albums = try LibrarySortOrder.loadAlbums(from: manager, by: .album, albumLastPlayedDates: [:])
+        let albums = try LibrarySortOrder.loadAlbums(from: manager, by: .album, albumLastPlayedDates: [:]).rows
         #expect(albums.map(\.albumTitle) == ["Album Alpha", "Album beta", "Album gamma"])
-        let recent = try LibrarySortOrder.loadAlbums(from: manager, by: .recentlyAdded, albumLastPlayedDates: [:])
+        let recent = try LibrarySortOrder.loadAlbums(from: manager, by: .recentlyAdded, albumLastPlayedDates: [:]).rows
         #expect(recent.map(\.albumID) == ["album-2", "album-1", "album-0"])
     }
 }

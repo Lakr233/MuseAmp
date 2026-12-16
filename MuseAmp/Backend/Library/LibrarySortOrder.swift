@@ -32,6 +32,13 @@ nonisolated enum LibrarySongSortOption: String, CaseIterable {
     case duration
 }
 
+/// How the Artists list is ordered. The raw values are stored in preferences.
+nonisolated enum LibraryArtistSortOption: String, CaseIterable {
+    case name
+    case recentlyAdded
+    case songCount
+}
+
 /// How the playlist list is ordered. The raw values are stored in preferences.
 nonisolated enum LibraryPlaylistSortOption: String, CaseIterable {
     case name
@@ -55,6 +62,13 @@ nonisolated enum LibrarySortOrder {
         AppPreferences.storedSortOption(
             forKey: AppPreferences.songsSortOptionKey,
             defaultValue: .title,
+        )
+    }
+
+    static var storedArtistSortOption: LibraryArtistSortOption {
+        AppPreferences.storedSortOption(
+            forKey: AppPreferences.artistsSortOptionKey,
+            defaultValue: .name,
         )
     }
 

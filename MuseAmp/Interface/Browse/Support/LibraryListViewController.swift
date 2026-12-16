@@ -6,6 +6,7 @@
 //
 
 import Combine
+import MuseAmpDatabaseKit
 import SnapKit
 import Then
 import UIKit
@@ -13,6 +14,8 @@ import UIKit
 nonisolated enum LibraryListSection: Hashable {
     case items
     case searchResults
+    /// The rows under one letter of the index.
+    case letter(String)
 }
 
 nonisolated enum LibraryListItem: Hashable {
@@ -36,6 +39,16 @@ nonisolated enum LibraryListItem: Hashable {
 
 final class LibraryListDiffableDataSource: UITableViewDiffableDataSource<LibraryListSection, LibraryListItem> {
     var canEditRowHandler: ((IndexPath, LibraryListItem) -> Bool)?
+    /// The letters beside the list, one per section; empty without an index.
+    fileprivate(set) var letters: [String] = []
+
+    override func sectionIndexTitles(for _: UITableView) -> [String]? {
+        letters.isEmpty ? nil : letters
+    }
+
+    override func tableView(_: UITableView, sectionForSectionIndexTitle _: String, at index: Int) -> Int {
+        index
+    }
 
     override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
         guard let canEditRowHandler else {
@@ -186,16 +199,45 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         }
     }
 
+    /// True while the rows are grouped under letters, with the index beside
+    /// them. Rows then hide their chevron, which the index would cover.
+    var showsLetterIndex: Bool {
+        !dataSource.letters.isEmpty
+    }
+
+    /// `letterSections` groups the rows under letters and shows the index,
+    /// when the list is long enough (`LibraryLetterIndex`). Pass
+    /// `isNewOrder` after a sort change: the rows are replaced in one
+    /// cross-dissolve and the list starts at the top, instead of every row
+    /// moving to its new place.
     func applyListSnapshot(
         section: LibraryListSection,
         items: [LibraryListItem],
+        letterSections: [LibraryIndexSection] = [],
+        isNewOrder: Bool = false,
         reconfiguring: [LibraryListItem] = [],
         reconfigureExisting: Bool = false,
         animatingDifferences: Bool? = nil,
     ) {
         var snapshot = NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>()
-        snapshot.appendSections([section])
-        snapshot.appendItems(items, toSection: section)
+        let letterSections = LibraryLetterIndex.visibleSections(letterSections, rowCount: items.count)
+        if letterSections.isEmpty {
+            snapshot.appendSections([section])
+            snapshot.appendItems(items, toSection: section)
+        }
+        for letterSection in letterSections {
+            snapshot.appendSections([.letter(letterSection.letter)])
+            snapshot.appendItems(Array(items[letterSection.range]), toSection: .letter(letterSection.letter))
+        }
+        let togglesLetterIndex = dataSource.letters.isEmpty != letterSections.isEmpty
+        let lettersChanged = dataSource.letters != letterSections.map(\.letter)
+        dataSource.letters = letterSections.map(\.letter)
+
+        if hasAppliedInitialSnapshot, isNewOrder || togglesLetterIndex {
+            replaceRows(with: snapshot, scrollsToTop: isNewOrder)
+            updateEmptyState(isSearch: section == .searchResults, isEmpty: items.isEmpty)
+            return
+        }
 
         if reconfigureExisting {
             let previousItems = Set(dataSource.snapshot().itemIdentifiers)
@@ -209,8 +251,28 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
 
         let animate = hasAppliedInitialSnapshot && (animatingDifferences ?? (view.window != nil))
         dataSource.apply(snapshot, animatingDifferences: animate)
+        if lettersChanged {
+            tableView.reloadSectionIndexTitles()
+        }
         hasAppliedInitialSnapshot = true
         updateEmptyState(isSearch: section == .searchResults, isEmpty: items.isEmpty)
+    }
+
+    private func replaceRows(
+        with snapshot: NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>,
+        scrollsToTop: Bool,
+    ) {
+        let replace = { [self] in
+            dataSource.applySnapshotUsingReloadData(snapshot)
+            guard scrollsToTop else { return }
+            tableView.layoutIfNeeded()
+            tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
+        }
+        guard view.window != nil else {
+            replace()
+            return
+        }
+        Interface.transition(with: tableView, duration: 0.25, animations: replace)
     }
 
     func reconfigureItemsMatching(_ predicate: (LibraryListItem) -> Bool) {
@@ -323,6 +385,20 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
 
     // MARK: - UITableViewDelegate
 
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        guard dataSource.letters.indices.contains(section),
+              let header = tableView.dequeueReusableHeaderFooterView(
+                  withIdentifier: LibraryLetterHeaderView.reuseID,
+              ) as? LibraryLetterHeaderView
+        else { return nil }
+        header.configure(letter: dataSource.letters[section])
+        return header
+    }
+
+    func tableView(_: UITableView, heightForHeaderInSection _: Int) -> CGFloat {
+        showsLetterIndex ? UITableView.automaticDimension : 0
+    }
+
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         if isEditing {
             updateNavigationItems()
@@ -397,6 +473,11 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         tableView.estimatedRowHeight = configuration.estimatedRowHeight
         tableView.separatorStyle = .none
         tableView.allowsMultipleSelectionDuringEditing = true
+        tableView.sectionHeaderTopPadding = 0
+        tableView.register(
+            LibraryLetterHeaderView.self,
+            forHeaderFooterViewReuseIdentifier: LibraryLetterHeaderView.reuseID,
+        )
         tableView.applySoftEdgeEffects()
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }

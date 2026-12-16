@@ -207,7 +207,7 @@ final class CarPlayLibraryProvider {
                 from: environment.databaseManager,
                 by: LibrarySortOrder.storedAlbumSortOption,
                 albumLastPlayedDates: lastPlayed,
-            )
+            ).rows
         }
     }
 
@@ -219,7 +219,7 @@ final class CarPlayLibraryProvider {
                 from: environment.databaseManager,
                 by: option,
                 trackLastPlayedDates: lastPlayed,
-            )
+            ).rows
         }
     }
 

@@ -13,6 +13,8 @@ final class SongLibraryViewController: LibraryListViewController {
 
     var albums: [AlbumGroup] = []
     var albumsByID: [String: AlbumGroup] = [:]
+    /// The letters of `albums`, in the current order.
+    private var letterSections: [LibraryIndexSection] = []
     var filteredTracks: [AudioTrackRecord] = []
     var tracksByID: [String: AudioTrackRecord] = [:]
     var sortOption: SortOption = AppPreferences.storedSortOption(
@@ -24,6 +26,8 @@ final class SongLibraryViewController: LibraryListViewController {
     /// Set when the library changed while the list was off screen (or a
     /// read failed); the next appearance reloads.
     private var albumsNeedReload = true
+    /// The order of the rows on screen; nil before the first read.
+    private var shownSortOption: SortOption?
 
     lazy var importPresenter = AudioImportPresenter(
         viewController: self,
@@ -75,6 +79,7 @@ final class SongLibraryViewController: LibraryListViewController {
                     subtitle: albumSubtitle(for: album),
                     placeholderIcon: "square.stack.fill",
                 ),
+                showsDisclosureIndicator: !showsLetterIndex,
             )
             cell.loadArtwork(url: environment.paths.cachedArtworkURL(for: artworkTrackID))
             return cell
@@ -196,7 +201,7 @@ final class SongLibraryViewController: LibraryListViewController {
         let lastPlayed = loadSort == .recentlyPlayed ? environment.playHistoryStore.albumLastPlayedDates() : [:]
         let databaseManager = environment.databaseManager
         Task { [weak self] in
-            let loaded: [AlbumGroup]
+            let loaded: LibraryList<AlbumGroup>
             do {
                 loaded = try await databaseManager.read { manager in
                     try LibrarySortOrder.loadAlbums(from: manager, by: loadSort, albumLastPlayedDates: lastPlayed)
@@ -212,7 +217,7 @@ final class SongLibraryViewController: LibraryListViewController {
     }
 
     private func applyLoadedAlbums(
-        _ loaded: [AlbumGroup],
+        _ loaded: LibraryList<AlbumGroup>,
         sortedBy loadSort: LibraryAlbumSortOption,
         animatingDifferences: Bool?,
     ) {
@@ -221,8 +226,11 @@ final class SongLibraryViewController: LibraryListViewController {
             reloadAlbums(animatingDifferences: animatingDifferences)
             return
         }
+        let isNewOrder = shownSortOption != nil && shownSortOption != loadSort
+        shownSortOption = loadSort
         let previousAlbumsByID = albumsByID
-        albums = loaded
+        albums = loaded.rows
+        letterSections = loaded.sections
         albumsByID = Dictionary(albums.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Album IDs stay the same when an album's details change (a new
         // album artist, title or track count), so those rows are reconfigured.
@@ -234,14 +242,24 @@ final class SongLibraryViewController: LibraryListViewController {
         if isSearchActive {
             handleSearchQueryChange(currentQuery, debounce: false, animatingDifferences: animatingDifferences)
         } else {
-            applyAlbumsSnapshot(animatingDifferences: animatingDifferences, reconfiguring: changedAlbumIDs)
+            applyAlbumsSnapshot(
+                isNewOrder: isNewOrder,
+                animatingDifferences: animatingDifferences,
+                reconfiguring: changedAlbumIDs,
+            )
         }
     }
 
-    func applyAlbumsSnapshot(animatingDifferences: Bool? = nil, reconfiguring: [LibraryListItem] = []) {
+    func applyAlbumsSnapshot(
+        isNewOrder: Bool = false,
+        animatingDifferences: Bool? = nil,
+        reconfiguring: [LibraryListItem] = [],
+    ) {
         applyListSnapshot(
             section: .items,
             items: albums.map { .primary($0.id) },
+            letterSections: letterSections,
+            isNewOrder: isNewOrder,
             reconfiguring: reconfiguring,
             animatingDifferences: animatingDifferences,
         )
