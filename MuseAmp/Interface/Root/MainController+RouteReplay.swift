@@ -91,7 +91,6 @@ extension MainController {
             showSidebarDestination(destination, state: sectionState)
         case let .settingsSheet(sectionState):
             // The sidebar keeps its own entry beneath the sheet.
-            revalidateSidebarDestination()
             return sectionState
         }
         return nil
@@ -100,23 +99,7 @@ extension MainController {
     private func showSidebarDestination(_ destination: RootDestination, state: SectionNavigationState) {
         selectedPlaylistID = nil
         selectedDestination = destination
-        revalidateSidebarDestination()
-        guard selectedDestination == destination else { return }
         replayOnScreen(state, on: contentNavigationController(for: destination))
-    }
-
-    /// Moves off a destination the sidebar no longer lists, such as Search
-    /// after the server was removed while the tab layout was up.
-    private func revalidateSidebarDestination() {
-        guard selectedPlaylistID == nil else { return }
-        let fallback = SidebarViewController.fallbackDestination(
-            for: selectedDestination,
-            isPlaylistSelected: false,
-            isSearchAvailable: AppPreferences.currentSubsonicConfiguration != nil,
-        )
-        if let fallback {
-            selectedDestination = fallback
-        }
     }
 
     private func replayOnScreen(_ state: SectionNavigationState, on navigationController: UINavigationController) {

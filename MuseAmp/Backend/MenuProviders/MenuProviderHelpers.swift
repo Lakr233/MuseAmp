@@ -39,8 +39,11 @@ enum CellContextMenuPreviewHelper {
 
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = backgroundColor
+        // A row runs on under the sidebar and the bars at the side; the
+        // preview shows the part beside them.
+        let sides = UIEdgeInsets(top: 0, left: cell.safeAreaInsets.left, bottom: 0, right: cell.safeAreaInsets.right)
         parameters.visiblePath = UIBezierPath(
-            roundedRect: cell.bounds,
+            roundedRect: cell.bounds.inset(by: sides),
             cornerRadius: 14,
         )
         return UITargetedPreview(view: cell, parameters: parameters)

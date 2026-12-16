@@ -13,13 +13,21 @@ struct MediaRowContent: Hashable {
 class AmMediaCell: TableBaseCell {
     private let artworkView = MuseAmpImageView()
     private let titleLabel = UILabel().then {
-        $0.font = .systemFont(ofSize: 16)
+        $0.font = .rowTitle
+        $0.adjustsFontForContentSizeCategory = true
     }
 
     private let subtitleLabel = UILabel().then {
-        $0.font = .systemFont(ofSize: 13)
+        $0.font = .rowSubtitle
+        $0.adjustsFontForContentSizeCategory = true
         $0.textColor = .secondaryLabel
         $0.numberOfLines = 1
+    }
+
+    private let row = UIStackView().then {
+        $0.axis = .horizontal
+        $0.spacing = InterfaceStyle.Spacing.small
+        $0.alignment = .top
     }
 
     private let disclosureImageView = UIImageView(
@@ -42,11 +50,8 @@ class AmMediaCell: TableBaseCell {
             $0.spacing = InterfaceStyle.Spacing.xSmall
             $0.alignment = .fill
         }
-        let row = UIStackView(arrangedSubviews: [artworkView, textStack]).then {
-            $0.axis = .horizontal
-            $0.spacing = InterfaceStyle.Spacing.small
-            $0.alignment = .top
-        }
+        row.addArrangedSubview(artworkView)
+        row.addArrangedSubview(textStack)
 
         contentView.addSubview(row)
         contentView.addSubview(disclosureImageView)
@@ -67,6 +72,20 @@ class AmMediaCell: TableBaseCell {
             make.trailing.equalToSuperview().offset(-InterfaceStyle.Spacing.small)
             make.width.equalTo(10)
         }
+        updateForContentSizeCategory()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        else { return }
+        updateForContentSizeCategory()
+    }
+
+    private func updateForContentSizeCategory() {
+        let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        titleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
+        subtitleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
     }
 
     func configure(
@@ -77,7 +96,7 @@ class AmMediaCell: TableBaseCell {
         titleLabel.text = content.title
         subtitleLabel.attributedText = nil
         subtitleLabel.text = content.subtitle
-        subtitleLabel.isHidden = content.subtitle == nil
+        setSubtitleHidden(content.subtitle == nil)
         artworkView.configure(
             placeholder: content.placeholderIcon,
             cornerRadius: content.cornerRadius,
@@ -91,7 +110,14 @@ class AmMediaCell: TableBaseCell {
 
     func setAttributedSubtitle(_ attributedSubtitle: NSAttributedString?) {
         subtitleLabel.attributedText = attributedSubtitle
-        subtitleLabel.isHidden = attributedSubtitle == nil
+        setSubtitleHidden(attributedSubtitle == nil)
+    }
+
+    /// A title on its own sits level with the middle of the artwork; with
+    /// details under it, both start at the artwork's top edge.
+    private func setSubtitleHidden(_ hidden: Bool) {
+        subtitleLabel.isHidden = hidden
+        row.alignment = hidden ? .center : .top
     }
 
     func loadArtwork(url: URL?) {
@@ -115,7 +141,7 @@ class AmMediaCell: TableBaseCell {
         artworkView.reset()
         titleLabel.text = nil
         subtitleLabel.text = nil
-        subtitleLabel.isHidden = false
+        setSubtitleHidden(false)
         setShowsDisclosureIndicator(true)
     }
 }

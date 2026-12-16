@@ -12,11 +12,6 @@ import UIKit
 final class PlaylistViewController: LibraryListViewController {
     typealias SortOption = LibraryPlaylistSortOption
 
-    private nonisolated struct SearchMatch: Sendable {
-        let playlist: Playlist
-        let matchingSongNames: [String]
-    }
-
     var store: PlaylistStore {
         environment.playlistStore
     }
@@ -27,7 +22,6 @@ final class PlaylistViewController: LibraryListViewController {
     )
     var sortedPlaylists: [Playlist] = []
     var playlistsByID: [UUID: Playlist] = [:]
-    private var searchResultsByID: [UUID: SearchMatch] = [:]
     private nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var playlistArtworkObserver: NSObjectProtocol?
 
@@ -71,7 +65,6 @@ final class PlaylistViewController: LibraryListViewController {
                 emptyIcon: "music.note.list",
                 emptyTitle: String(localized: "No Playlists Yet"),
                 emptySubtitle: String(localized: "Tap + to create your first playlist"),
-                searchPlaceholder: String(localized: "Search Local Playlists"),
                 estimatedRowHeight: 72,
                 menuAccessibilityLabel: String(localized: "Playlist Actions"),
             ),
@@ -131,80 +124,22 @@ final class PlaylistViewController: LibraryListViewController {
         tableView.allowsSelectionDuringEditing = true
     }
 
-    override func canEditRow(at _: IndexPath, item: LibraryListItem) -> Bool? {
-        !isSearchActive && item.isPrimary
-    }
-
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: PlaylistCell.reuseID, for: indexPath) as! PlaylistCell
-        guard let id = UUID(uuidString: item.identifier) else { return cell }
-
-        switch item {
-        case .primary:
-            guard let playlist = playlistsByID[id] else { return cell }
-            cell.configure(
-                with: playlist,
-                subtitle: playlistSubtitle(for: playlist),
-                apiClient: environment.apiClient,
-                artworkCache: environment.playlistCoverArtworkCache,
-                paths: environment.paths,
-            )
-            cell.accessibilityIdentifier = "playlist.item.\(indexPath.row)"
-
-        case .searchResult:
-            guard let result = searchResultsByID[id] else { return cell }
-            cell.configureSearch(
-                with: result.playlist,
-                query: currentQuery,
-                matchingSongNames: result.matchingSongNames,
-                fallbackSubtitle: playlistSubtitle(for: result.playlist),
-                apiClient: environment.apiClient,
-                artworkCache: environment.playlistCoverArtworkCache,
-                paths: environment.paths,
-            )
-        }
+        guard let id = UUID(uuidString: item.identifier), let playlist = playlistsByID[id] else { return cell }
+        cell.configure(
+            with: playlist,
+            subtitle: playlistSubtitle(for: playlist),
+            apiClient: environment.apiClient,
+            artworkCache: environment.playlistCoverArtworkCache,
+            paths: environment.paths,
+        )
+        cell.accessibilityIdentifier = "playlist.item.\(indexPath.row)"
         return cell
     }
 
     override func reloadContent(animatingDifferences: Bool?) {
         reloadPlaylists(animated: animatingDifferences ?? true)
-    }
-
-    override func handleSearchQueryChange(_ query: String, debounce: Bool, animatingDifferences: Bool?) {
-        let animated = animatingDifferences ?? true
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
-            cancelSearchTasks()
-            currentQuery = ""
-            searchResultsByID = [:]
-            applyPlaylistsSnapshot(animated: animated)
-            return
-        }
-
-        let playlists = store.playlists
-        scheduleSearch(
-            query: query,
-            debounce: debounce,
-            perform: {
-                playlists.compactMap { playlist -> SearchMatch? in
-                    let nameMatches = SearchTextMatcher.matches(playlist.name, query: query)
-                    let matchingSongs = playlist.songs
-                        .filter { SearchTextMatcher.matches($0.title, query: query) }
-                        .map(\.title)
-                    guard nameMatches || !matchingSongs.isEmpty else { return nil }
-                    return SearchMatch(playlist: playlist, matchingSongNames: matchingSongs)
-                }
-            },
-            apply: { [weak self] results in
-                guard let self else { return }
-                searchResultsByID = Dictionary(uniqueKeysWithValues: results.map { ($0.playlist.id, $0) })
-                applyListSnapshot(
-                    section: .searchResults,
-                    items: results.map { .searchResult($0.playlist.id.uuidString) },
-                    reconfigureExisting: true,
-                    animatingDifferences: animated,
-                )
-            },
-        )
     }
 
     override func makePrimaryMenu() -> UIMenu {
@@ -250,11 +185,7 @@ final class PlaylistViewController: LibraryListViewController {
         store.reload()
         playlistsByID = Dictionary(uniqueKeysWithValues: store.playlists.map { ($0.id, $0) })
         applySort()
-        if isSearchActive {
-            handleSearchQueryChange(currentQuery, debounce: false, animatingDifferences: animated)
-        } else {
-            applyPlaylistsSnapshot(animated: animated)
-        }
+        applyPlaylistsSnapshot(animated: animated)
         updateNavigationItems()
     }
 
@@ -264,7 +195,6 @@ final class PlaylistViewController: LibraryListViewController {
 
     func applyPlaylistsSnapshot(animated: Bool) {
         applyListSnapshot(
-            section: .items,
             items: sortedPlaylists.map { .primary($0.id.uuidString) },
             reconfigureExisting: true,
             animatingDifferences: animated,

@@ -240,15 +240,16 @@ class MainController: UIViewController {
         sidebarViewController.onItemTapped = { [weak self] item in
             self?.showSidebarItem(item)
         }
-        sidebarViewController.onFallbackDestination = { [weak self] destination in
-            self?.selectDestination(destination)
-        }
         sidebarViewController.onPlaylistsDidReload = { [weak self] playlistIDs in
             self?.cleanupStalePlaylistControllers(activeIDs: Set(playlistIDs))
         }
         sidebarViewController.onImportPlaylistRequested = { [weak self] in
             self?.playlistTransferCoordinator.presentImportPicker()
         }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        (super.keyCommands ?? []) + [makeSearchKeyCommand()]
     }
 
     override func viewDidLayoutSubviews() {
@@ -478,7 +479,12 @@ class MainController: UIViewController {
     func showSidebarItem(_ item: SidebarItem) {
         guard currentLayoutMode != .compact else { return }
         if isShowingSidebarItem(item), let activeContentNavigationController {
-            activeContentNavigationController.popToRootAndScrollToTop(animated: true)
+            if let searchViewController = activeContentNavigationController.viewControllers.first as? SearchViewController {
+                // Back to the results, then to the top, then to the field.
+                searchViewController.handleReselection(animated: true)
+            } else {
+                activeContentNavigationController.popToRootAndScrollToTop(animated: true)
+            }
             syncSidebarSelection()
             return
         }
@@ -625,7 +631,7 @@ class MainController: UIViewController {
         let rootVC = destination.makeRootViewController(environment: environment).then {
             $0.title = destination.title
         }
-        let nav = makeContentNavigationController(root: rootVC, prefersLargeTitles: destination != .search)
+        let nav = makeContentNavigationController(root: rootVC, prefersLargeTitles: true)
         contentNavigationControllers[destination] = nav
         return nav
     }

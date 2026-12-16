@@ -414,3 +414,59 @@ private final class LockedValue: @unchecked Sendable {
         set { lock.withLock { storage = newValue } }
     }
 }
+
+struct SearchCatalogRequestTests {
+    @Test
+    func `one search3 request asks for songs, albums and artists with their own offsets`() async throws {
+        let counter = Counter()
+        let service = HostRoutedURLProtocol.makeService { request in
+            counter.increment("search3")
+            let items = queryItems(request)
+            #expect(request.url?.path == "/rest/search3.view")
+            #expect(items["query"] == "爱情")
+            #expect(items["songCount"] == "25")
+            #expect(items["songOffset"] == "50")
+            #expect(items["albumCount"] == "2")
+            #expect(items["albumOffset"] == "0")
+            #expect(items["artistCount"] == "0")
+            return try Reply.ok([
+                "searchResult3": [
+                    "song": [["id": "so-1", "title": "Love", "artist": "A", "albumId": "al-1", "album": "B", "coverArt": "al-1"]],
+                    "album": [
+                        ["id": "al-1", "name": "B", "artist": "A", "songCount": 9],
+                        ["id": "al-2", "name": "C", "artist": "A", "songCount": 3],
+                    ],
+                ],
+            ])
+        }
+        let response = try await service.searchCatalog(
+            query: " 爱情 ",
+            songs: SearchPageWindow(count: 25, offset: 50),
+            albums: SearchPageWindow(count: 2),
+            artists: .none,
+        )
+        #expect(response.results.songs?.data.map(\.id) == ["so-1"])
+        #expect(response.results.songs?.next == nil)
+        #expect(response.results.albums?.data.map(\.id) == ["al-1", "al-2"])
+        #expect(response.results.albums?.next == "offset:2")
+        #expect(response.results.artists?.data.isEmpty == true)
+        #expect(response.results.artists?.next == nil)
+
+        // Search answers are never served from the session cache.
+        _ = try await service.searchCatalog(
+            query: "爱情",
+            songs: SearchPageWindow(count: 25, offset: 50),
+            albums: SearchPageWindow(count: 2),
+            artists: .none,
+        )
+        #expect(counter.value("search3") == 2)
+    }
+
+    @Test
+    func `an empty query is not sent`() async {
+        let service = HostRoutedURLProtocol.makeService { _ in try Reply.ok([:]) }
+        await #expect(throws: APIError.self) {
+            try await service.searchCatalog(query: "  ", songs: SearchPageWindow(count: 5), albums: .none, artists: .none)
+        }
+    }
+}

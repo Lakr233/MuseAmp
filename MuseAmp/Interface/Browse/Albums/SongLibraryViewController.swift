@@ -13,8 +13,6 @@ final class SongLibraryViewController: LibraryListViewController {
 
     var albums: [AlbumGroup] = []
     var albumsByID: [String: AlbumGroup] = [:]
-    var filteredTracks: [AudioTrackRecord] = []
-    var tracksByID: [String: AudioTrackRecord] = [:]
     var sortOption: SortOption = AppPreferences.storedSortOption(
         forKey: AppPreferences.libraryAlbumSortOptionKey,
         defaultValue: .album,
@@ -29,6 +27,7 @@ final class SongLibraryViewController: LibraryListViewController {
         viewController: self,
         importer: environment.audioFileImporter,
     )
+    lazy var albumMenuProvider = AlbumContextMenuProvider(environment: environment, menus: menus)
     lazy var importButton = UIBarButtonItem(
         image: UIImage(systemName: "plus"),
         primaryAction: UIAction { [weak self] _ in
@@ -43,7 +42,6 @@ final class SongLibraryViewController: LibraryListViewController {
                 emptyIcon: "square.stack.fill",
                 emptyTitle: String(localized: "No Albums Yet"),
                 emptySubtitle: String(localized: "Albums you save will appear here"),
-                searchPlaceholder: String(localized: "Search Local Library"),
                 estimatedRowHeight: 76,
                 menuAccessibilityLabel: String(localized: "Library Actions"),
                 observesLibraryNotifications: true,
@@ -60,7 +58,6 @@ final class SongLibraryViewController: LibraryListViewController {
 
     override func configureTableCells() {
         tableView.register(AmMediaCell.self, forCellReuseIdentifier: AmMediaCell.reuseID)
-        tableView.register(AmSongCell.self, forCellReuseIdentifier: AmSongCell.reuseID)
     }
 
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
@@ -78,62 +75,12 @@ final class SongLibraryViewController: LibraryListViewController {
             )
             cell.loadArtwork(url: environment.paths.cachedArtworkURL(for: artworkTrackID))
             return cell
-
-        case let .searchResult(trackID):
-            let cell = tableView.dequeueReusableCell(withIdentifier: AmSongCell.reuseID, for: indexPath) as! AmSongCell
-            guard let track = tracksByID[trackID] else { return cell }
-            cell.configure(content: SongRowContent(
-                audioTrack: track,
-                artworkURL: environment.paths.cachedArtworkURL(for: track.trackID),
-            ))
-            cell.applySearchHighlight(
-                title: track.title.sanitizedTrackTitle,
-                subtitle: [track.artistName, track.albumTitle].joinedForDisplay,
-                query: currentQuery,
-                subtitleColor: .secondaryLabel,
-            )
-            return cell
         }
     }
 
     override func reloadContent(animatingDifferences: Bool?) {
         guard albumsNeedReload else { return }
         reloadAlbums(animatingDifferences: animatingDifferences)
-    }
-
-    override func handleSearchQueryChange(_ query: String, debounce: Bool, animatingDifferences: Bool?) {
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else {
-            cancelSearchTasks()
-            currentQuery = ""
-            filteredTracks = []
-            tracksByID = [:]
-            applyAlbumsSnapshot(animatingDifferences: animatingDifferences)
-            return
-        }
-
-        let db = environment.libraryDatabase
-        scheduleSearch(
-            query: query,
-            debounce: debounce,
-            perform: {
-                do {
-                    return try db.searchTracks(query: query)
-                } catch {
-                    AppLog.error("SongLibraryViewController", "searchTracks failed: \(error)")
-                    return []
-                }
-            },
-            apply: { [weak self] results in
-                guard let self else { return }
-                filteredTracks = results
-                tracksByID = Dictionary(uniqueKeysWithValues: results.map { ($0.trackID, $0) })
-                applyListSnapshot(
-                    section: .searchResults,
-                    items: results.map { .searchResult($0.trackID) },
-                    animatingDifferences: animatingDifferences,
-                )
-            },
-        )
     }
 
     override func makePrimaryMenu() -> UIMenu {
@@ -179,8 +126,6 @@ final class SongLibraryViewController: LibraryListViewController {
             case let .primary(albumID):
                 guard let artworkTrackID = albumsByID[albumID]?.artworkTrackID else { return false }
                 return trackIDs.contains(artworkTrackID)
-            case let .searchResult(trackID):
-                return trackIDs.contains(trackID)
             }
         }
     }
@@ -228,16 +173,11 @@ final class SongLibraryViewController: LibraryListViewController {
             return .primary(album.id)
         }
 
-        if isSearchActive {
-            handleSearchQueryChange(currentQuery, debounce: false, animatingDifferences: animatingDifferences)
-        } else {
-            applyAlbumsSnapshot(animatingDifferences: animatingDifferences, reconfiguring: changedAlbumIDs)
-        }
+        applyAlbumsSnapshot(animatingDifferences: animatingDifferences, reconfiguring: changedAlbumIDs)
     }
 
     func applyAlbumsSnapshot(animatingDifferences: Bool? = nil, reconfiguring: [LibraryListItem] = []) {
         applyListSnapshot(
-            section: .items,
             items: albums.map { .primary($0.id) },
             reconfiguring: reconfiguring,
             animatingDifferences: animatingDifferences,

@@ -6,6 +6,7 @@
 //
 
 import Combine
+import ConfigurableKit
 import Foundation
 import MuseAmpDatabaseKit
 
@@ -33,6 +34,8 @@ final class AppEnvironment {
     let playlistCoverUpdateNotifier: PlaylistCoverUpdateNotifier
     let trackArtworkRepairService: TrackArtworkRepairService
     let screenAwakeCoordinator: ScreenAwakeCoordinator
+    let searchEngine: LibrarySearchEngine
+    let searchSession: SearchSession
 
     private var cancellables: Set<AnyCancellable> = []
     /// Serial, so title refreshes for consecutive batches never overlap.
@@ -124,6 +127,18 @@ final class AppEnvironment {
             paths: paths,
             apiClient: apiClient,
         )
+        searchEngine = LibrarySearchEngine(source: DatabaseLibrarySearchSource(databaseManager: databaseManager))
+        searchSession = SearchSession(
+            engine: searchEngine,
+            apiClient: apiClient,
+            availability: serverAvailability,
+            history: SearchHistoryStore(),
+            catalogCache: CatalogMetadataSearchCache(cache: databaseManager.catalogCache, apiClient: apiClient),
+            titleSettingChanges: ConfigurableKit.publisher(forKey: AppPreferences.cleanSongTitleKey, type: Bool.self)
+                .dropFirst()
+                .map { _ in () }
+                .eraseToAnyPublisher(),
+        )
 
         refreshTrackTitleSanitizer()
         observeLibraryChanges()
@@ -165,6 +180,9 @@ final class AppEnvironment {
     }
 
     private func handleLibraryChange(_ change: LibraryChange) {
+        // Every batch, playlists and lyrics included; the engine drops what
+        // it has not indexed.
+        searchEngine.handle(change)
         if !change.artworkTrackIDs.isEmpty {
             NotificationCenter.default.post(
                 name: .artworkDidUpdate,

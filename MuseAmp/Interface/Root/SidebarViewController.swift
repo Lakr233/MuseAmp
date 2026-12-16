@@ -39,9 +39,6 @@ final class SidebarViewController: UIViewController {
     /// A tap on a row, the selected row included. The owner decides what
     /// to show and reports it back through `selectItem(_:)`.
     var onItemTapped: (SidebarItem) -> Void = { _ in }
-    /// Asks the owner to show another destination because the selected one
-    /// is gone, such as Search after the server is removed.
-    var onFallbackDestination: (RootDestination) -> Void = { _ in }
     var onPlaylistsDidReload: ([UUID]) -> Void = { _ in }
     var onImportPlaylistRequested: () -> Void = {}
 
@@ -120,9 +117,8 @@ final class SidebarViewController: UIViewController {
         }
     }
 
-    /// Sections are looked up by position in the current snapshot: the
-    /// Search section is left out when no server is configured, so a
-    /// section's position is not its raw value.
+    /// Sections are looked up in the current snapshot, so the headers follow
+    /// the sections that are shown.
     nonisolated static func headerMode(
         forSectionAt sectionIndex: Int,
         in sections: [SidebarSection],
@@ -195,10 +191,8 @@ final class SidebarViewController: UIViewController {
     private func buildSnapshot() -> NSDiffableDataSourceSnapshot<SidebarSection, SidebarItem> {
         var snapshot = NSDiffableDataSourceSnapshot<SidebarSection, SidebarItem>()
 
-        if isSearchAvailable {
-            snapshot.appendSections([.navigation])
-            snapshot.appendItems([.destination(.search)], toSection: .navigation)
-        }
+        snapshot.appendSections([.navigation])
+        snapshot.appendItems([.destination(.search)], toSection: .navigation)
 
         snapshot.appendSections([.library])
         var libraryItems: [SidebarItem] = [
@@ -246,9 +240,6 @@ final class SidebarViewController: UIViewController {
             else { return }
             self?.reconfigurePlaylistItems(Set(playlistIDs))
         }
-        observe(.serverConfigurationDidChange) { [weak self] _ in
-            self?.handleDestinationAvailabilityDidChange()
-        }
     }
 
     private func observe(_ name: Notification.Name, handler: @escaping @MainActor (Notification) -> Void) {
@@ -271,23 +262,14 @@ final class SidebarViewController: UIViewController {
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.handleDestinationAvailabilityDidChange()
+                self?.handleDownloadsAvailabilityDidChange()
             }
             .store(in: &cancellables)
     }
 
-    private func handleDestinationAvailabilityDidChange() {
-        let fallbackDestination = Self.fallbackDestination(
-            for: selectedDestination,
-            isPlaylistSelected: selectedPlaylistID != nil,
-            isSearchAvailable: isSearchAvailable,
-        )
+    private func handleDownloadsAvailabilityDidChange() {
         dataSource.apply(buildSnapshot(), animatingDifferences: true) { [weak self] in
-            guard let self else { return }
-            if let fallbackDestination {
-                onFallbackDestination(fallbackDestination)
-            }
-            highlightSelection()
+            self?.highlightSelection()
         }
     }
 
@@ -334,10 +316,6 @@ final class SidebarViewController: UIViewController {
         return listed
     }
 
-    private var isSearchAvailable: Bool {
-        AppPreferences.currentSubsonicConfiguration != nil
-    }
-
     private var isDownloadsListed: Bool {
         Self.isDownloadsListed(
             hasDownloadTasks: !environment.downloadManager.tasksPublisher.value.isEmpty,
@@ -351,22 +329,6 @@ final class SidebarViewController: UIViewController {
     /// selected.
     nonisolated static func isDownloadsListed(hasDownloadTasks: Bool, selection: SidebarItem) -> Bool {
         hasDownloadTasks || selection == .destination(.downloads)
-    }
-
-    /// The page to show when the selected sidebar item goes away: Search
-    /// falls back to Albums. Downloads never goes away while it is open.
-    nonisolated static func fallbackDestination(
-        for selectedDestination: RootDestination,
-        isPlaylistSelected: Bool,
-        isSearchAvailable: Bool,
-    ) -> RootDestination? {
-        guard !isPlaylistSelected else { return nil }
-        switch selectedDestination {
-        case .search where !isSearchAvailable:
-            return .albums
-        default:
-            return nil
-        }
     }
 
     // MARK: - Selection

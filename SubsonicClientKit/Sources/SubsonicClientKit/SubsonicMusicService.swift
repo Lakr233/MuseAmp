@@ -72,6 +72,32 @@ public final class SubsonicMusicService: Sendable {
         }
     }
 
+    /// Songs, albums and artists in one `search3` request. Every list in the
+    /// answer is present (possibly empty); a list is "more may follow" when
+    /// it filled its window. Answers are never cached: search results go
+    /// stale, and the app keeps the metadata it needs itself.
+    public func searchCatalog(
+        query: String,
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
+    ) async throws -> SearchResponse {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedQuery.isEmpty == false else {
+            throw APIError.invalidRequest
+        }
+        let endpoint = SubsonicEndpoint.searchCatalog(query: trimmedQuery, songs: songs, albums: albums, artists: artists)
+        return try await perform(endpoint, cache: nil) { (payload: SubsonicSearchResultPayload) in
+            Self.mapCatalogSearchResponse(
+                payload.searchResult,
+                songs: songs,
+                albums: albums,
+                artists: artists,
+                artworkBuilder: self.artworkTemplateURL,
+            )
+        }
+    }
+
     /// `bypassCache` sends a new request even when a response is cached
     /// (a refresh), but still shares a request already in flight. The new
     /// response replaces the cached one; a failure leaves it in place.
@@ -408,6 +434,39 @@ private extension SubsonicMusicService {
                 },
                 albums: mapList(result.albums, target: .album) { mapAlbum($0, artworkBuilder: artworkBuilder) },
                 artists: mapList(result.artists, target: .artist) { mapArtist($0, artworkBuilder: artworkBuilder) },
+            ),
+        )
+    }
+
+    static func mapCatalogSearchResponse(
+        _ result: SubsonicSearchResult?,
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
+        artworkBuilder: ArtworkBuilder,
+    ) -> SearchResponse {
+        let result = result ?? SubsonicSearchResult(songs: [], albums: [], artists: [])
+
+        func mapList<Raw, Mapped: Sendable>(
+            _ items: [Raw],
+            window: SearchPageWindow,
+            transform: (Raw) -> Mapped,
+        ) -> ResourceList<Mapped> {
+            let isFull = window.count > 0 && items.count >= window.count
+            return ResourceList(
+                href: nil,
+                next: isFull ? "offset:\(window.offset + items.count)" : nil,
+                data: items.map(transform),
+            )
+        }
+
+        return SearchResponse(
+            results: SearchResults(
+                songs: mapList(result.songs, window: songs) {
+                    mapSong($0, coverArtID: $0.coverArt, artworkBuilder: artworkBuilder)
+                },
+                albums: mapList(result.albums, window: albums) { mapAlbum($0, artworkBuilder: artworkBuilder) },
+                artists: mapList(result.artists, window: artists) { mapArtist($0, artworkBuilder: artworkBuilder) },
             ),
         )
     }

@@ -197,18 +197,7 @@ struct MainControllerTests {
 
 struct SidebarHeaderModeTests {
     @Test
-    func `Library and Playlists get headers when Search is hidden`() {
-        let sections: [SidebarSection] = [.library, .playlists, .settings]
-
-        let modes = sections.indices.map {
-            SidebarViewController.headerMode(forSectionAt: $0, in: sections)
-        }
-
-        #expect(modes == [.supplementary, .supplementary, .none])
-    }
-
-    @Test
-    func `Library and Playlists get headers when Search is shown`() {
+    func `Only Library and Playlists get headers`() {
         let sections: [SidebarSection] = [.navigation, .library, .playlists, .settings]
 
         let modes = sections.indices.map {
@@ -222,47 +211,5 @@ struct SidebarHeaderModeTests {
     func `Sections outside the snapshot get no header`() {
         #expect(SidebarViewController.headerMode(forSectionAt: 0, in: []) == .none)
         #expect(SidebarViewController.headerMode(forSectionAt: 4, in: [.library]) == .none)
-    }
-}
-
-struct SidebarFallbackDestinationTests {
-    @Test
-    func `An open Downloads page stays when the queue empties`() {
-        let fallback = SidebarViewController.fallbackDestination(
-            for: .downloads,
-            isPlaylistSelected: false,
-            isSearchAvailable: true,
-        )
-        #expect(fallback == nil)
-    }
-
-    @Test
-    func `Unavailable Search falls back to Albums`() {
-        let fallback = SidebarViewController.fallbackDestination(
-            for: .search,
-            isPlaylistSelected: false,
-            isSearchAvailable: false,
-        )
-        #expect(fallback == .albums)
-    }
-
-    @Test
-    func `Available or unaffected selections stay put`() {
-        #expect(SidebarViewController.fallbackDestination(
-            for: .search, isPlaylistSelected: false, isSearchAvailable: true,
-        ) == nil)
-        #expect(SidebarViewController.fallbackDestination(
-            for: .albums, isPlaylistSelected: false, isSearchAvailable: false,
-        ) == nil)
-    }
-
-    @Test
-    func `A selected playlist is kept when Search goes away`() {
-        let fallback = SidebarViewController.fallbackDestination(
-            for: .search,
-            isPlaylistSelected: true,
-            isSearchAvailable: false,
-        )
-        #expect(fallback == nil)
     }
 }

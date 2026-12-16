@@ -1835,6 +1835,36 @@ def rule_no_adhoc_concurrency_boxes(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_test_waits_allow_ci_load(ctx: RepoContext) -> list[Violation]:
+    # CI runs the whole app suite in parallel on three cores, where a wait for
+    # a background result can take well over 15 seconds. The shared waitUntil
+    # helpers allow 30 seconds for that; shorter limits failed CI three times
+    # (album page waits, the Now Playing palette, the search session).
+    patterns = (
+        re.compile(
+            r"\bwaitUntil\s*\((?:[^()]|\([^()]*\))*?\btimeout:\s*(?:\.seconds\(\s*)?(\d+(?:\.\d+)?)"
+        ),
+        re.compile(r"\bdeadline\s*=\s*Date\(\)\.addingTimeInterval\(\s*(\d+(?:\.\d+)?)\s*\)"),
+        re.compile(r"\bdeadline\s*=\s*ContinuousClock\.now\s*\+\s*\.seconds\(\s*(\d+(?:\.\d+)?)\s*\)"),
+        re.compile(r"\.wait\(\s*timeout:\s*\.now\(\)\s*\+\s*(\d+(?:\.\d+)?)\s*\)"),
+    )
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpTests"):
+        st = ctx.swift(rel_path)
+        for pat in patterns:
+            for m in pat.finditer(st.code_only):
+                if float(m.group(1)) < 30:
+                    violations.append(
+                        Violation(
+                            "test-waits-allow-ci-load",
+                            rel_path,
+                            st.line_of(m.start()),
+                            "Let a test wait up to 30 seconds (or use the shared waitUntil default); CI runs the suite in parallel on three cores.",
+                        )
+                    )
+    return violations
+
+
 def rule_no_optional_cooldown_date(ctx: RepoContext) -> list[Violation]:
     return check_regex_on_swift(
         ctx,
@@ -2172,6 +2202,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-visual-state-in-viewwillappear", rule_no_visual_state_in_viewwillappear),
     ("no-adhoc-concurrency-boxes", rule_no_adhoc_concurrency_boxes),
     ("no-optional-cooldown-date", rule_no_optional_cooldown_date),
+    ("test-waits-allow-ci-load", rule_test_waits_allow_ci_load),
     ("no-date-ge-le", rule_no_date_ge_le),
     ("no-sensitive-applog", rule_no_sensitive_applog),
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
@@ -2526,6 +2557,14 @@ def run_self_test() -> int:
 
     check("box-bad", "no-adhoc-concurrency-boxes", {"MuseAmp/A.swift": "final class MyBox: @unchecked Sendable {}\n"}, True)
     check("cooldown-bad", "no-optional-cooldown-date", {"MuseAmp/A.swift": "var lastTapDate: Date?\n"}, True)
+    check("wait-short-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "try await waitUntil(timeout: 15, done)\n"}, True)
+    check("wait-short-duration-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "await waitUntil(\"x\", timeout: .seconds(5)) { f(a) }\n"}, True)
+    check("wait-default-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "try await waitUntil(colors(of: v) != idle)\nfunc waitUntil(timeout: TimeInterval = 30, _ c: () -> Bool) {}\n"}, False)
+    check("wait-long-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "await waitUntil(timeout: 60) { done }\n"}, False)
+    check("wait-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(10)\n"}, True)
+    check("wait-clock-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = ContinuousClock.now + .seconds(5)\n"}, True)
+    check("wait-semaphore-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "_ = opened.wait(timeout: .now() + 10)\n"}, True)
+    check("wait-deadline-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(30)\nlet stale = Date().addingTimeInterval(-3600)\nlet deadline2 = Date().addingTimeInterval(timeout)\n"}, False)
 
     start_site_ok = (
         "func startEngine() {\n"

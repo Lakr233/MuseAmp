@@ -87,8 +87,6 @@ struct SidebarNavigationTests {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let sidebar = SidebarViewController(environment: environment)
-        var fallbacks: [RootDestination] = []
-        sidebar.onFallbackDestination = { fallbacks.append($0) }
         sidebar.loadViewIfNeeded()
 
         environment.downloadManager.tasksPublisher.send([makeDownloadTask()])
@@ -98,7 +96,7 @@ struct SidebarNavigationTests {
 
         environment.downloadManager.tasksPublisher.send([])
         try await Task.sleep(for: .milliseconds(200))
-        #expect(fallbacks.isEmpty)
+        #expect(sidebar.selectedDestination == .downloads)
         #expect(sidebar.listedItems.contains(.destination(.downloads)))
 
         sidebar.selectItem(.destination(.albums))
