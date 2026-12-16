@@ -29,18 +29,6 @@ struct RootNavigationStateTests {
     }
 
     @Test
-    func `The sidebar's Downloads entry is the Settings section with its page`() {
-        let (section, state) = RootNavigationState.section(
-            forSidebarDestination: .downloads,
-            rootScroll: .distanceFromTop(10),
-            pages: [],
-        )
-        #expect(section == .settings)
-        #expect(state.pages.map(\.route) == [.downloads])
-        #expect(state.pages.first?.scroll == .distanceFromTop(10))
-    }
-
-    @Test
     func `Other sections keep their pages in the matching sidebar destination`() {
         let state = SectionNavigationState(rootScroll: nil, pages: [Self.album])
         for section in [RootDestination.albums, .songs, .search, .playlistList] {
@@ -70,7 +58,7 @@ struct RouteReplayTests {
             RoutedPage(route: .album(makeAlbumRoute(id: "al-1")), scroll: nil),
             RoutedPage(route: .album(makeAlbumRoute(id: "al-3")), scroll: nil),
         ])
-        RouteReplay.replay(state, on: navigationController, environment: environment, scrollRestoration: .loadedPagesOnly)
+        RouteReplay.replay(state, on: navigationController, environment: environment, isOnScreen: false)
 
         let stack = navigationController.viewControllers
         #expect(stack.count == 3)
@@ -151,15 +139,9 @@ struct RouteReplayTests {
             LibraryRoutePages.makePage(for: route, environment: environment) as? ArtistDetailViewController,
         )
         #expect(rebuilt.reference == reference)
-
+        // The fold tests rebuild an artist's songs page from this route.
         let songs = SongsViewController(environment: environment, artist: reference)
-        let songsRoute = try #require(LibraryRoutePages.route(of: songs))
-        #expect(songsRoute == .artistSongs(reference))
-        let rebuiltSongs = try #require(
-            LibraryRoutePages.makePage(for: songsRoute, environment: environment) as? SongsViewController,
-        )
-        #expect(rebuiltSongs.artist == reference)
-
+        #expect(LibraryRoutePages.route(of: songs) == .artistSongs(reference))
         #expect(LibraryRoutePages.route(of: SongsViewController(environment: environment)) == nil)
 
         // A spelling or an ID the page learned later keeps it the same page.
@@ -170,13 +152,17 @@ struct RouteReplayTests {
     }
 
     @Test
-    func `A scrolled list keeps the same row at the top at another width`() throws {
+    func `A list at its top stays there, and a scrolled one keeps the same row at the top at another width`() throws {
         let page = RowsViewController(rowHeight: 44, rowCount: 100)
         let navigationController = UINavigationController(rootViewController: page)
         navigationController.view.frame = CGRect(x: 0, y: 0, width: 400, height: 700)
         navigationController.view.layoutIfNeeded()
         let tableView = page.tableView
         let top = tableView.adjustedContentInset.top
+        let atTop = try #require(ScrollPositionKeeper.capture(in: page))
+        #expect(atTop == .distanceFromTop(0))
+        #expect(ScrollPositionKeeper.targetOffset(for: atTop, in: tableView)?.y == -top)
+
         tableView.contentOffset.y = 20 * 44 + 10 - top
         tableView.layoutIfNeeded()
 
@@ -189,19 +175,6 @@ struct RouteReplayTests {
         navigationController.view.layoutIfNeeded()
         let target = try #require(ScrollPositionKeeper.targetOffset(for: position, in: tableView))
         #expect(target.y == 20 * 60 + 10 - tableView.adjustedContentInset.top)
-    }
-
-    @Test
-    func `A list at its top stays at the top`() throws {
-        let page = RowsViewController(rowHeight: 44, rowCount: 100)
-        let navigationController = UINavigationController(rootViewController: page)
-        navigationController.view.frame = CGRect(x: 0, y: 0, width: 400, height: 700)
-        navigationController.view.layoutIfNeeded()
-
-        let position = try #require(ScrollPositionKeeper.capture(in: page))
-        #expect(position == .distanceFromTop(0))
-        let target = try #require(ScrollPositionKeeper.targetOffset(for: position, in: page.tableView))
-        #expect(target.y == -page.tableView.adjustedContentInset.top)
     }
 
     @Test
@@ -281,30 +254,6 @@ struct RootSwapNavigationTests {
         #expect(mainController.selectedDestination == .songs)
         #expect(sidebarSongs.viewControllers.count == 2)
         #expect(sidebarSongs.topViewController === albumPage)
-    }
-
-    @Test
-    func `An album pushed in a tab opens in the sidebar layout`() throws {
-        let sandbox = TestLibrarySandbox()
-        let environment = sandbox.makeEnvironment()
-        let mainController = MainController(environment: environment)
-        mainController.loadViewIfNeeded()
-
-        mainController.transitionToMode(.compact)
-        let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
-        tabBar.selectRootDestination(.albums)
-        let tabAlbums = try #require(tabBar.navigationController(for: .albums, creating: true))
-        tabAlbums.pushViewController(
-            makeAlbumPage(id: "al-9", environment: environment),
-            animated: false,
-        )
-
-        mainController.transitionToMode(.relaxed)
-        #expect(mainController.selectedDestination == .albums)
-        #expect(mainController.selectedPlaylistID == nil)
-        let sidebarAlbums = mainController.contentNavigationController(for: .albums)
-        let rebuilt = try #require(sidebarAlbums.topViewController as? AlbumDetailViewController)
-        #expect(rebuilt.album.id == "al-9")
     }
 
     @Test
@@ -419,7 +368,7 @@ struct RootSwapNavigationTests {
         var state = RootNavigationState(selectedSection: section)
         state.sections[section] = downloads
         let sheetState = try #require(state.settingsSheetState)
-        #expect(sheetState.pages.map(\.route) == [.downloads])
+        #expect(sheetState.pages == [RoutedPage(route: .downloads, scroll: .distanceFromTop(10))])
         #expect(RootNavigationState(selectedSection: .songs).settingsSheetState == nil)
 
         let sandbox = TestLibrarySandbox()
@@ -510,7 +459,7 @@ private func makeAlbum(id: String) -> CatalogAlbum {
 }
 
 @MainActor
-private func makeAlbumPage(id: String, environment: AppEnvironment) -> AlbumDetailViewController {
+func makeAlbumPage(id: String, environment: AppEnvironment) -> AlbumDetailViewController {
     AlbumDetailViewController(reference: AlbumReference(album: makeAlbum(id: id)), environment: environment)
 }
 

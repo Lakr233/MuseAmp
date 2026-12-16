@@ -66,7 +66,7 @@ extension MainController {
                 sectionState,
                 on: navigationController,
                 environment: environment,
-                scrollRestoration: .loadedPagesOnly,
+                isOnScreen: false,
             )
         }
 
@@ -75,7 +75,12 @@ extension MainController {
         case let .playlist(playlistID, sectionState)
             where environment.playlistStore.playlist(for: playlistID) != nil:
             selectedPlaylistID = playlistID
-            replayOnScreen(sectionState, on: playlistNavigationController(for: playlistID))
+            RouteReplay.replay(
+                sectionState,
+                on: playlistNavigationController(for: playlistID),
+                environment: environment,
+                isOnScreen: true,
+            )
         case .playlist:
             showSidebarDestination(.playlistList, state: SectionNavigationState())
         case let .destination(destination, sectionState):
@@ -86,15 +91,11 @@ extension MainController {
     private func showSidebarDestination(_ destination: RootDestination, state: SectionNavigationState) {
         selectedPlaylistID = nil
         selectedDestination = destination
-        replayOnScreen(state, on: contentNavigationController(for: destination))
-    }
-
-    private func replayOnScreen(_ state: SectionNavigationState, on navigationController: UINavigationController) {
         RouteReplay.replay(
             state,
-            on: navigationController,
+            on: contentNavigationController(for: destination),
             environment: environment,
-            scrollRestoration: .allPages,
+            isOnScreen: true,
         )
     }
 
