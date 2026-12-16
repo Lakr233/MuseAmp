@@ -624,10 +624,19 @@ final class SearchViewController: UIViewController {
 
     // MARK: - Position
 
+    /// The lists end above the keyboard, or else clear of the bottom edge
+    /// effect, like the other lists of the app.
     private func updateContentInsets() {
         let keyboardHeight = max(0, keyboardSpacer.frame.height - view.safeAreaInsets.bottom)
-        setInsets(of: resultsTableView, top: scopeBar.bounds.height, bottom: keyboardHeight)
-        setInsets(of: historyTableView, top: 0, bottom: keyboardHeight)
+        var bottom = keyboardHeight
+        if #available(iOS 26.0, *) {
+            bottom = max(bottom, UIScrollView.softEdgeClearance(
+                safeAreaBottom: view.safeAreaInsets.bottom,
+                isInTabBarController: tabBarController != nil,
+            ))
+        }
+        setInsets(of: resultsTableView, top: scopeBar.bounds.height, bottom: bottom)
+        setInsets(of: historyTableView, top: 0, bottom: bottom)
         setInsets(of: messageView, top: presented.query == nil ? 0 : scopeBar.bounds.height, bottom: keyboardHeight)
     }
 
