@@ -495,14 +495,14 @@ public actor CatalogMetadataCache {
             )
             rows.append(contentsOf: found)
         }
-        return rows.filter { !isExpiredNotFound(state: $0.stateValue, fetchedAt: $0.fetchedAtValue) }
+        return rows.filter { !isExpiredNotFound(state: $0.state, fetchedAt: $0.fetchedAt) }
     }
 
     /// Rewrites `accessed_at` for rows read now, at most once per
     /// `accessTouchInterval`.
     func touch<Row: CatalogServerScopedRow>(_ db: WCDBSwift.Database, rows: [Row], server: CatalogServerKey) throws {
         let now = clock().timeIntervalSince1970
-        let stale = rows.filter { now - $0.accessedAtValue > limits.accessTouchInterval }.map(\.idValue)
+        let stale = rows.filter { now - $0.accessedAt > limits.accessTouchInterval }.map(\.idValue)
         for chunk in QueryChunking.chunks(of: stale) {
             try db.update(
                 table: Row.tableName,
@@ -676,129 +676,71 @@ struct CatalogRowCounts: Equatable {
 }
 
 /// What the generic read, touch and eviction helpers need from a row.
-protocol CatalogServerScopedRow: TableDecodable {
+protocol CatalogServerScopedRow: TableDecodable where CodingKeys: CatalogScopedColumns {
     static var tableName: String { get }
-    static var serverKeyProperty: Property { get }
     static var idProperty: Property { get }
-    static var accessedAtProperty: Property { get }
-    static var stateProperty: Property { get }
-    static var fetchedAtProperty: Property { get }
     var idValue: String { get }
-    var accessedAtValue: Double { get }
-    var stateValue: Int { get }
-    var fetchedAtValue: Double? { get }
+    var accessedAt: Double { get }
+    var state: Int { get }
+    var fetchedAt: Double? { get }
 }
 
-extension CatalogAlbumRow: CatalogServerScopedRow {
+/// Columns the album, song and artist rows share by name.
+protocol CatalogScopedColumns: CodingTableKey {
+    static var serverKey: Self { get }
+    static var accessedAt: Self { get }
+    static var state: Self { get }
+    static var fetchedAt: Self { get }
+}
+
+extension CatalogServerScopedRow {
     static var serverKeyProperty: Property {
-        Properties.serverKey.asProperty()
-    }
-
-    static var stateProperty: Property {
-        Properties.state.asProperty()
-    }
-
-    static var fetchedAtProperty: Property {
-        Properties.fetchedAt.asProperty()
-    }
-
-    static var idProperty: Property {
-        Properties.albumID.asProperty()
+        CodingKeys.serverKey.asProperty()
     }
 
     static var accessedAtProperty: Property {
-        Properties.accessedAt.asProperty()
+        CodingKeys.accessedAt.asProperty()
+    }
+
+    static var stateProperty: Property {
+        CodingKeys.state.asProperty()
+    }
+
+    static var fetchedAtProperty: Property {
+        CodingKeys.fetchedAt.asProperty()
+    }
+}
+
+extension CatalogAlbumRow: CatalogServerScopedRow {
+    static var idProperty: Property {
+        Properties.albumID.asProperty()
     }
 
     var idValue: String {
         albumID
     }
-
-    var accessedAtValue: Double {
-        accessedAt
-    }
-
-    var stateValue: Int {
-        state
-    }
-
-    var fetchedAtValue: Double? {
-        fetchedAt
-    }
 }
 
 extension CatalogSongRow: CatalogServerScopedRow {
-    static var serverKeyProperty: Property {
-        Properties.serverKey.asProperty()
-    }
-
-    static var stateProperty: Property {
-        Properties.state.asProperty()
-    }
-
-    static var fetchedAtProperty: Property {
-        Properties.fetchedAt.asProperty()
-    }
-
     static var idProperty: Property {
         Properties.songID.asProperty()
-    }
-
-    static var accessedAtProperty: Property {
-        Properties.accessedAt.asProperty()
     }
 
     var idValue: String {
         songID
     }
-
-    var accessedAtValue: Double {
-        accessedAt
-    }
-
-    var stateValue: Int {
-        state
-    }
-
-    var fetchedAtValue: Double? {
-        fetchedAt
-    }
 }
 
 extension CatalogArtistRow: CatalogServerScopedRow {
-    static var serverKeyProperty: Property {
-        Properties.serverKey.asProperty()
-    }
-
-    static var stateProperty: Property {
-        Properties.state.asProperty()
-    }
-
-    static var fetchedAtProperty: Property {
-        Properties.fetchedAt.asProperty()
-    }
-
     static var idProperty: Property {
         Properties.artistID.asProperty()
-    }
-
-    static var accessedAtProperty: Property {
-        Properties.accessedAt.asProperty()
     }
 
     var idValue: String {
         artistID
     }
-
-    var accessedAtValue: Double {
-        accessedAt
-    }
-
-    var stateValue: Int {
-        state
-    }
-
-    var fetchedAtValue: Double? {
-        fetchedAt
-    }
 }
+
+extension CatalogAlbumRow.CodingKeys: CatalogScopedColumns {}
+extension CatalogSongRow.CodingKeys: CatalogScopedColumns {}
+extension CatalogArtistRow.CodingKeys: CatalogScopedColumns {}
