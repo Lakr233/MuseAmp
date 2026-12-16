@@ -6,9 +6,12 @@
 //
 
 public extension MusicPlayer {
+    /// Skips to the next item. On the last item it wraps to the start unless
+    /// repeat is off: with Repeat One an explicit skip leaves the loop of the
+    /// current song, and Repeat One stays on for the song it lands on.
     func next() {
         log(.info, "next requested current=\(describe(item: currentItem))")
-        guard !advanceToNext(reason: .userNext) else {
+        guard !advanceToNext(reason: .userNext, wrapsAtEnd: nextWrapsAtEnd) else {
             return
         }
         if repeatMode == .off {
@@ -101,5 +104,12 @@ public extension MusicPlayer {
         preloadNextItem()
         delegate?.musicPlayer(self, didChangeQueue: queue)
         log(.verbose, "queue after replaceUpcomingQueue \(describe(queue: queue))")
+    }
+}
+
+extension MusicPlayer {
+    /// An explicit Next wraps to the start whenever repeat is on.
+    var nextWrapsAtEnd: Bool {
+        repeatMode != .off
     }
 }

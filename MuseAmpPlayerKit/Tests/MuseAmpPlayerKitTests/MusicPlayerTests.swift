@@ -280,6 +280,41 @@ struct MusicPlayerTests {
         #expect(player.queue.totalCount == 0)
     }
 
+    @Test func `next on the last item with repeat one wraps to the first item and keeps repeat one`() {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        let delegate = MockDelegate()
+        player.delegate = delegate
+        let items = Self.makeItems(3)
+        player.startPlayback(items: items, startIndex: 2)
+        player.repeatMode = .track
+
+        player.next()
+
+        #expect(player.currentItem == items[0])
+        #expect(player.queue.nowPlaying == items[0])
+        #expect(player.queue.history.isEmpty)
+        #expect(player.queue.totalCount == 3)
+        #expect(player.repeatMode == .track)
+        #expect(player.state == .playing)
+        #expect(delegate.endOfQueueCalled == false)
+    }
+
+    @Test func `next on the last item with repeat all wraps to the first item`() {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+        let items = Self.makeItems(3)
+        player.startPlayback(items: items, startIndex: 2)
+        player.repeatMode = .queue
+
+        player.next()
+
+        #expect(player.currentItem == items[0])
+        #expect(player.queue.nowPlaying == items[0])
+        #expect(player.queue.totalCount == 3)
+        #expect(player.state == .playing)
+    }
+
     @Test func `previous at queue start with repeat queue wraps to last track`() {
         let engine = MockAudioPlaybackEngine()
         engine.mockCurrentTime = .zero

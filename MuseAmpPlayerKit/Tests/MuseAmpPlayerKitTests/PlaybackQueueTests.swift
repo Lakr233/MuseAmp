@@ -53,7 +53,7 @@ struct PlaybackQueueTests {
         #expect(queue.history == [items[0]])
     }
 
-    @Test func `advance when exhausted and repeat off returns nil`() {
+    @Test func `advance when exhausted and repeat off returns nil and leaves the queue unchanged`() {
         var queue = PlaybackQueue()
         let items = Self.makeItems(2)
         queue.load(items: items, startIndex: 0, shuffle: false)
@@ -61,6 +61,40 @@ struct PlaybackQueueTests {
         _ = queue.advance() // items[1]
         let result = queue.advance() // exhausted
         #expect(result == nil)
+        #expect(queue.currentIndex == 1)
+        #expect(queue.nowPlaying == items[1])
+        #expect(queue.history == [items[0]])
+    }
+
+    @Test func `advance when exhausted and repeat track returns nil and leaves the queue unchanged`() {
+        var queue = PlaybackQueue()
+        let items = Self.makeItems(3)
+        queue.load(items: items, startIndex: 2, shuffle: false)
+        queue.repeatMode = .track
+
+        let result = queue.advance()
+
+        #expect(result == nil)
+        #expect(queue.nowPlaying == items[2])
+        #expect(queue.history.isEmpty)
+        #expect(queue.upcoming.isEmpty)
+    }
+
+    @Test func `advance with wrapsAtEnd starts over from the first item`() {
+        var queue = PlaybackQueue()
+        let items = Self.makeItems(3)
+        queue.load(items: items, startIndex: 0, shuffle: false)
+        queue.repeatMode = .track
+        _ = queue.advance()
+        _ = queue.advance()
+
+        let result = queue.advance(wrapsAtEnd: true)
+
+        #expect(result == items[0])
+        #expect(queue.nowPlaying == items[0])
+        #expect(queue.history.isEmpty)
+        #expect(queue.upcoming == [items[1], items[2]])
+        #expect(queue.repeatMode == .track)
     }
 
     @Test func `advance when exhausted and repeat queue recycles to start`() {

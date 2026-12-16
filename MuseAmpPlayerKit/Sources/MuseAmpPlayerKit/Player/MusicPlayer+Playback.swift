@@ -92,8 +92,8 @@ public extension MusicPlayer {
 
     // MARK: - Internal
 
-    internal func advanceToNext(reason: TransitionReason) -> Bool {
-        guard let next = playbackQueue.advance() else {
+    internal func advanceToNext(reason: TransitionReason, wrapsAtEnd: Bool = false) -> Bool {
+        guard let next = playbackQueue.advance(wrapsAtEnd: wrapsAtEnd) else {
             return false
         }
         if engine.advanceToPreloadedItem() {
