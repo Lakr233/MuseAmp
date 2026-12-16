@@ -44,7 +44,8 @@ enum DatabaseRecovery {
     }
 
     /// Copies the files of the database at `url` into `Recovered/` while it
-    /// is closed. Returns the copied main file.
+    /// is closed. Returns the copied main file; throws when any file could
+    /// not be copied, so nothing destructive runs without the copy.
     static func keepCopy(_ url: URL, paths: LibraryPaths, logger: DatabaseLogger) throws -> URL {
         try copyOrMove(url, paths: paths, logger: logger, move: false)
     }
@@ -74,7 +75,7 @@ enum DatabaseRecovery {
             }
         }
         try database.close(onClosed: operation)
-        if let failure, move {
+        if let failure {
             throw failure
         }
         return mainTarget
@@ -169,6 +170,9 @@ enum DatabaseRecovery {
     }
 
     private static func retrieveState(url: URL, marker: URL, paths: LibraryPaths, logger: DatabaseLogger) throws -> StateOpenResult {
+        // Retrieval rewrites the file and an empty start deletes it: without
+        // a copy, leave the file alone and fail the launch, as before
+        // recovery existed. The next launch tries again.
         let kept = try keepCopy(url, paths: paths, logger: logger)
         logger.info("DatabaseRecovery", "kept a copy of the damaged state database as \(kept.lastPathComponent)")
         let database = WCDBSwift.Database(at: url.path)

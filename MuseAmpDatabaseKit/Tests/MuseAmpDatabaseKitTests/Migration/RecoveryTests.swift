@@ -157,6 +157,31 @@ struct RecoveryTests {
         #expect(try manager.allTracks().count == 157)
     }
 
+    /// Retrieval rebuilds the file in place and an empty start deletes it,
+    /// so neither may run before the damaged file is kept.
+    @Test
+    func `a damaged state database whose copy cannot be kept is left as it is`() async throws {
+        let fixture = try DatabaseIntegrityFixture()
+        defer { try? fixture.cleanup() }
+        try LibraryFixture.v1.install(into: fixture.paths)
+        try fixture.corruptHeader(of: fixture.paths.stateDatabaseURL)
+        let damagedBytes = try Data(contentsOf: fixture.paths.stateDatabaseURL)
+        // A Recovered folder that takes no files, as a full disk would.
+        let recovered = fixture.recoveredDirectory
+        try FileManager.default.createDirectory(at: recovered, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: recovered.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: recovered.path) }
+        guard !FileManager.default.isWritableFile(atPath: recovered.path) else {
+            return // Running as root: permissions cannot make the copy fail.
+        }
+
+        let manager = await fixture.makeManager()
+        await #expect(throws: (any Error).self) {
+            try await manager.initialize()
+        }
+        #expect(try Data(contentsOf: fixture.paths.stateDatabaseURL) == damagedBytes)
+    }
+
     @Test
     func `corruption seen at runtime is retrieved on the next launch`() async throws {
         let fixture = try DatabaseIntegrityFixture()
