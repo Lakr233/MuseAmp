@@ -233,8 +233,9 @@ private extension LibrarySearchEngine {
         resumeMetadataWaiters()
     }
 
-    /// Metadata first, so search can answer, then lyrics. The old snapshot
-    /// stays in use until the new one is ready.
+    /// Metadata first, so search can answer, then lyrics. A snapshot that
+    /// already has lyrics stays in use until the new one has them too
+    /// (SEARCH_DESIGN 4.3), so a rebuild never hides lyrics results.
     func build() async {
         let begin = Date()
         let metadata: LibrarySearchIndex
@@ -246,15 +247,19 @@ private extension LibrarySearchEngine {
             resumeMetadataWaiters()
             return
         }
-        index = metadata
-        displayLines = [:]
-        displayLinesOrder = []
+        if index.state != .ready {
+            index = metadata
+            displayLines = [:]
+            displayLinesOrder = []
+            updatesContinuation.yield(.metadataReady)
+        }
         resumeMetadataWaiters()
-        updatesContinuation.yield(.metadataReady)
         let metadataTime = Date().timeIntervalSince(begin)
 
         let withLyrics = await Self.loadLyrics(into: metadata, source: source)
         index = withLyrics
+        displayLines = [:]
+        displayLinesOrder = []
         updatesContinuation.yield(.ready)
         let lyricCount = withLyrics.tracks.count(where: { $0.lyrics != nil })
         AppLog.info(

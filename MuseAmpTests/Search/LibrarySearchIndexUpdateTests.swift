@@ -125,6 +125,27 @@ struct LibrarySearchIndexUpdateTests {
     }
 
     @Test
+    func `a rebuild keeps lyrics searchable until the new lyrics are read`() async throws {
+        let source = FakeLibrarySearchSource(
+            tracks: [searchTrack("t1", title: "Quiet")],
+            lyrics: ["t1": "[00:01.00]paper planes in the sky"],
+        )
+        let engine = await makeReadyEngine(source)
+        // Shown once, so the row's lines are in memory and need no read.
+        let before = try await engine.search(searchQuery("paper planes"), scope: .all)
+        #expect(before.rowIDs(.lyrics) == [.lyrics("t1")])
+        let gate = source.holdAllLyricsReads()
+        engine.handle(LibraryChange(isFullReload: true))
+        // The rebuild has read the titles again and waits on the lyrics.
+        #expect(await eventually { gate.isHolding })
+
+        let during = try await engine.search(searchQuery("paper planes"), scope: .all)
+        gate.open()
+        #expect(during.rowIDs(.lyrics) == [.lyrics("t1")])
+        #expect(during.indexState == .ready)
+    }
+
+    @Test
     func `removed lyrics stop matching`() async {
         let source = FakeLibrarySearchSource(
             tracks: [searchTrack("t1", title: "Quiet")],
