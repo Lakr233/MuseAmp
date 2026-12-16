@@ -6,6 +6,7 @@
 //
 
 import AVFoundation
+import Combine
 import Foundation
 import MuseAmpPlayerKit
 
@@ -50,7 +51,6 @@ extension PlaybackController {
         }
         let resolvedCurrentTime = resolvedSnapshotCurrentTime(
             explicitCurrentTime: currentTime,
-            state: player.state,
             currentTrack: currentTrack,
         )
         let nextSnapshot = PlaybackSnapshot(
@@ -58,7 +58,7 @@ extension PlaybackController {
             queue: orderedQueue,
             playerIndex: playerIndex,
             currentTime: resolvedCurrentTime,
-            duration: duration ?? player.duration,
+            duration: resolvedSnapshotDuration(explicitDuration: duration, currentTrack: currentTrack),
             repeatMode: player.repeatMode,
             shuffled: queue.shuffled,
             source: queueState.currentSource,
@@ -97,10 +97,12 @@ extension PlaybackController {
         let nextSnapshot = latestSnapshot.withTime(
             resolvedSnapshotCurrentTime(
                 explicitCurrentTime: currentTime,
-                state: latestSnapshot.state,
                 currentTrack: latestSnapshot.currentTrack,
             ),
-            duration: duration ?? player.duration,
+            duration: resolvedSnapshotDuration(
+                explicitDuration: duration,
+                currentTrack: latestSnapshot.currentTrack,
+            ),
         )
         commitSnapshot(nextSnapshot, persistState: persistState)
     }
@@ -109,6 +111,7 @@ extension PlaybackController {
         latestSnapshot = nextSnapshot
         if !isUIPublishingSuspended {
             snapshot = nextSnapshot
+            playbackTimeSubject.send((nextSnapshot.currentTime, nextSnapshot.duration))
         }
         updatePlaybackStatusLogTimer()
         player.setCurrentItemLiked(nextSnapshot.isCurrentTrackLiked)
@@ -189,30 +192,28 @@ extension PlaybackController {
 
     func resolvedSnapshotCurrentTime(
         explicitCurrentTime: TimeInterval?,
-        state: PlaybackState,
         currentTrack: PlaybackTrack?,
     ) -> TimeInterval {
         if let explicitCurrentTime {
             return explicitCurrentTime
         }
-
-        guard currentTrack != nil,
-              shouldKeepPendingSeekSnapshotTime(for: state),
-              let pendingSeekSnapshotTime
-        else {
+        guard currentTrack != nil, let pendingSeekSnapshotTime else {
             return player.currentTime
         }
-
         return pendingSeekSnapshotTime
     }
 
-    func shouldKeepPendingSeekSnapshotTime(for state: PlaybackState) -> Bool {
-        switch state {
-        case .idle, .paused, .error:
-            true
-        case .playing, .buffering:
-            false
+    /// The player reports no duration until it has opened the item, which a
+    /// paused one may never do, so the track's own duration stands in.
+    func resolvedSnapshotDuration(
+        explicitDuration: TimeInterval?,
+        currentTrack: PlaybackTrack?,
+    ) -> TimeInterval {
+        let playerDuration = explicitDuration ?? player.duration
+        guard playerDuration <= 0 else {
+            return playerDuration
         }
+        return currentTrack?.durationInSeconds ?? 0
     }
 
     func currentOutputDevice() -> PlaybackOutputDevice? {

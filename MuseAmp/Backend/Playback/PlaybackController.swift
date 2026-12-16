@@ -46,7 +46,12 @@ final class PlaybackController {
 
     @Published var snapshot = PlaybackSnapshot.empty
     var latestSnapshot = PlaybackSnapshot.empty
-    let playbackTimeSubject = PassthroughSubject<(currentTime: TimeInterval, duration: TimeInterval), Never>()
+    /// The position every interface shows. It replays the latest value to a
+    /// new subscriber and changes with each time update from the player and
+    /// with each published snapshot: the player sends no time updates while
+    /// it is paused, so a position that only reached the snapshot would
+    /// otherwise stay invisible until playback resumes.
+    let playbackTimeSubject = CurrentValueSubject<(currentTime: TimeInterval, duration: TimeInterval), Never>((0, 0))
 
     let database: MusicLibraryDatabase
     let metadataReader: EmbeddedMetadataReader
@@ -58,6 +63,9 @@ final class PlaybackController {
 
     var queueState = QueueState()
     var didAttemptPersistedRestore = false
+    /// The target of the seek in progress, nil once it has landed. Until
+    /// then the player still reports the old position, so snapshots use the
+    /// target and time updates are dropped.
     var pendingSeekSnapshotTime: TimeInterval?
     var playHistoryTracker = PlayHistoryTracker()
     nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
@@ -256,12 +264,14 @@ final class PlaybackController {
     func previous() {
         let willRestart = player.currentTime > 3
         AppLog.info(self, "previous requested trackID=\(latestSnapshot.currentTrack?.id ?? "nil") currentTime=\(formattedPlaybackTime(player.currentTime)) willRestart=\(willRestart)")
-        player.previous()
-        if willRestart {
-            beginPlayHistoryPlay(for: player.currentItem)
-            pendingSeekSnapshotTime = 0
-            refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
+        guard willRestart else {
+            player.previous()
+            return
         }
+        // Same as what the player's own previous() does past 3 s, but this
+        // seek is tracked until it lands.
+        beginPlayHistoryPlay(for: player.currentItem)
+        seek(to: 0)
     }
 
     func restartCurrentTrack() {
@@ -273,6 +283,9 @@ final class PlaybackController {
             guard let self else { return }
             pendingSeekSnapshotTime = 0
             await player.seek(to: 0)
+            if pendingSeekSnapshotTime == 0 {
+                pendingSeekSnapshotTime = nil
+            }
             beginPlayHistoryPlay(for: player.currentItem)
             player.play()
             refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
@@ -348,6 +361,9 @@ final class PlaybackController {
         Task { @MainActor [weak self] in
             guard let self else { return }
             await player.seek(to: targetTime)
+            // A newer seek or another track has replaced this target.
+            guard pendingSeekSnapshotTime == targetTime else { return }
+            pendingSeekSnapshotTime = nil
             refreshSnapshot(currentTime: targetTime, duration: player.duration, persistState: true)
         }
     }

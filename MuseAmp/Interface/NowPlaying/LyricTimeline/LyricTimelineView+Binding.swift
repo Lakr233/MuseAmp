@@ -45,14 +45,15 @@ extension LyricTimelineView {
 
         // A track change must invalidate the previous track's cached playback
         // time, otherwise the first snapshot of the new song is built against
-        // the old song's position and the list parks at the bottom. Reset time
+        // the old song's position and the list parks at the bottom. Reset it to
+        // the position the new track was published with, which is not always
+        // zero: a restored session starts where it was left. Reset time
         // inside `reloadLyrics(for:resetTime:)` only after updating the phase,
         // and pair each phase with its `trackID` so stale lyrics are never
         // rendered against the incoming track's timestamp.
         let playbackTime = environment.playbackController.playbackTimeSubject
             .map(\.currentTime)
             .merge(with: playbackTimeResetSubject)
-            .prepend(.zero)
 
         reloadLyrics(for: environment.playbackController.snapshot.currentTrack?.id, resetTime: false)
 
@@ -167,7 +168,7 @@ extension LyricTimelineView {
         let lyricsService = environment.lyricsService
         lyricsPhaseSubject.send((trackID, .pending))
         if resetTime {
-            playbackTimeResetSubject.send(.zero)
+            playbackTimeResetSubject.send(environment.playbackController.snapshot.currentTime)
         }
         lyricsLoadTask = Task { @MainActor [weak self] in
             let indicatorTask = Task { @MainActor [weak self] in
