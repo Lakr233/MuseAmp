@@ -94,6 +94,8 @@ final nonisolated class SyncPreparedTrackBuilder: @unchecked Sendable {
             throw SyncTransferError.noPreparedSongs
         }
 
+        // A detached task does not inherit task-local values.
+        let exportTimeout = DownloadArtworkProcessor.defaultExportTimeout
         let detachedTask = Task.detached(priority: .userInitiated) { [self] () -> PreparedTransferBatch in
             assert(!Thread.isMainThread)
             let cleanupDirectoryURL = try makeCleanupDirectory()
@@ -108,12 +110,14 @@ final nonisolated class SyncPreparedTrackBuilder: @unchecked Sendable {
                     await progress?(index + 1, items.count)
 
                     do {
-                        let prepared = try await prepareItemWithMetadata(
-                            item,
-                            cleanupDirectoryURL: cleanupDirectoryURL,
-                            usedFileNames: &usedFileNames,
-                            includeLyrics: includeLyrics,
-                        )
+                        let prepared = try await DownloadArtworkProcessor.exportTimeoutScope.withValue(exportTimeout) {
+                            try await prepareItemWithMetadata(
+                                item,
+                                cleanupDirectoryURL: cleanupDirectoryURL,
+                                usedFileNames: &usedFileNames,
+                                includeLyrics: includeLyrics,
+                            )
+                        }
                         entries.append(prepared.entry)
                         filesByTrackID[prepared.entry.trackID] = prepared.fileURL
                     } catch {

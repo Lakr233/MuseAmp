@@ -11,7 +11,13 @@ import MuseAmpDatabaseKit
 
 enum DownloadArtworkProcessor {
     private static let logger = "DownloadArtworkProcessor"
-    nonisolated static let defaultExportTimeout: TimeInterval = 30
+    /// How long one metadata rewrite may take before it counts as hung.
+    /// Tests raise it for their scope: on a loaded CI runner the first rewrite
+    /// of a process alone can take most of 30 s.
+    nonisolated static let exportTimeoutScope = TaskLocal<TimeInterval>(wrappedValue: 30)
+    nonisolated static var defaultExportTimeout: TimeInterval {
+        exportTimeoutScope.get()
+    }
 
     nonisolated enum ProcessingError: LocalizedError {
         case exportSessionUnavailable

@@ -2,6 +2,7 @@
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
+import Testing
 
 final class TestLibrarySandbox {
     let baseDirectory: URL
@@ -261,5 +262,30 @@ extension MusicLibraryDatabase {
 
     func playlistItemCount(for playlistID: UUID) throws -> Int {
         try fetchPlaylist(id: playlistID)?.entries.count ?? 0
+    }
+}
+
+/// Gives each test a long export hang limit. These tests check what a
+/// metadata rewrite writes, not when it gives up, and on a loaded CI runner
+/// the first rewrite of a process alone can take most of the app's 30 s.
+nonisolated struct LongExportTimeout: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool {
+        true
+    }
+
+    func provideScope(
+        for _: Test,
+        testCase _: Test.Case?,
+        performing function: @concurrent @Sendable () async throws -> Void,
+    ) async throws {
+        try await DownloadArtworkProcessor.exportTimeoutScope.withValue(300) {
+            try await function()
+        }
+    }
+}
+
+extension Trait where Self == LongExportTimeout {
+    nonisolated static var longExportTimeout: Self {
+        Self()
     }
 }
