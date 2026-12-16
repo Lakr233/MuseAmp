@@ -201,6 +201,26 @@ struct RouteReplayTests {
     }
 
     @Test
+    func `A page that loads for longer than the layout patience still gets its position`() async throws {
+        let page = RowsViewController(rowHeight: 300, rowCount: 1)
+        page.isReadyForScrollRestore = false
+        let navigationController = UINavigationController(rootViewController: page)
+        try await withWindow(showing: navigationController, size: CGSize(width: 400, height: 700)) { _ in
+            let tableView = page.tableView
+            ScrollPositionKeeper.restore(.row(IndexPath(row: 0, section: 0), scrolledPast: 150), in: page)
+            // Longer than the three seconds the probe allows for layout.
+            try await Task.sleep(for: .milliseconds(3500))
+
+            page.rowCount = 20
+            tableView.reloadData()
+            page.isReadyForScrollRestore = true
+            await waitUntil("the position is applied once the slow page is ready") {
+                tableView.contentOffset.y == 150 - tableView.adjustedContentInset.top
+            }
+        }
+    }
+
+    @Test
     func `An album page is ready for its scroll position once it shows its result`() async throws {
         let sandbox = TestLibrarySandbox()
         let page = makeAlbumPage(id: "al-5", environment: sandbox.makeEnvironment())

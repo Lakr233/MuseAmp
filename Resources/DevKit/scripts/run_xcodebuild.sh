@@ -129,9 +129,9 @@ normalize_log() {
         s/\r/\n/g;
         s/\x08//g;
         s/\x04//g;
-        # Concurrent stderr on Mac Catalyst can truncate com.apple.linkd.autoShortcut right before the next log timestamp.
-        # Strip only the truncated prefix so any trailing timestamped log entry is still checked for errors.
-        s{^[^\n]*Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named com\.appl(?=[0-9]{4}-[0-9]{2}-[0-9]{2})}{}gm;
+        # Concurrent stderr can truncate com.apple.linkd.autoShortcut at any character right before the next log
+        # timestamp. Strip only that truncated prefix, so the trailing timestamped entry is still checked for errors.
+        s{^[^\n]*Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named ([A-Za-z.]*)(?=[0-9]{4}-[0-9]{2}-[0-9]{2})}{index("com.apple.linkd.autoShortcut", $1) == 0 ? "" : $&}gme;
         # When the Contacts store retries long enough, CoreData prints one block
         # (addPersistentStoreWithType ... 4097, then userInfo, storeType, URL).
         # The block is held and dropped only if it names contactsd or the
