@@ -18,9 +18,15 @@ nonisolated enum SearchLyricsLayout {
 
 // MARK: - Passage
 
-/// The lines around one match, with the time they start at on the right.
+/// The lines around one match, with the match's time to its right.
 @MainActor
 final class SearchLyricsPassageView: UIView {
+    private nonisolated enum TimePlacement: Equatable {
+        case hidden
+        case beside(line: Int)
+        case below
+    }
+
     private let lineLabels = (0 ..< 3).map { _ in
         UILabel().then { $0.adjustsFontForContentSizeCategory = true }
     }
@@ -33,18 +39,18 @@ final class SearchLyricsPassageView: UIView {
         $0.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 
-    private let row = UIStackView()
+    private let lineStack = UIStackView().then {
+        $0.axis = .vertical
+        $0.spacing = 2
+    }
+
+    private var timePlacement: TimePlacement?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        let lineStack = UIStackView(arrangedSubviews: lineLabels).then {
-            $0.axis = .vertical
-            $0.spacing = 2
-        }
-        row.addArrangedSubview(lineStack)
-        row.addArrangedSubview(timeLabel)
-        addSubview(row)
-        row.snp.makeConstraints { $0.edges.equalToSuperview() }
+        lineLabels.forEach(lineStack.addArrangedSubview)
+        addSubview(lineStack)
+        addSubview(timeLabel)
     }
 
     @available(*, unavailable)
@@ -56,11 +62,12 @@ final class SearchLyricsPassageView: UIView {
     ///   at its front when the match would otherwise be cut off.
     func configure(passage: LyricsPassage, width: CGFloat) {
         let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-        row.axis = isAccessibilitySize ? .vertical : .horizontal
-        row.alignment = isAccessibilitySize ? .fill : .firstBaseline
-        row.spacing = isAccessibilitySize ? 4 : SearchLyricsLayout.timeSpacing
-
-        timeLabel.isHidden = passage.startTime == nil
+        let firstMatch = passage.lines.firstIndex(where: \.isMatch) ?? 0
+        if passage.startTime == nil {
+            placeTime(.hidden)
+        } else {
+            placeTime(isAccessibilitySize ? .below : .beside(line: min(firstMatch, lineLabels.count - 1)))
+        }
         timeLabel.attributedText = passage.startTime.map(Self.playFromTime)
         var lineWidth = width
         if !isAccessibilitySize, passage.startTime != nil {
@@ -91,6 +98,36 @@ final class SearchLyricsPassageView: UIView {
         }
     }
 
+    private func placeTime(_ placement: TimePlacement) {
+        guard placement != timePlacement else { return }
+        timePlacement = placement
+        timeLabel.isHidden = placement == .hidden
+        lineStack.snp.remakeConstraints { make in
+            make.top.leading.equalToSuperview()
+            if placement != .below {
+                make.bottom.equalToSuperview()
+            }
+            if case .beside = placement {
+                make.trailing.equalTo(timeLabel.snp.leading).offset(-SearchLyricsLayout.timeSpacing)
+            } else {
+                make.trailing.equalToSuperview()
+            }
+        }
+        timeLabel.snp.remakeConstraints { make in
+            switch placement {
+            case .hidden:
+                make.top.trailing.equalToSuperview()
+            case let .beside(line):
+                make.firstBaseline.equalTo(lineLabels[line])
+                make.trailing.equalToSuperview()
+            case .below:
+                make.top.equalTo(lineStack.snp.bottom).offset(4)
+                make.leading.bottom.equalToSuperview()
+                make.trailing.lessThanOrEqualToSuperview()
+            }
+        }
+    }
+
     private static func playFromTime(_ time: TimeInterval) -> NSAttributedString {
         let symbol = NSTextAttachment()
         symbol.image = UIImage(
@@ -98,7 +135,7 @@ final class SearchLyricsPassageView: UIView {
             withConfiguration: UIImage.SymbolConfiguration(font: .rowTime, scale: .small),
         )?.withRenderingMode(.alwaysTemplate)
         let text = NSMutableAttributedString(attachment: symbol)
-        text.append(NSAttributedString(string: "\u{2009}" + formattedPlaybackTime(time)))
+        text.append(NSAttributedString(string: " " + formattedPlaybackTime(time)))
         text.addAttributes(
             [.font: UIFont.rowTime, .foregroundColor: UIColor.tertiaryLabel],
             range: NSRange(location: 0, length: text.length),
@@ -169,7 +206,7 @@ final class SearchLyricsCell: TableBaseCell {
             make.leading.trailing.equalToSuperview().inset(InterfaceStyle.Spacing.small)
         }
         passageView.snp.makeConstraints { make in
-            make.top.equalTo(songRow.snp.bottom).offset(6)
+            make.top.equalTo(songRow.snp.bottom).offset(10)
             make.leading.equalToSuperview().inset(SearchLyricsLayout.textInset)
             make.trailing.equalToSuperview().inset(InterfaceStyle.Spacing.small)
             make.bottom.equalToSuperview().inset(10)

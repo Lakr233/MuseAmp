@@ -206,6 +206,9 @@ extension SearchViewController {
 
 extension SearchViewController: UITableViewDelegate {
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        // Asked first: a header that is dequeued and not returned stays on
+        // screen, behind the rows.
+        guard tableView === historyTableView || headerKind(forSection: section) != nil else { return nil }
         guard let header = tableView.dequeueReusableHeaderFooterView(
             withIdentifier: SearchSectionHeaderView.reuseID,
         ) as? SearchSectionHeaderView else { return nil }
@@ -215,7 +218,6 @@ extension SearchViewController: UITableViewDelegate {
             }
             return header
         }
-        guard headerKind(forSection: section) != nil else { return nil }
         configureResultsHeader(header, section: section)
         return header
     }

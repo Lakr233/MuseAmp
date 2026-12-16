@@ -288,12 +288,10 @@ final class SearchViewController: UIViewController {
             scopeBar.backgroundColor = .systemBackground
             return
         }
-        for scrollView in [resultsTableView, messageView] {
-            let interaction = UIScrollEdgeElementContainerInteraction()
-            interaction.scrollView = scrollView
-            interaction.edge = .top
-            scopeBar.addInteraction(interaction)
-        }
+        let interaction = UIScrollEdgeElementContainerInteraction()
+        interaction.scrollView = resultsTableView
+        interaction.edge = .top
+        scopeBar.addInteraction(interaction)
     }
 
     private func observeChanges() {
@@ -434,7 +432,12 @@ final class SearchViewController: UIViewController {
             }
             show(newContent, showsSpinnerAtOnce: showsSpinnerAtOnce)
             applyHistory(state.history, animated: animated && !opensOrCloses && content == .history)
-            applyResults(sections, activity: state.activity, animated: animated && !isNewQuery && !isNewScope)
+            applyResults(
+                sections,
+                activity: state.activity,
+                animated: animated && !isNewQuery,
+                isNewScope: isNewScope,
+            )
         }
         if animated, isOnScreen, opensOrCloses || isNewScope {
             Interface.transition(with: contentContainer, duration: Timing.dissolve, animations: changes)
@@ -505,7 +508,12 @@ final class SearchViewController: UIViewController {
 
     // MARK: - Rows
 
-    private func applyResults(_ sections: [SearchResultSection], activity: SearchActivity, animated: Bool) {
+    private func applyResults(
+        _ sections: [SearchResultSection],
+        activity: SearchActivity,
+        animated: Bool,
+        isNewScope: Bool,
+    ) {
         var snapshot = NSDiffableDataSourceSnapshot<SearchTableSection, SearchTableItem>()
         var rows: [SearchRowID: SearchRow] = [:]
         for section in sections where !snapshot.sectionIdentifiers.contains(.results(section.kind)) {
@@ -522,6 +530,11 @@ final class SearchViewController: UIViewController {
         let current = resultsDataSource.snapshot()
         let previousRows = rowsByID
         rowsByID = rows
+        guard !isNewScope else {
+            // A section in both scopes would keep the header of the old one.
+            resultsDataSource.applySnapshotUsingReloadData(snapshot)
+            return
+        }
         let currentItems = Set(current.itemIdentifiers)
         let changedItems = snapshot.itemIdentifiers.filter { item in
             guard currentItems.contains(item) else { return false }
