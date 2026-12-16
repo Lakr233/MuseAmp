@@ -82,6 +82,7 @@ class AmMediaCell: TableBaseCell {
     private func updateForContentSizeCategory() {
         let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         titleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
+        subtitleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
     }
 
     func configure(

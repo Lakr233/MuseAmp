@@ -132,6 +132,7 @@ class AmSongCell: TableBaseCell {
     private func updateForContentSizeCategory() {
         let isAccessibilitySize = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         titleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
+        subtitleLabel.numberOfLines = isAccessibilitySize ? 2 : 1
         trailingLabel.textAlignment = isAccessibilitySize ? .natural : .right
         if isAccessibilitySize {
             textStack.addArrangedSubview(trailingLabel)
