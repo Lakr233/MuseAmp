@@ -122,12 +122,13 @@ struct SearchViewControllerTests {
     }
 
     @Test
-    func `Artist rows wait for the artist scope`() async throws {
+    func `The scopes are in the designed order, Artists after Albums`() async throws {
+        #expect(SearchViewController.scopes == [.all, .songs, .albums, .artists, .playlists, .lyrics])
         let artists = SearchResultSection(kind: .artists, rows: [artistRow()], canShowAll: false)
         try await withSearchScreen { controller, _ in
             controller.render(makeState([artists, songSection()]))
-            let showsArtists = controller.resultsDataSource.snapshot().sectionIdentifiers.contains(.results(.artists))
-            #expect(showsArtists == SearchViewController.scopes.contains(.artists))
+            let sections = controller.resultsDataSource.snapshot().sectionIdentifiers
+            #expect(sections.first == .results(.artists))
         }
     }
 
@@ -162,6 +163,8 @@ struct SearchViewControllerTests {
                 lyricsSection(),
                 SearchResultSection(kind: .serverSongs, rows: [serverSongRow()], canShowAll: false),
                 SearchResultSection(kind: .serverAlbums, rows: [serverAlbumRow()], canShowAll: false),
+                SearchResultSection(kind: .artists, rows: [artistRow()], canShowAll: false),
+                SearchResultSection(kind: .serverArtists, rows: [serverArtistRow()], canShowAll: false),
             ]
             controller.render(makeState(sections))
             controller.resultsTableView.layoutIfNeeded()
@@ -236,6 +239,60 @@ struct SearchViewControllerTests {
             let lyrics = try await opened { _ = showInAlbum.actionHandler?(showInAlbum) }
             #expect(lyrics.reference.songID == "song-3")
             #expect(lyrics.reference.albumID == "album-3")
+        }
+    }
+
+    @Test
+    func `Library and server artist results open the artist page`() async throws {
+        try await withSearchScreen { controller, _ in
+            let navigationController = try #require(controller.navigationController)
+            func opened(_ open: () -> Void) async throws -> ArtistDetailViewController {
+                navigationController.popToRootViewController(animated: false)
+                await waitUntil { navigationController.topViewController === controller }
+                open()
+                await waitUntil {
+                    navigationController.topViewController is ArtistDetailViewController
+                        && navigationController.transitionCoordinator == nil
+                }
+                return try #require(navigationController.topViewController as? ArtistDetailViewController)
+            }
+
+            let library = try await opened { controller.open(artistRow()) }
+            #expect(library.reference == ArtistReference(key: "artist", name: "Artist", serverID: nil))
+
+            let server = try await opened { controller.open(serverArtistRow()) }
+            #expect(server.reference.serverID == "server-artist")
+            #expect(server.reference.key == ArtistIdentity.key(for: "Lantern Choir"))
+        }
+    }
+
+    @Test
+    func `Song, album, server song and server album menus offer Go to Artist`() async throws {
+        try await withSearchScreen { controller, _ in
+            // Go to Artist reads the credits when the menu opens, so it is a
+            // deferred element beside Show in Album or Open.
+            func sectionHoldsDeferredElement(beside title: String, in menu: UIMenu) -> Bool {
+                for case let section as UIMenu in menu.children {
+                    let titles = section.children.compactMap { ($0 as? UIAction)?.title }
+                    if titles.contains(title) {
+                        return section.children.contains { $0 is UIDeferredMenuElement }
+                    }
+                    if sectionHoldsDeferredElement(beside: title, in: section) {
+                        return true
+                    }
+                }
+                return false
+            }
+            let cases: [(SearchRow, String)] = [
+                (songSection().rows[0], String(localized: "Show in Album")),
+                (serverSongRow(), String(localized: "Show in Album")),
+                (serverAlbumRow(), String(localized: "Open")),
+                (albumRow(), String(localized: "Open Album")),
+            ]
+            for (row, anchor) in cases {
+                let menu = try #require(controller.contextMenu(for: row))
+                #expect(sectionHoldsDeferredElement(beside: anchor, in: menu), "\(row.id)")
+            }
         }
     }
 
@@ -510,9 +567,17 @@ private extension SearchViewControllerTests {
             artist: ArtistReference(key: "artist", name: "Artist", serverID: nil),
             name: HighlightedText(text: "Artist"),
             albumCount: 1,
-            trackCount: 2,
-            trackIDs: [],
+            songCount: 2,
             artworkTrackID: nil,
+        ))
+    }
+
+    func serverArtistRow() -> SearchRow {
+        .serverArtist(ServerArtistHit(
+            artist: ArtistReference(name: "Lantern Choir", serverID: "server-artist"),
+            name: HighlightedText(text: "Lantern Choir"),
+            artwork: nil,
+            albumCount: 3,
         ))
     }
 

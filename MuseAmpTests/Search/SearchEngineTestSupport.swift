@@ -12,15 +12,23 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
     private var trackList: [AudioTrackRecord] = []
     private var albumOverride: [AlbumGroup]?
     private var playlistList: [Playlist] = []
+    private var artistList: [LibraryArtist] = []
+    private var artistReadCount = 0
     private var lyricsByTrackID: [String: String] = [:]
     private var failsReads = false
     private var fullReadCount = 0
     private var lyricsGates: [String: LyricsReadGate] = [:]
 
-    init(tracks: [AudioTrackRecord] = [], lyrics: [String: String] = [:], playlists: [Playlist] = []) {
+    init(
+        tracks: [AudioTrackRecord] = [],
+        lyrics: [String: String] = [:],
+        playlists: [Playlist] = [],
+        artists: [LibraryArtist] = [],
+    ) {
         trackList = tracks
         lyricsByTrackID = lyrics
         playlistList = playlists
+        artistList = artists
     }
 
     // MARK: Changing the library
@@ -49,6 +57,14 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
 
     func setPlaylists(_ playlists: [Playlist]) {
         lock.withLock { playlistList = playlists }
+    }
+
+    func setArtists(_ artists: [LibraryArtist]) {
+        lock.withLock { artistList = artists }
+    }
+
+    var artistReads: Int {
+        lock.withLock { artistReadCount }
     }
 
     func setAlbums(_ albums: [AlbumGroup]?) {
@@ -127,6 +143,16 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
                 throw ReadFailure()
             }
             return playlistList
+        }
+    }
+
+    func artists() throws -> [LibraryArtist] {
+        try lock.withLock {
+            guard !failsReads else {
+                throw ReadFailure()
+            }
+            artistReadCount += 1
+            return artistList
         }
     }
 
@@ -259,9 +285,33 @@ nonisolated func searchQuery(_ text: String) -> SearchQuery {
     return query
 }
 
+/// An artist row as the kit returns it.
+nonisolated func libraryArtist(
+    _ name: String,
+    kind: ArtistKind = .artist,
+    isListed: Bool = true,
+    albums: Int = 1,
+    songs: Int = 3,
+    guestSongs: Int = 0,
+    artworkTrackID: String? = nil,
+) -> LibraryArtist {
+    LibraryArtist(
+        key: ArtistIdentity.key(for: name),
+        name: name,
+        kind: kind,
+        isListed: isListed,
+        albumCount: albums,
+        appearsOnCount: 0,
+        songCount: songs,
+        guestSongCount: guestSongs,
+        artworkTrackID: artworkTrackID,
+        latestAddedAt: nil,
+    )
+}
+
 /// An engine with its index built (titles and lyrics).
-func makeReadyEngine(_ source: FakeLibrarySearchSource, includesArtists: Bool = false) async -> LibrarySearchEngine {
-    let engine = LibrarySearchEngine(source: source, includesArtists: includesArtists)
+func makeReadyEngine(_ source: FakeLibrarySearchSource) async -> LibrarySearchEngine {
+    let engine = LibrarySearchEngine(source: source)
     await engine.prepare()
     await waitUntil(engine, is: .ready)
     return engine

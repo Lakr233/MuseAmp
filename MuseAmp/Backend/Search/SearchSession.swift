@@ -41,7 +41,6 @@ final class SearchSession {
     private let availability: any SearchServerAvailability
     private let historyStore: SearchHistoryStore
     private let catalogCache: any SearchCatalogCache
-    private let includesArtists: Bool
     private let serverDelay: Duration
     /// Debug builds only: the launch variable `MUSEAMP_SEARCH_STATE`
     /// (pending, failed, offline, preparing, loading) holds the screen in
@@ -116,21 +115,16 @@ final class SearchSession {
         availability: any SearchServerAvailability,
         history: SearchHistoryStore,
         catalogCache: any SearchCatalogCache = EmptySearchCatalogCache(),
-        includesArtists: Bool = false,
         titleSettingChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
         notificationCenter: NotificationCenter = .default,
         serverDelay: Duration = SearchSession.defaultServerDelay,
     ) {
         self.engine = engine
-        serverService = ServerSearchService(
-            client: client,
-            kinds: includesArtists ? Set(ServerSearchKind.allCases) : [.songs, .albums],
-        )
+        serverService = ServerSearchService(client: client)
         self.serverKey = serverKey
         self.availability = availability
         historyStore = history
         self.catalogCache = catalogCache
-        self.includesArtists = includesArtists
         self.serverDelay = serverDelay
         self.notificationCenter = notificationCenter
         #if DEBUG
@@ -625,7 +619,6 @@ private extension SearchSession {
             server: reconciliation,
             serverHasMore: serverHasMore,
             expandedLyrics: expandedLyrics,
-            includesArtists: includesArtists,
         )
         let sections = SearchResultComposer.sections(for: composition)
         update {

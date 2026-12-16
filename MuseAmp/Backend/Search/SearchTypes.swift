@@ -114,13 +114,13 @@ nonisolated struct AlbumSearchHit: Hashable, Sendable {
     let artist: HighlightedText
 }
 
+/// Play and Shuffle read the queue when chosen, through
+/// `artistPlaybackQueue(key:)`, as the Artists list does.
 nonisolated struct ArtistSearchHit: Hashable, Sendable {
     let artist: ArtistReference
     let name: HighlightedText
     let albumCount: Int
-    let trackCount: Int
-    /// Album order; for Play and Shuffle Play.
-    let trackIDs: [String]
+    let songCount: Int
     let artworkTrackID: String?
 }
 
@@ -183,7 +183,9 @@ nonisolated struct ServerAlbumHit: Hashable, Sendable {
 nonisolated struct ServerArtistHit: Hashable, Sendable {
     let artist: ArtistReference
     let name: HighlightedText
-    let artworkURL: String?
+    /// A cover ID, or a URL from an older answer; signed when shown.
+    let artwork: Artwork?
+    let albumCount: Int?
 }
 
 // MARK: - Rows

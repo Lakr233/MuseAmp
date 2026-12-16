@@ -79,16 +79,36 @@ struct SearchResultComposerTests {
             server: ServerReconciliation(results: ServerSearchResults(songs: songs, artists: [catalogArtist("ar", name: "Rain Man")])),
         )
         let closed = SearchResultComposer.sections(for: base)
-        #expect(closed.map(\.kind) == [.serverSongs])
+        #expect(closed.map(\.kind) == [.serverSongs, .serverArtists])
         #expect(closed.first?.canShowAll == false)
 
         var open = base
         open.serverHasMore = [.songs]
         #expect(SearchResultComposer.sections(for: open).first?.canShowAll == true)
+    }
 
-        var withArtists = base
-        withArtists.includesArtists = true
-        #expect(SearchResultComposer.sections(for: withArtists).map(\.kind) == [.serverSongs, .serverArtists])
+    @Test
+    func `a server artist keeps its ID, cover ID and album count`() throws {
+        let artist = CatalogArtist(
+            id: "ar-1",
+            attributes: CatalogArtistAttributes(name: "Rain Man", artwork: Artwork(width: nil, height: nil, url: nil, coverArtID: "ar-1-cover"), albumCount: 4),
+        )
+        let composition = SearchComposition(
+            query: query,
+            scope: .artists,
+            local: .empty,
+            server: ServerReconciliation(results: ServerSearchResults(artists: [artist])),
+        )
+        let section = try #require(SearchResultComposer.sections(for: composition).first)
+        #expect(section.kind == .serverArtists)
+        guard case let .serverArtist(hit) = section.rows.first else {
+            Issue.record("expected a server artist row")
+            return
+        }
+        #expect(hit.artist.serverID == "ar-1")
+        #expect(hit.artist.key == ArtistIdentity.key(for: "Rain Man"))
+        #expect(hit.artwork?.coverArtID == "ar-1-cover")
+        #expect(hit.albumCount == 4)
     }
 
     @Test

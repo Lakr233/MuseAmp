@@ -35,8 +35,8 @@ private nonisolated enum Timing {
 /// layout show the same query, scope and position after a fold.
 @MainActor
 final class SearchViewController: UIViewController {
-    /// Artists join here as soon as the app has an artist page to open.
-    static let scopes: [SearchScope] = [.all, .songs, .albums, .playlists, .lyrics]
+    /// SEARCH_DESIGN 1.3: the order never changes and no scope is hidden.
+    static let scopes: [SearchScope] = [.all, .songs, .albums, .artists, .playlists, .lyrics]
 
     nonisolated enum Content: Equatable {
         case history
@@ -106,6 +106,7 @@ final class SearchViewController: UIViewController {
 
     lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
     lazy var albumMenuProvider = AlbumContextMenuProvider(environment: environment, menus: menus)
+    lazy var artistMenuProvider = ArtistContextMenuProvider(environment: environment, menus: menus)
     lazy var playlistMenuProvider = PlaylistContextMenuProvider(
         playlistStore: environment.playlistStore,
         viewController: self,
