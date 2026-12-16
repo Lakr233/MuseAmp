@@ -227,14 +227,13 @@ struct SidebarHeaderModeTests {
 
 struct SidebarFallbackDestinationTests {
     @Test
-    func `Emptied Downloads falls back to Songs`() {
+    func `An open Downloads page stays when the queue empties`() {
         let fallback = SidebarViewController.fallbackDestination(
             for: .downloads,
             isPlaylistSelected: false,
             isSearchAvailable: true,
-            isDownloadsAvailable: false,
         )
-        #expect(fallback == .songs)
+        #expect(fallback == nil)
     }
 
     @Test
@@ -243,7 +242,6 @@ struct SidebarFallbackDestinationTests {
             for: .search,
             isPlaylistSelected: false,
             isSearchAvailable: false,
-            isDownloadsAvailable: true,
         )
         #expect(fallback == .albums)
     }
@@ -251,20 +249,19 @@ struct SidebarFallbackDestinationTests {
     @Test
     func `Available or unaffected selections stay put`() {
         #expect(SidebarViewController.fallbackDestination(
-            for: .downloads, isPlaylistSelected: false, isSearchAvailable: true, isDownloadsAvailable: true,
+            for: .search, isPlaylistSelected: false, isSearchAvailable: true,
         ) == nil)
         #expect(SidebarViewController.fallbackDestination(
-            for: .albums, isPlaylistSelected: false, isSearchAvailable: false, isDownloadsAvailable: false,
+            for: .albums, isPlaylistSelected: false, isSearchAvailable: false,
         ) == nil)
     }
 
     @Test
-    func `A selected playlist is kept when Downloads empties`() {
+    func `A selected playlist is kept when Search goes away`() {
         let fallback = SidebarViewController.fallbackDestination(
-            for: .downloads,
+            for: .search,
             isPlaylistSelected: true,
-            isSearchAvailable: true,
-            isDownloadsAvailable: false,
+            isSearchAvailable: false,
         )
         #expect(fallback == nil)
     }

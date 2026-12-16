@@ -46,6 +46,7 @@ extension MainController {
             restoreRelaxedDisplayModeAfterTransition()
         } else {
             rootSplitViewController.preferredDisplayMode = .oneBesideSecondary
+            applySidebarColumnWidth()
         }
         // Constant after the first install; skipping unchanged values keeps
         // a reinstall from scheduling a column layout mid-transition.
@@ -54,15 +55,6 @@ extension MainController {
         }
         if rootSplitViewController.primaryBackgroundStyle != .sidebar {
             rootSplitViewController.primaryBackgroundStyle = .sidebar
-        }
-        if rootSplitViewController.preferredPrimaryColumnWidthFraction != 0.22 {
-            rootSplitViewController.preferredPrimaryColumnWidthFraction = 0.22
-        }
-        if rootSplitViewController.minimumPrimaryColumnWidth != 180 {
-            rootSplitViewController.minimumPrimaryColumnWidth = 180
-        }
-        if rootSplitViewController.maximumPrimaryColumnWidth != 320 {
-            rootSplitViewController.maximumPrimaryColumnWidth = 320
         }
         rootSplitViewController.presentsWithGesture = true
         rootSplitViewController.delegate = self
@@ -81,17 +73,18 @@ extension MainController {
         embedChild(rootSplitViewController, in: self)
     }
 
-    /// Sets the sidebar back beside the content once the size transition
-    /// that reinstalled the split view has finished, unless the layout has
-    /// changed again by then.
+    /// Sets the sidebar back beside the content, as wide as the text size
+    /// needs, once the size transition that reinstalled the split view has
+    /// finished, unless the layout has changed again by then.
     private func restoreRelaxedDisplayModeAfterTransition() {
         let generation = layoutTransitionGeneration
         let restore: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self,
                   layoutTransitionGeneration == generation,
-                  rootSplitViewController.parent === self,
-                  rootSplitViewController.preferredDisplayMode != .oneBesideSecondary
+                  rootSplitViewController.parent === self
             else { return }
+            applySidebarColumnWidth()
+            guard rootSplitViewController.preferredDisplayMode != .oneBesideSecondary else { return }
             AppLog.info("MainController+Layout", "restoreRelaxedDisplayModeAfterTransition")
             rootSplitViewController.preferredDisplayMode = .oneBesideSecondary
         }

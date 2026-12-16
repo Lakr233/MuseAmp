@@ -147,4 +147,51 @@ struct PopupBarSplitViewControllerTests {
         #expect(bar.frame.minX == 0)
         #expect(bar.frame.width == splitViewController.view.bounds.width)
     }
+
+    @Test
+    func `A detached split view lays out its columns only once it is back in a window`() throws {
+        let scene = try #require(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+        )
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1300, height: 800)
+        let host = UIViewController()
+        let splitViewController = PopupBarSplitViewController(style: .doubleColumn)
+        splitViewController.preferredDisplayMode = .oneBesideSecondary
+        splitViewController.preferredSplitBehavior = .tile
+        let secondary = UIViewController()
+        splitViewController.setViewController(UIViewController(), for: .primary)
+        splitViewController.setViewController(secondary, for: .secondary)
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        host.addChild(splitViewController)
+        splitViewController.view.frame = host.view.bounds
+        host.view.addSubview(splitViewController.view)
+        splitViewController.didMove(toParent: host)
+        window.layoutIfNeeded()
+        let attachedWidth = secondary.view.bounds.width
+        #expect(attachedWidth > 0)
+
+        // MainController's teardown in the middle of a fold, followed by the
+        // forced layout an alongside-transition block runs.
+        splitViewController.willMove(toParent: nil)
+        splitViewController.view.removeFromSuperview()
+        splitViewController.removeFromParent()
+        splitViewController.view.frame = CGRect(x: 0, y: 0, width: 500, height: 800)
+        splitViewController.view.setNeedsLayout()
+        splitViewController.view.layoutIfNeeded()
+        #expect(secondary.view.bounds.width == attachedWidth)
+
+        host.addChild(splitViewController)
+        splitViewController.view.frame = host.view.bounds
+        host.view.addSubview(splitViewController.view)
+        splitViewController.didMove(toParent: host)
+        window.layoutIfNeeded()
+        #expect(secondary.view.bounds.width == attachedWidth)
+        #expect(secondary.view.window === window)
+    }
 }

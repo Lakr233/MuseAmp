@@ -91,6 +91,6 @@ final class AddToPlaylistMenuProvider {
                 AppLog.error(self ?? AddToPlaylistMenuProvider.self, "presentCreatePlaylistAlert createPlaylist returned nil")
             }
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 }

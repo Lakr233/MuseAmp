@@ -1162,6 +1162,40 @@ def rule_no_deferred_menu_cached(ctx: RepoContext) -> list[Violation]:
     )
 
 
+TARGETED_PREVIEW_HELPER = "MuseAmp/Backend/MenuProviders/MenuProviderHelpers.swift"
+
+
+def rule_targeted_preview_in_helper(ctx: RepoContext) -> list[Violation]:
+    # UITargetedPreview raises when its view has left the window, which is
+    # what a fold or size-class change does to an open menu's row. The
+    # helper checks for that once for every list.
+    return check_regex_on_swift(
+        ctx,
+        "targeted-preview-in-helper",
+        ctx.swift_files(*APP_TARGETS),
+        re.compile(r"\bUITargetedPreview\s*(?:\.\s*init\s*)?\("),
+        "Build context menu previews with `CellContextMenuPreviewHelper.targetedPreview`, "
+        "which returns nil for a view that is no longer in a window.",
+        exempt=frozenset({TARGETED_PREVIEW_HELPER}),
+    )
+
+
+def rule_present_from_topmost(ctx: RepoContext) -> list[Violation]:
+    # A presenter or coordinator is handed a controller, often the root,
+    # that may already present a sheet. UIKit then refuses the second
+    # presentation and only logs it, so the alert or picker never shows.
+    return check_regex_on_swift(
+        ctx,
+        "present-from-topmost",
+        ctx.swift_files(*APP_TARGETS),
+        re.compile(
+            r"\b(?:viewController|presenter|presentingViewController)\??\.present\(\s*[A-Za-z_][\w.]*\s*,\s*animated:"
+        ),
+        "Present on a handed-in controller with `.presentOnTop(_:animated:)`, "
+        "so a sheet that is already up does not swallow the presentation.",
+    )
+
+
 def rule_notification_namespace(ctx: RepoContext) -> list[Violation]:
     pat = re.compile(r"\bNotification\.Name\s*\(\s*(?:rawValue\s*:\s*)?")
     violations: list[Violation] = []
@@ -2115,6 +2149,8 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("sink-store-in-cancellables", rule_sink_store_in_cancellables),
     ("no-reload-items", rule_no_reload_items),
     ("no-deferred-menu-cached", rule_no_deferred_menu_cached),
+    ("targeted-preview-in-helper", rule_targeted_preview_in_helper),
+    ("present-from-topmost", rule_present_from_topmost),
     ("notification-namespace", rule_notification_namespace),
     ("notification-name-nonisolated", rule_notification_name_nonisolated),
     ("notification-userinfo-keys", rule_notification_userinfo_keys),
@@ -2382,6 +2418,15 @@ def run_self_test() -> int:
     check("deferred-menu-bad", "no-deferred-menu-cached", {"MuseAmp/A.swift": "UIDeferredMenuElement { $0([]) }\n"}, True)
     check("deferred-menu-paren-bad", "no-deferred-menu-cached", {"MuseAmp/A.swift": "UIDeferredMenuElement({ $0([]) })\n"}, True)
     check("deferred-menu-ok", "no-deferred-menu-cached", {"MuseAmp/A.swift": "UIDeferredMenuElement.uncached { $0([]) }\n"}, False)
+    check("targeted-preview-bad", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "return UITargetedPreview(view: cell)\n"}, True)
+    check("targeted-preview-init-bad", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "return UITargetedPreview.init(view: cell)\n"}, True)
+    check("targeted-preview-helper-ok", "targeted-preview-in-helper", {"MuseAmp/Backend/MenuProviders/MenuProviderHelpers.swift": "return UITargetedPreview(view: cell)\n"}, False)
+    check("targeted-preview-type-ok", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "func f() -> UITargetedPreview? { nil }\n"}, False)
+    check("present-handed-in-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "viewController.present(alert, animated: true)\n"}, True)
+    check("present-optional-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "presenter?.present(nav, animated: false)\n"}, True)
+    check("present-on-top-ok", "present-from-topmost", {"MuseAmp/Interface/A.swift": "viewController.presentOnTop(alert, animated: true)\n"}, False)
+    check("present-self-ok", "present-from-topmost", {"MuseAmp/Interface/A.swift": "present(alert, animated: true)\n"}, False)
+    check("present-other-method-ok", "present-from-topmost", {"MuseAmp/Interface/A.swift": "presenter.present(items: items)\n"}, False)
 
     check("notif-ns-ok", "notification-namespace", {"MuseAmp/A.swift": 'Notification.Name("amusic.didSync")\n'}, False)
     check("notif-ns-bad", "notification-namespace", {"MuseAmp/A.swift": 'Notification.Name("other.didSync")\n'}, True)

@@ -24,6 +24,8 @@ nonisolated enum PlaylistDetailItem: Hashable {
 
 @MainActor
 final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate, UITableViewDragDelegate {
+    private static let headerCoverSideLength: CGFloat = 200
+
     let playlistID: UUID
     let environment: AppEnvironment
 
@@ -40,7 +42,8 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     var dataSource: PlaylistDetailDiffableDataSource!
     var headerCoverTask: Task<Void, Never>?
     var localArtworkPrefetchTask: Task<Void, Never>?
-    var headerArtworkImage: UIImage?
+    private(set) var headerArtworkImage: UIImage?
+    private var headerCoverData: Data?
 
     lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
     lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
@@ -67,7 +70,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         view.accessibilityIdentifier = "playlist.detail"
         title = playlist?.name ?? String(localized: "Playlist")
 
-        updateOptionsMenu()
+        configureOptionsMenu()
         configureTableView()
         configureDataSource()
         populateHeader()
@@ -83,6 +86,18 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             selector: #selector(handleLibraryDidSync),
             name: .libraryDidSync,
             object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleArtworkDidUpdate(_:)),
+            name: .artworkDidUpdate,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePlaylistArtworkDidUpdate(_:)),
+            name: .playlistArtworkDidUpdate,
+            object: store,
         )
 
         LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
@@ -102,6 +117,8 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         localArtworkPrefetchTask?.cancel()
         NotificationCenter.default.removeObserver(self, name: .playlistsDidChange, object: store)
         NotificationCenter.default.removeObserver(self, name: .libraryDidSync, object: nil)
+        NotificationCenter.default.removeObserver(self, name: .artworkDidUpdate, object: nil)
+        NotificationCenter.default.removeObserver(self, name: .playlistArtworkDidUpdate, object: store)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -116,6 +133,18 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
 
     @objc private func handleLibraryDidSync() {
         refreshDownloadStateUI()
+    }
+
+    @objc private func handleArtworkDidUpdate(_ notification: Notification) {
+        let trackIDs = notification.userInfo?[AppNotificationUserInfoKey.trackIDs] as? [String] ?? []
+        guard !trackIDs.isEmpty else { return }
+        reconfigureSongCells(matchingTrackIDs: Set(trackIDs))
+    }
+
+    @objc private func handlePlaylistArtworkDidUpdate(_ notification: Notification) {
+        let playlistIDs = notification.userInfo?[AppNotificationUserInfoKey.playlistIDs] as? [UUID] ?? []
+        guard playlistIDs.contains(playlistID) else { return }
+        populateHeader()
     }
 
     @objc private func handlePlaylistStoreDidChange() {
@@ -133,58 +162,69 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         populateHeader()
         applySnapshot()
         prefetchLocalArtworkIfNeeded()
-        updateOptionsMenu()
     }
 
     // MARK: - Header
 
     func populateHeader() {
         guard let playlist else {
-            headerArtworkImage = nil
-            reloadHeaderCell()
+            setHeaderArtwork(nil)
             return
         }
         title = playlist.name
         headerCoverTask?.cancel()
 
-        if let coverData = playlist.coverImageData, let image = UIImage(data: coverData) {
-            AppLog.verbose(self, "populateHeader playlistID=\(playlist.id) using custom cover bytes=\(coverData.count)")
-            headerArtworkImage = image
-            reloadHeaderCell()
+        if let coverData = playlist.coverImageData,
+           let image = coverData == headerCoverData ? headerArtworkImage : UIImage(data: coverData)
+        {
+            headerCoverData = coverData
+            setHeaderArtwork(image)
             return
         }
+        headerCoverData = nil
 
         guard !playlist.songs.isEmpty else {
             AppLog.verbose(self, "populateHeader playlistID=\(playlist.id) no songs reset artwork")
-            headerArtworkImage = nil
-            reloadHeaderCell()
+            setHeaderArtwork(nil)
             return
         }
 
-        AppLog.verbose(self, "populateHeader playlistID=\(playlist.id) generating artwork")
         loadGeneratedHeaderCover(for: playlist, invalidateCache: false)
     }
 
+    /// The cover on screen stays until the new one is ready.
     func loadGeneratedHeaderCover(for playlist: Playlist, invalidateCache: Bool) {
         headerCoverTask?.cancel()
-        headerArtworkImage = nil
-        reloadHeaderCell()
+        if headerArtworkImage == nil {
+            setHeaderArtwork(environment.playlistCoverArtworkCache.latestImage(
+                for: playlist,
+                sideLength: Self.headerCoverSideLength,
+                scale: UIScreen.main.scale,
+            ))
+        }
 
         headerCoverTask = Task { @MainActor [weak self, playlist] in
             guard let self else { return }
             if invalidateCache {
                 await environment.playlistCoverArtworkCache.invalidateCache(for: playlist)
             }
-            let image = await generatedCoverImage(for: playlist, sideLength: 200, shuffled: invalidateCache)
-            guard !Task.isCancelled, playlistID == playlist.id else { return }
-            headerArtworkImage = image
-            reloadHeaderCell()
+            let image = await generatedCoverImage(
+                for: playlist,
+                sideLength: Self.headerCoverSideLength,
+                shuffled: invalidateCache,
+            )
+            guard !Task.isCancelled else { return }
+            setHeaderArtwork(image)
             if invalidateCache {
                 AppLog.info(self, "regenerateCover completed playlistID=\(playlist.id)")
-            } else {
-                AppLog.verbose(self, "header cover task applied playlistID=\(playlist.id)")
             }
         }
+    }
+
+    private func setHeaderArtwork(_ image: UIImage?) {
+        guard image !== headerArtworkImage else { return }
+        headerArtworkImage = image
+        reloadHeaderCell()
     }
 
     func reloadHeaderCell() {
@@ -213,11 +253,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
 
     private func footerText() -> String? {
         guard let playlist, !playlist.songs.isEmpty else { return nil }
-        let songCount = playlist.songs.count
-        let totalMillis = playlist.songs.compactMap(\.durationMillis).reduce(0, +)
-        let songCountText = songCount == 1 ? String(localized: "1 song") : String(localized: "\(songCount) songs")
-        guard totalMillis > 0 else { return songCountText }
-        return String(localized: "\(songCountText), \(totalMillis / 1000 / 60) minutes")
+        return LibrarySummaryText.songsAndDuration(of: playlist.songs)
     }
 
     // MARK: - Diffable Data Source
@@ -287,22 +323,40 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     }
 
     func applySnapshot() {
-        var snapshot = NSDiffableDataSourceSnapshot<PlaylistDetailSection, PlaylistDetailItem>()
+        let current = dataSource.snapshot()
+        let snapshot = makeSnapshot(replacing: current)
 
+        // A removed song fades out. Every other change, such as a reorder the
+        // table view has already shown, applies in place.
+        let songItems = snapshot.itemIdentifiers(inSection: .tracks)
+        let remainingItems = Set(songItems)
+        let keptItems = current.indexOfSection(.tracks) == nil
+            ? []
+            : current.itemIdentifiers(inSection: .tracks).filter(remainingItems.contains)
+        let onlyRemovesSongs = keptItems == songItems && current.numberOfItems > snapshot.numberOfItems
+        dataSource.apply(snapshot, animatingDifferences: onlyRemovesSongs && viewIfLoaded?.window != nil)
+    }
+
+    /// Rows that stay are configured again: their entry IDs do not tell
+    /// whether a song's details or the song count changed.
+    func makeSnapshot(
+        replacing current: NSDiffableDataSourceSnapshot<PlaylistDetailSection, PlaylistDetailItem>,
+    ) -> NSDiffableDataSourceSnapshot<PlaylistDetailSection, PlaylistDetailItem> {
+        var snapshot = NSDiffableDataSourceSnapshot<PlaylistDetailSection, PlaylistDetailItem>()
         snapshot.appendSections([.header])
         snapshot.appendItems([.header], toSection: .header)
-
         snapshot.appendSections([.tracks])
         if let songs = playlist?.songs {
             snapshot.appendItems(songs.map { .song(entryID: $0.entryID, trackID: $0.trackID) }, toSection: .tracks)
         }
-
         if footerText() != nil {
             snapshot.appendSections([.footer])
             snapshot.appendItems([.footer], toSection: .footer)
         }
 
-        dataSource.apply(snapshot, animatingDifferences: false)
+        let currentItems = Set(current.itemIdentifiers)
+        snapshot.reconfigureItems(snapshot.itemIdentifiers.filter { $0 != .header && currentItems.contains($0) })
+        return snapshot
     }
 }
 

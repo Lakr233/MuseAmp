@@ -30,7 +30,7 @@ enum ConfirmationAlertPresenter {
                 }
             }
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 
     static func presentNotice(
@@ -43,6 +43,6 @@ enum ConfirmationAlertPresenter {
                 context.dispose()
             }
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 }

@@ -6,7 +6,7 @@ import UIKit
 
 @MainActor
 class MuseAmpImageView: UIView {
-    static let previewFileCache = LRUCache<URL, URL>(countLimit: 100)
+    static let previewFileCache = LRUCache<String, URL>(countLimit: 100)
     private static let shimmerAnimationKey = "amImageView.shimmer"
 
     let imageView = UIImageView()
@@ -14,6 +14,7 @@ class MuseAmpImageView: UIView {
     private lazy var previewPresenter = ImageQuickLookPreviewPresenter(viewController: nil)
 
     var currentURL: URL?
+    var currentCacheKey: String?
     var loadID: UInt = 0
     var pendingPreviewImage: UIImage?
     var pendingPreviewSourceURL: URL?
@@ -64,6 +65,7 @@ class MuseAmpImageView: UIView {
     func setImage(_ image: UIImage) {
         invalidateCurrentLoad()
         currentURL = nil
+        currentCacheKey = nil
         imageView.image = image
         showImageState()
     }
@@ -71,6 +73,7 @@ class MuseAmpImageView: UIView {
     func reset() {
         invalidateCurrentLoad()
         currentURL = nil
+        currentCacheKey = nil
         imageView.image = nil
         pendingPreviewImage = nil
         pendingPreviewSourceURL = nil

@@ -34,7 +34,7 @@ enum ActivitySheetPresenter {
                 popover.sourceRect = sourceRect ?? resolvedSourceView.bounds
             }
         }
-        viewController.present(controller, animated: true)
+        viewController.presentOnTop(controller, animated: true)
     }
 }
 
@@ -63,7 +63,7 @@ enum CreatePlaylistAlertPresenter {
             }
             onCreated(playlist)
         }
-        viewController.present(alert, animated: true)
+        viewController.presentOnTop(alert, animated: true)
     }
 }
 

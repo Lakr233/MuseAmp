@@ -87,7 +87,6 @@ extension PlaylistDetailViewController {
         let result = environment.downloadManager.submitRequests(requests)
         AppLog.info(self, "downloadSongs submit result queued=\(result.queued) skipped=\(result.skipped) playlistID=\(playlistID)")
         DownloadSubmissionFeedbackPresenter.present(result)
-        updateOptionsMenu()
     }
 
     func playSong(at index: Int) {
@@ -176,12 +175,8 @@ extension PlaylistDetailViewController {
 
     func removeSongFromPlaylist(_ song: PlaylistEntry) {
         guard let currentIndex = playlist?.songs.firstIndex(where: { $0.entryID == song.entryID }) else { return }
+        // The store's change notification updates the rows and the cover.
         store.removeSong(at: currentIndex, from: playlistID)
-
-        var snapshot = dataSource.snapshot()
-        snapshot.deleteItems([.song(entryID: song.entryID, trackID: song.trackID)])
-        dataSource.apply(snapshot, animatingDifferences: true)
-        populateHeader()
     }
 
     func exportItem(for entry: PlaylistEntry) -> SongExportItem? {
@@ -216,7 +211,7 @@ extension PlaylistDetailViewController {
         return resolved.relationships?.albums?.data.first?.id.nilIfEmpty
     }
 
-    func generatedCoverImage(for playlist: Playlist, sideLength: CGFloat, shuffled: Bool = false) async -> UIImage {
+    func generatedCoverImage(for playlist: Playlist, sideLength: CGFloat, shuffled: Bool = false) async -> UIImage? {
         await environment.playlistCoverArtworkCache.cachedOrRenderedImage(
             for: playlist,
             sideLength: sideLength,

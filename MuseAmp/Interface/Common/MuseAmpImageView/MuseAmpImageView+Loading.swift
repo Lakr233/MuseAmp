@@ -13,13 +13,16 @@ extension MuseAmpImageView {
         guard let url else {
             invalidateCurrentLoad()
             currentURL = nil
+            currentCacheKey = nil
             pendingPreviewImage = nil
             pendingPreviewSourceURL = nil
             showPlaceholderState()
             return
         }
 
-        guard url != currentURL else {
+        // Artwork that was replaced keeps its URL but not its cache key.
+        let key = ArtworkImageSource.cacheKey(for: url)
+        guard url != currentURL || key != currentCacheKey else {
             if let image = imageView.image {
                 onImageLoaded(url, image)
             }
@@ -29,9 +32,9 @@ extension MuseAmpImageView {
         let previousImage = imageView.image
         invalidateCurrentLoad()
         currentURL = url
+        currentCacheKey = key
         let ticket = loadID
         let cache = KingfisherManager.shared.cache
-        let key = url.cacheKey
 
         if let cached = cache.retrieveImageInMemoryCache(forKey: key) {
             applyLoadedImage(cached, from: url)
@@ -104,9 +107,9 @@ extension MuseAmpImageView {
     private func startNetworkLoad(url: URL, ticket: UInt) {
         let existingImage = imageView.image
         imageView.kf.setImage(
-            with: url,
+            with: ArtworkImageSource.source(for: url),
             placeholder: existingImage,
-            options: [.transition(.none)],
+            options: ArtworkImageSource.options(for: url) + [.transition(.none)],
         ) { [weak self] result in
             guard let self, loadID == ticket else { return }
             switch result {

@@ -101,21 +101,17 @@ enum PlaybackFeedbackPresenter {
             return trackSummary(for: firstTrack)
         }
 
-        return countSummary(count: tracks.count)
+        return LibrarySummaryText.songCount(tracks.count)
     }
 
     private static func queueMessage(for tracks: [PlaybackTrack], count: Int, fallback: String) -> String {
         if count == 1, let firstTrack = tracks.first {
             return trackSummary(for: firstTrack)
         }
-        return count > 1 ? countSummary(count: count) : fallback
+        return count > 1 ? LibrarySummaryText.songCount(count) : fallback
     }
 
     private static func trackSummary(for track: PlaybackTrack) -> String {
         [track.title.sanitizedTrackTitle, track.artistName].joinedForDisplay
-    }
-
-    private static func countSummary(count: Int) -> String {
-        count == 1 ? String(localized: "1 song") : String(localized: "\(count) songs")
     }
 }
