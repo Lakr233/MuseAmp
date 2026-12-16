@@ -604,7 +604,7 @@ struct RepoInvariantsTests {
             ),
             relationships: nil,
         )
-        let controller = AlbumDetailViewController(album: album, environment: environment)
+        let controller = AlbumDetailViewController(reference: AlbumReference(album: album), environment: environment)
         controller.tracks = tracks
         return controller
     }

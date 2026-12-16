@@ -94,7 +94,7 @@ final class MediaMenuDependencies {
         lyricsReloadService: environment.lyricsReloadService,
         viewController: viewController,
     )
-    lazy var albumNavigation = AlbumNavigationHelper(
+    lazy var navigator = LibraryNavigator(
         environment: environment,
         viewController: viewController,
     )

@@ -175,15 +175,9 @@ extension PlaylistDetailViewController {
         )
     }
 
+    /// The resolver prefers the library's album for a downloaded song.
     func openAlbum(for entry: PlaylistEntry) {
-        let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID)
-        let albumID = localTrack.flatMap { $0.albumID.isKnownAlbumID ? $0.albumID : nil } ?? entry.albumID
-        menus.albumNavigation.pushAlbumDetail(
-            songID: entry.trackID,
-            albumID: albumID,
-            albumName: localTrack?.albumTitle.nilIfEmpty ?? entry.albumTitle ?? "",
-            artistName: localTrack?.artistName.nilIfEmpty ?? entry.artistName,
-        )
+        menus.navigator.open(.album(AlbumReference(entry: entry)))
     }
 
     func resolvedAlbumID(for entry: PlaylistEntry, apiClient: APIClient) async -> String? {

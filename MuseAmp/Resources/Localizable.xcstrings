@@ -609,6 +609,22 @@
         }
       }
     },
+    "Album Not Found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Album Not Found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到专辑"
+          }
+        }
+      }
+    },
     "Albums" : {
       "localizations" : {
         "en" : {
@@ -1249,6 +1265,22 @@
         }
       }
     },
+    "Can't Reach Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't Reach Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务器"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -1565,6 +1597,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接"
+          }
+        }
+      }
+    },
+    "Connect a server in Settings to see this album." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a server in Settings to see this album."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在设置中连接服务器后即可查看此专辑。"
           }
         }
       }
@@ -3601,6 +3649,22 @@
         }
       }
     },
+    "Make sure your server is running and available on this network." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make sure your server is running and available on this network."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认服务器正在运行，且可通过当前网络访问。"
+          }
+        }
+      }
+    },
     "Manual Connection" : {
       "localizations" : {
         "en" : {
@@ -4047,6 +4111,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未选择"
+          }
+        }
+      }
+    },
+    "No Server Connected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Server Connected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未连接服务器"
           }
         }
       }
@@ -8019,6 +8099,22 @@
         }
       }
     },
+    "This album is no longer on your server." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This album is no longer on your server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上已没有此专辑。"
+          }
+        }
+      }
+    },
     "This album still has %lld songs that are not downloaded. Download all songs before playing." : {
       "localizations" : {
         "en" : {
@@ -8031,6 +8127,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此专辑仍有 %lld 首歌曲未下载。请先下载所有歌曲再播放。"
+          }
+        }
+      }
+    },
+    "This album will load when you're back online." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This album will load when you're back online."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复联网后将自动载入此专辑。"
           }
         }
       }
@@ -8319,6 +8431,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "传输中"
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
           }
         }
       }
@@ -8815,6 +8943,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在把已下载完成的歌曲写入本地资料库数据库。"
+          }
+        }
+      }
+    },
+    "You're Offline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're Offline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前未联网"
           }
         }
       }
