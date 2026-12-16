@@ -187,6 +187,38 @@ struct PlaybackControllerRemoveTracksTests {
         #expect(controller.latestSnapshot.currentTrack?.id == tracks[1].id)
     }
 
+    @Test
+    func `removing the playing song and the next one from the library never starts the deleted one`() async throws {
+        let harness = try PlaybackHarness()
+        let controller = harness.controller
+        controller.setUIPublishingSuspended(false)
+        var records: [AudioTrackRecord] = []
+        for index in 0 ..< 3 {
+            let record = makeMockTrack(
+                trackID: "batch-\(index)",
+                relativePath: "Artist/Album/batch-\(index).m4a",
+                title: "Batch \(index)",
+            )
+            try await records.append(harness.sandbox.ingestTrack(record, into: controller.database))
+        }
+        let tracks = records.map { $0.playbackTrack(paths: controller.paths) }
+        let started = await controller.play(tracks: tracks, source: .library)
+        try #require(started)
+        let deletedNext = try #require(tracks[1].localFileURL?.lastPathComponent)
+        let survivor = try #require(tracks[2].localFileURL?.lastPathComponent)
+
+        // As the skipped-songs list does with two selected songs: one
+        // removal each, and the library reports each one on its own.
+        controller.database.removeTrack(trackID: tracks[0].id)
+        controller.database.removeTrack(trackID: tracks[1].id)
+
+        try await waitUntil(controller.latestSnapshot.currentTrack?.id == tracks[2].id)
+        #expect(controller.latestSnapshot.queue.map(\.id) == [tracks[2].id])
+        let loadedFiles = harness.engine.loadedURLs.map(\.lastPathComponent)
+        #expect(loadedFiles.contains(survivor))
+        #expect(!loadedFiles.contains(deletedNext))
+    }
+
     // MARK: - Helpers
 
     private func makeControllerPlaying(

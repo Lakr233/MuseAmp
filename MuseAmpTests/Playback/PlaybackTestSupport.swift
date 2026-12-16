@@ -14,6 +14,8 @@ final class StubPlaybackEngine: AudioPlaybackEngine {
     var holdsSeeks = false
     private(set) var rate: Float = 0
     private(set) var currentAVItem: AVPlayerItem?
+    /// Every file the player was handed, in order.
+    private(set) var loadedURLs: [URL] = []
     private var time: CMTime = .zero
     private var heldSeeks: [CheckedContinuation<Void, Never>] = []
 
@@ -38,6 +40,9 @@ final class StubPlaybackEngine: AudioPlaybackEngine {
 
     func replaceCurrentItem(with item: AVPlayerItem?) {
         currentAVItem = item
+        if let url = (item?.asset as? AVURLAsset)?.url {
+            loadedURLs.append(url)
+        }
         time = .zero
     }
 

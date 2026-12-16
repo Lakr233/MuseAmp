@@ -72,6 +72,7 @@ final class PlaybackController {
     nonisolated(unsafe) var playbackStatusLogTimer: Timer?
     nonisolated(unsafe) var routeChangeObserver: NSObjectProtocol?
     private var cancellables: Set<AnyCancellable> = []
+    private var pendingLibraryDeletions: Set<String> = []
     /// Interfaces currently showing playback. Snapshots and time updates
     /// are published only while at least one of them is visible. It starts
     /// empty because the process can launch for CarPlay alone, with no app
@@ -138,7 +139,7 @@ final class PlaybackController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
                 guard case let .tracksChanged(_, _, deleted) = event, !deleted.isEmpty else { return }
-                self?.removeTracksFromQueue(trackIDs: Set(deleted))
+                self?.removeDeletedTracksFromQueue(deleted)
             }
             .store(in: &cancellables)
         refreshSnapshot()
@@ -324,6 +325,23 @@ final class PlaybackController {
 
         if removedCount > 0 {
             AppLog.info(self, "removeTracksFromQueue removed=\(removedCount) requested=\(trackIDs.count)")
+        }
+    }
+
+    /// The library reports each deleted song on its own. The songs of one
+    /// removal are taken out together, so that removing the playing song
+    /// moves on past the others instead of starting each deleted one in turn.
+    private func removeDeletedTracksFromQueue(_ trackIDs: [String]) {
+        let isFirstOfBatch = pendingLibraryDeletions.isEmpty
+        pendingLibraryDeletions.formUnion(trackIDs)
+        guard isFirstOfBatch else { return }
+        // The other reports of the same removal are already queued on the
+        // main queue, ahead of this block.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let deleted = pendingLibraryDeletions
+            pendingLibraryDeletions = []
+            removeTracksFromQueue(trackIDs: deleted)
         }
     }
 
