@@ -326,6 +326,51 @@ struct CellContextMenuPreviewHelperTests {
         let result = CellContextMenuPreviewHelper.targetedPreview(for: config, in: tableView)
         #expect(result == nil)
     }
+
+    @Test
+    func `A row that left the window gets no targeted preview`() throws {
+        let scene = try #require(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+        )
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let host = UIViewController()
+        let dataSource = SingleRowTableDataSource()
+        let tableView = UITableView(frame: window.bounds, style: .plain)
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: SingleRowTableDataSource.reuseIdentifier)
+        tableView.dataSource = dataSource
+        host.view.addSubview(tableView)
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+
+        let configuration = UIContextMenuConfiguration(
+            identifier: IndexPath(row: 0, section: 0) as NSIndexPath,
+            previewProvider: nil,
+        )
+        #expect(CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView) != nil)
+
+        // What a fold does to the old root while its menu is still open.
+        tableView.removeFromSuperview()
+        #expect(tableView.cellForRow(at: IndexPath(row: 0, section: 0)) != nil)
+        #expect(CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView) == nil)
+    }
+}
+
+private final class SingleRowTableDataSource: NSObject, UITableViewDataSource {
+    static let reuseIdentifier = "row"
+
+    func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int {
+        1
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        tableView.dequeueReusableCell(withIdentifier: Self.reuseIdentifier, for: indexPath)
+    }
 }
 
 // MARK: - Array+JoinedForDisplay Tests
