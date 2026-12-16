@@ -110,13 +110,21 @@ struct ArtistIdentityTests {
 struct ChineseVariantSupplementTests {
     @Test
     func `every supplement variant folds to its Simplified form`() {
-        #expect(ChineseVariantSupplement.simplifiedByVariant.count == 27)
+        #expect(ChineseVariantSupplement.simplifiedByVariant.count == 28)
         for (variant, simplified) in ChineseVariantSupplement.simplifiedByVariant {
-            #expect(variant.value <= 0xFFFF && simplified.value <= 0xFFFF)
+            #expect(simplified.value <= 0xFFFF)
             #expect(ChineseVariantSupplement.simplified(variant) == simplified)
             #expect(ChineseVariantSupplement.simplify(String(variant)) == String(simplified))
         }
         #expect(ChineseVariantSupplement.simplify("妳是我的花朵") == "你是我的花朵")
+    }
+
+    /// ICU gives 噁 the form 𫫇 outside the BMP, which Simplified text writes
+    /// 恶; either spelling and the names in it must meet.
+    @Test(arguments: ["噁心", "\u{2BAC7}心"])
+    func `a form outside the BMP that Simplified text does not use meets the BMP form`(text: String) {
+        #expect(ChineseVariantSupplement.simplify(text) == "恶心")
+        #expect(ArtistIdentity.key(for: "\(text)樂隊") == ArtistIdentity.key(for: "恶心乐队"))
     }
 
     @Test

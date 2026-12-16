@@ -15,14 +15,15 @@ import Foundation
 /// A supplement table then maps the variants ICU leaves apart.
 public enum ChineseVariantSupplement {
     /// Variants that ICU `Hant-Hans` leaves unchanged, mapped to the
-    /// Simplified character they are matched as. Every key and value is a
-    /// single BMP scalar.
+    /// Simplified character they are matched as, plus forms outside the BMP
+    /// that ICU gives but Simplified text does not use (噁 becomes 𫫇, which
+    /// Simplified text writes 恶). Every value is a single BMP scalar.
     public static let simplifiedByVariant: [Unicode.Scalar: Unicode.Scalar] = [
         "妳": "你", "祂": "他", "牠": "它", "沈": "沉", "峯": "峰", "滙": "汇",
         "衹": "只", "祇": "只", "锺": "钟", "嶽": "岳", "囘": "回", "麪": "面",
         "痺": "痹", "甦": "苏", "擡": "抬", "糉": "粽", "鞦": "秋", "韆": "千",
         "矇": "蒙", "濛": "蒙", "懞": "蒙", "竚": "伫", "髣": "仿", "鬦": "斗",
-        "拚": "拼", "馀": "余", "讬": "托",
+        "拚": "拼", "馀": "余", "讬": "托", "\u{2BAC7}": "恶",
     ]
 
     /// The supplement alone: ``simplifiedByVariant`` for `scalar`, or
