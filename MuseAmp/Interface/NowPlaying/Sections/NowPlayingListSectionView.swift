@@ -49,8 +49,6 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
     var onRestartCurrentTrack: () -> Void = {}
     var onPlayFromHere: (Int) -> Void = { _ in }
     var onPlayNext: (Int) -> Void = { _ in }
-    /// Show in Album and Go to Artist for the song at a queue index.
-    var navigationActions: (Int) -> [UIMenuElement] = { _ in [] }
     var pendingContextMenuRemoval: Int?
 
     let queueTableView: UITableView = {

@@ -8,11 +8,10 @@ final class NowPlayingTransportTitleView: UIView {
     private let playbackController: PlaybackController
     private var cancellables: Set<AnyCancellable> = []
 
-    /// Read by the transport view, which lays its tap targets over them.
-    private(set) var titleLabel = makeLabel(
+    private let titleLabel = makeLabel(
         font: UIFontMetrics(forTextStyle: .title3).scaledFont(for: .systemFont(ofSize: 24, weight: .semibold)),
     )
-    private(set) var artistLabel = makeLabel(
+    private let artistLabel = makeLabel(
         font: UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 14, weight: .regular)),
     )
 

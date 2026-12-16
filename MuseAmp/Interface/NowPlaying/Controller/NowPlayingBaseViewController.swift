@@ -219,15 +219,13 @@ class NowPlayingBaseViewController: UIViewController {
             title: track.title,
             for: track.playlistEntry,
             configuration: .init(
-                showInAlbum: { [weak self] in
-                    self?.mainController?.openFromNowPlaying(.album(AlbumReference(playbackTrack: track)))
-                },
                 goToArtist: ArtistMenuProvider.goToArtist(
                     forTrackID: track.id,
                     artistName: track.artistName,
                     environment: environment,
                 ) { [weak self] artist in
-                    self?.mainController?.openFromNowPlaying(.artist(artist))
+                    let root = self?.view.window?.rootViewController ?? self?.presentingViewController?.view.window?.rootViewController
+                    (root as? MainController)?.openFromNowPlaying(.artist(artist))
                 },
                 libraryActions: [
                     UIAction(
@@ -247,13 +245,6 @@ class NowPlayingBaseViewController: UIViewController {
                 ],
             ),
         )
-    }
-}
-
-extension NowPlayingBaseViewController {
-    /// The root, which closes the player before it opens a library page.
-    var mainController: MainController? {
-        (view.window?.rootViewController ?? presentingViewController?.view.window?.rootViewController) as? MainController
     }
 }
 
@@ -301,27 +292,6 @@ private extension NowPlayingBaseViewController {
         }
         queueSectionView.onCycleRepeatMode = { [weak self] in
             self?.environment.playbackController.cycleRepeatMode()
-        }
-        queueSectionView.navigationActions = { [weak self] queueIndex in
-            guard let self else { return [] }
-            let queue = environment.playbackController.latestSnapshot.queue
-            guard queue.indices.contains(queueIndex) else { return [] }
-            let track = queue[queueIndex]
-            return [
-                UIAction(
-                    title: String(localized: "Show in Album"),
-                    image: UIImage(systemName: "music.note.list"),
-                ) { [weak self] _ in
-                    self?.mainController?.openFromNowPlaying(.album(AlbumReference(playbackTrack: track)))
-                },
-                ArtistMenuProvider.goToArtist(
-                    forTrackID: track.id,
-                    artistName: track.artistName,
-                    environment: environment,
-                ) { [weak self] artist in
-                    self?.mainController?.openFromNowPlaying(.artist(artist))
-                },
-            ]
         }
     }
 
