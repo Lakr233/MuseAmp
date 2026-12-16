@@ -73,6 +73,10 @@ struct SidebarNavigationTests {
         sidebar.loadViewIfNeeded()
 
         environment.downloadManager.tasksPublisher.send([makeDownloadTask()])
+        // Read in the same turn: the manager republishes its own, empty, tasks
+        // when the network monitor reports.
+        sidebar.selectItem(.destination(.albums))
+        #expect(sidebar.listedItems.contains(.destination(.downloads)), "listed while the queue has tasks")
         try await Task.sleep(for: .milliseconds(200))
         sidebar.selectItem(.destination(.downloads))
         #expect(sidebar.listedItems.contains(.destination(.downloads)))

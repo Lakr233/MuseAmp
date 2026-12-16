@@ -139,9 +139,10 @@ struct RouteReplayTests {
             LibraryRoutePages.makePage(for: route, environment: environment) as? ArtistDetailViewController,
         )
         #expect(rebuilt.reference == reference)
-        // The fold tests rebuild an artist's songs page from this route.
         let songs = SongsViewController(environment: environment, artist: reference)
         #expect(LibraryRoutePages.route(of: songs) == .artistSongs(reference))
+        let rebuiltSongs = LibraryRoutePages.makePage(for: .artistSongs(reference), environment: environment)
+        #expect((rebuiltSongs as? SongsViewController)?.artist == reference)
         #expect(LibraryRoutePages.route(of: SongsViewController(environment: environment)) == nil)
 
         // A spelling or an ID the page learned later keeps it the same page.

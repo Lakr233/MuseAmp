@@ -58,9 +58,14 @@ struct PlaybackControllerLyricStartTests {
         #expect(await controller.play(tracks: tracks, source: .library))
         controller.pause()
         let loads = harness.engine.loadedURLs.count
+        harness.engine.holdsSeeks = true
 
-        #expect(await controller.play(tracks[0], at: 7, queueIfIdle: tracks, source: .library))
+        let started = Task { await controller.play(tracks[0], at: 7, queueIfIdle: tracks, source: .library) }
+        try await waitUntil(harness.engine.seeksInProgress == 1)
+        #expect(harness.engine.rate == 0, "nothing plays before the seek lands")
+        harness.engine.finishSeek()
 
+        #expect(await started.value)
         #expect(queueTrackIDs == ["track-0", "track-1"])
         #expect(controller.player.state == .playing)
         #expect(harness.engine.seconds == 7)
