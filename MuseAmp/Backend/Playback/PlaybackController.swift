@@ -384,13 +384,16 @@ final class PlaybackController {
         }
     }
 
+    /// Moves on from the current item and drops it. Playback stops only when
+    /// no other item can follow: with Repeat All or Repeat One, Next on the
+    /// last song wraps to the first.
     private func removeCurrentItemFromQueue(_ currentItem: PlayerItem) {
-        if player.queue.upcoming.isEmpty {
+        guard player.canSkipToAnotherItem else {
             player.stop()
-        } else {
-            player.next()
-            player.removeFromQueue(id: currentItem.id)
+            return
         }
+        player.next()
+        player.removeFromQueue(id: currentItem.id)
     }
 
     // MARK: - Liked Songs

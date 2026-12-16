@@ -108,6 +108,56 @@ struct PlaybackControllerRemoveTracksTests {
         #expect(!controller.latestSnapshot.queue.map(\.id).contains(tracks[0].id))
     }
 
+    @Test
+    func `removing the playing last track with repeat all continues from the first track`() async throws {
+        let (controller, tracks) = try await makeControllerPlaying(trackCount: 3, startAt: 2)
+        controller.setRepeatMode(.queue)
+
+        controller.removeTracksFromQueue(trackIDs: [tracks[2].id])
+
+        #expect(controller.latestSnapshot.state.isActive)
+        #expect(controller.latestSnapshot.currentTrack?.id == tracks[0].id)
+        #expect(controller.latestSnapshot.queue.map(\.id) == [tracks[0].id, tracks[1].id])
+    }
+
+    @Test
+    func `removing the playing last track with repeat one continues from the first track`() async throws {
+        let (controller, tracks) = try await makeControllerPlaying(trackCount: 3)
+        controller.next()
+        controller.next()
+        controller.setRepeatMode(.track)
+
+        controller.removeTracksFromQueue(trackIDs: [tracks[2].id])
+
+        #expect(controller.latestSnapshot.state.isActive)
+        #expect(controller.latestSnapshot.currentTrack?.id == tracks[0].id)
+        #expect(controller.latestSnapshot.repeatMode == .track)
+        #expect(!controller.latestSnapshot.queue.map(\.id).contains(tracks[2].id))
+    }
+
+    @Test
+    func `removing the playing current row at the end with repeat all keeps playing`() async throws {
+        let (controller, tracks) = try await makeControllerPlaying(trackCount: 2)
+        controller.next()
+        controller.setRepeatMode(.queue)
+        let playerIndex = try #require(controller.latestSnapshot.playerIndex)
+
+        controller.removeFromQueue(at: playerIndex)
+
+        #expect(controller.latestSnapshot.state.isActive)
+        #expect(controller.latestSnapshot.queue.map(\.id) == [tracks[0].id])
+    }
+
+    @Test
+    func `removing the only track with repeat all stops playback`() async throws {
+        let (controller, tracks) = try await makeControllerPlaying(trackCount: 1)
+        controller.setRepeatMode(.queue)
+
+        controller.removeTracksFromQueue(trackIDs: [tracks[0].id])
+
+        #expect(controller.latestSnapshot.state == .idle)
+    }
+
     // MARK: - Helpers
 
     private func makeControllerPlaying(

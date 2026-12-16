@@ -6,6 +6,12 @@
 //
 
 public extension MusicPlayer {
+    /// Whether `next()` would move to another item, rather than end the queue
+    /// or start the only item over.
+    var canSkipToAnotherItem: Bool {
+        playbackQueue.canAdvanceToAnotherItem(wrapsAtEnd: nextWrapsAtEnd)
+    }
+
     /// Skips to the next item. On the last item it wraps to the start unless
     /// repeat is off: with Repeat One an explicit skip leaves the loop of the
     /// current song, and Repeat One stays on for the song it lands on.

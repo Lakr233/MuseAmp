@@ -146,6 +146,17 @@ struct PlaybackQueue {
         return nowPlaying
     }
 
+    /// Whether `advance(wrapsAtEnd:)` would move to an item other than the
+    /// current one. A wrap counts the items passed over when playback started
+    /// mid-list, and never lands on the current item when there are others.
+    func canAdvanceToAnotherItem(wrapsAtEnd: Bool) -> Bool {
+        guard let ci = currentIndex else { return false }
+        if ci + 1 < effectiveOrder.count {
+            return true
+        }
+        return (repeatMode == .queue || wrapsAtEnd) && items.count > 1
+    }
+
     mutating func rewind(currentTime: TimeInterval) -> RewindResult {
         guard let ci = currentIndex else { return .restart }
 

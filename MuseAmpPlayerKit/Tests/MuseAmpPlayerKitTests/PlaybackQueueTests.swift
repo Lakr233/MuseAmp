@@ -245,6 +245,21 @@ struct PlaybackQueueTests {
         #expect(!queue.items.contains { $0.id == played[0].id })
     }
 
+    @Test func `can advance to another item honours repeat and passed-over items`() {
+        var queue = PlaybackQueue()
+        queue.load(items: Self.makeItems(3), startIndex: 2, shuffle: false)
+
+        #expect(queue.canAdvanceToAnotherItem(wrapsAtEnd: false) == false)
+        #expect(queue.canAdvanceToAnotherItem(wrapsAtEnd: true))
+        queue.repeatMode = .queue
+        #expect(queue.canAdvanceToAnotherItem(wrapsAtEnd: false))
+
+        var single = PlaybackQueue()
+        single.load(items: Self.makeItems(1), startIndex: 0, shuffle: false)
+        single.repeatMode = .queue
+        #expect(single.canAdvanceToAnotherItem(wrapsAtEnd: true) == false)
+    }
+
     @Test func `clear upcoming empties only upcoming`() {
         var queue = PlaybackQueue()
         let items = Self.makeItems(4)
