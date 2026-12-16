@@ -141,19 +141,20 @@ struct PlaybackHarness {
 func makeSilentTracks(
     count: Int,
     in sandbox: TestLibrarySandbox,
+    prefix: String = "track",
     isPlayable: Bool = false,
 ) throws -> [PlaybackTrack] {
     let audio = isPlayable ? makeSilentWAV(seconds: 30) : Data([0])
     let paths = LibraryPaths(baseDirectory: sandbox.baseDirectory)
     return try (0 ..< count).map { index in
-        let url = paths.absoluteAudioURL(for: "Artist/Album/track-\(index).wav")
+        let url = paths.absoluteAudioURL(for: "Artist/Album/\(prefix)-\(index).wav")
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true,
         )
         try audio.write(to: url)
         return PlaybackTrack(
-            id: "track-\(index)",
+            id: "\(prefix)-\(index)",
             title: "Track \(index)",
             artistName: "Artist",
             albumName: "Album",

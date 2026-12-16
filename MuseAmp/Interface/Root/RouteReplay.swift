@@ -12,15 +12,6 @@ import UIKit
 /// incoming one gets new pages built from the outgoing one's values.
 @MainActor
 enum RouteReplay {
-    enum ScrollRestoration {
-        /// Restore every page, loading the views of new pages so they can
-        /// be scrolled once they appear. For the section on screen.
-        case allPages
-        /// Restore only pages whose views are already loaded. For hidden
-        /// sections, so they start no loading of their own.
-        case loadedPagesOnly
-    }
-
     /// The stack's pages above its first controller, up to the first page
     /// without a route, and how far each was scrolled.
     static func capture(_ navigationController: UINavigationController) -> SectionNavigationState {
@@ -40,11 +31,16 @@ enum RouteReplay {
     /// Makes the stack show `state` above its first controller without
     /// animation. Pages that already match keep their controllers; the
     /// rest are built from their routes.
+    ///
+    /// On screen, every page gets its scroll position back, and new pages
+    /// load their views so they can be scrolled once they appear. A hidden
+    /// section restores only pages already loaded, so it starts no loading
+    /// of its own.
     static func replay(
         _ state: SectionNavigationState,
         on navigationController: UINavigationController,
         environment: AppEnvironment,
-        scrollRestoration: ScrollRestoration,
+        isOnScreen: Bool,
     ) {
         let controllers = navigationController.viewControllers
         guard let root = controllers.first else { return }
@@ -68,13 +64,8 @@ enum RouteReplay {
 
         let positions = [state.rootScroll] + state.pages.map(\.scroll)
         for (controller, position) in zip(stack, positions) {
-            guard let position else { continue }
-            switch scrollRestoration {
-            case .allPages:
-                controller.loadViewIfNeeded()
-            case .loadedPagesOnly:
-                guard controller.isViewLoaded else { continue }
-            }
+            guard let position, isOnScreen || controller.isViewLoaded else { continue }
+            controller.loadViewIfNeeded()
             ScrollPositionKeeper.restore(position, in: controller)
         }
     }
@@ -160,15 +151,19 @@ enum ScrollPositionKeeper {
 
 /// Rides inside a page's view and restores its scroll position when the
 /// view enters a window: right after the first layout, then once more after
-/// the navigation bar has settled. Gives up when the user scrolls first or
-/// the content does not arrive within a few seconds of the page showing.
+/// the navigation bar has settled. Gives up when the user scrolls first, or
+/// when the rows do not arrive within a few seconds of the page being ready.
+/// Time spent waiting for the page itself to load (a slow server, a busy
+/// device) does not count against those few seconds, up to a longer limit.
 final class ScrollRestoreProbe: UIView {
     private static let retryInterval: TimeInterval = 0.1
     private static let patience: TimeInterval = 3
+    private static let loadingPatience: TimeInterval = 30
 
     let position: ScrollPosition
     private weak var owner: UIViewController?
     private var deadline = Date.distantFuture
+    private var loadingDeadline = Date.distantFuture
     private var appliedCount = 0
     private var isAttemptScheduled = false
 
@@ -195,6 +190,7 @@ final class ScrollRestoreProbe: UIView {
     /// Starts trying, with fresh patience, now that the page is showing.
     func start() {
         deadline = Date(timeIntervalSinceNow: Self.patience)
+        loadingDeadline = Date(timeIntervalSinceNow: Self.loadingPatience)
         scheduleAttempt()
     }
 
@@ -222,11 +218,16 @@ final class ScrollRestoreProbe: UIView {
             finish()
             return
         }
-        // The page is still loading, or the rows the position needs are
-        // not there yet.
-        guard (owner as? ScrollRestoreReadiness)?.isReadyForScrollRestore ?? true,
-              let target = ScrollPositionKeeper.targetOffset(for: position, in: scrollView)
-        else {
+        // The page is still loading: wait without using up the patience.
+        guard (owner as? ScrollRestoreReadiness)?.isReadyForScrollRestore ?? true else {
+            if loadingDeadline.timeIntervalSinceNow > 0 {
+                deadline = Date(timeIntervalSinceNow: Self.patience)
+            }
+            scheduleAttempt(after: Self.retryInterval)
+            return
+        }
+        // The rows the position needs are not there yet.
+        guard let target = ScrollPositionKeeper.targetOffset(for: position, in: scrollView) else {
             scheduleAttempt(after: Self.retryInterval)
             return
         }

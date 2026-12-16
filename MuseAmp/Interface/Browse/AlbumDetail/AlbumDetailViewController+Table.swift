@@ -9,7 +9,7 @@ import UIKit
 
 // MARK: - UITableViewDelegate
 
-extension AlbumDetailViewController: UITableViewDelegate {
+extension AlbumDetailViewController {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let item = dataSource.itemIdentifier(for: indexPath),
@@ -81,29 +81,7 @@ extension AlbumDetailViewController: UITableViewDelegate {
         contextMenuTargetedPreview(for: configuration)
     }
 
-    // MARK: Holding updates while the list is touched (UI 8, rule 3)
-
-    func tableView(
-        _: UITableView,
-        willDisplayContextMenu _: UIContextMenuConfiguration,
-        animator _: (any UIContextMenuInteractionAnimating)?,
-    ) {
-        model.beginHolding(.contextMenu)
-    }
-
-    func tableView(
-        _: UITableView,
-        willEndContextMenuInteraction _: UIContextMenuConfiguration,
-        animator: (any UIContextMenuInteractionAnimating)?,
-    ) {
-        guard let animator else {
-            model.endHolding(.contextMenu)
-            return
-        }
-        animator.addCompletion { [weak self] in
-            self?.model.endHolding(.contextMenu)
-        }
-    }
+    // MARK: Holding updates while a row is swiped (UI 8, rule 3)
 
     func tableView(_: UITableView, willBeginEditingRowAt _: IndexPath) {
         model.beginHolding(.swipe)
@@ -111,24 +89,6 @@ extension AlbumDetailViewController: UITableViewDelegate {
 
     func tableView(_: UITableView, didEndEditingRowAt _: IndexPath?) {
         model.endHolding(.swipe)
-    }
-
-    func scrollViewWillBeginDragging(_: UIScrollView) {
-        model.beginHolding(.scrolling)
-    }
-
-    func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate {
-            model.endHolding(.scrolling)
-        }
-    }
-
-    func scrollViewDidEndDecelerating(_: UIScrollView) {
-        model.endHolding(.scrolling)
-    }
-
-    func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
-        model.endHolding(.scrolling)
     }
 
     func tableView(

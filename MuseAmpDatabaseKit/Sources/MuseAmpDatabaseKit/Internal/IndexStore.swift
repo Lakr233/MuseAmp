@@ -22,12 +22,14 @@ struct IndexStore {
     private let logger: DatabaseLogger
     let knownKeysCache = KnownCreditKeysCache()
     let artworkFileExists: @Sendable (String) -> Bool
-    /// False when the version 2 tables could not be created or migrated
-    /// for a reason other than damage. Writes then touch only the columns
-    /// every build knows, reads use the slower path, and the next launch
-    /// tries again.
-    private(set) var browseEnabled: Bool
-    private(set) var browseSetupError: (any Error)?
+    /// False while the version 2 tables cannot be created or migrated for
+    /// a reason other than damage. Writes then touch only the columns every
+    /// build knows, reads use the slower path, and the background pass tries
+    /// again. Shared by every copy of the store.
+    private let browseFlag = BrowseEnabledFlag()
+    var browseEnabled: Bool {
+        browseFlag.value
+    }
 
     /// Opens the file and creates the tables of every version. Throws only
     /// when the tables older builds know cannot be created.
@@ -35,33 +37,28 @@ struct IndexStore {
         database = WCDBSwift.Database(at: databaseURL.path)
         self.logger = logger
         self.artworkFileExists = artworkFileExists
-        WCDBSchemaLock.lock.lock()
-        defer { WCDBSchemaLock.lock.unlock() }
-        try database.create(table: TrackRow.tableName, of: TrackRow.self)
-        try database.create(table: Self.metaTableName, of: MetaRow.self)
+        try database.createTable(TrackRow.tableName, of: TrackRow.self)
+        try database.createTable(Self.metaTableName, of: MetaRow.self)
         do {
             try Self.createBrowseTables(in: database)
-            browseEnabled = true
-            browseSetupError = nil
+            browseFlag.value = true
         } catch {
             if Self.isDamage(error) || database.isAlreadyCorrupted() {
                 throw error
             }
             logger.error("IndexStore", "browse tables unavailable, keeping the version 1 path error=\(error.localizedDescription)")
-            browseEnabled = false
-            browseSetupError = error
         }
     }
 
     static func createBrowseTables(in database: WCDBSwift.Database) throws {
-        try database.create(table: TrackKeysRow.tableName, of: TrackKeysRow.self)
-        try database.create(table: TrackCreatedIndexRow.tableName, of: TrackCreatedIndexRow.self)
-        try database.create(table: TrackSourceCreditsRow.tableName, of: TrackSourceCreditsRow.self)
-        try database.create(table: RecoveredTrackRow.tableName, of: RecoveredTrackRow.self)
-        try database.create(table: AlbumRow.tableName, of: AlbumRow.self)
-        try database.create(table: AlbumArtistRow.tableName, of: AlbumArtistRow.self)
-        try database.create(table: TrackArtistRow.tableName, of: TrackArtistRow.self)
-        try database.create(table: ArtistRow.tableName, of: ArtistRow.self)
+        try database.createTable(TrackKeysRow.tableName, of: TrackKeysRow.self)
+        try database.createTable(TrackCreatedIndexRow.tableName, of: TrackCreatedIndexRow.self)
+        try database.createTable(TrackSourceCreditsRow.tableName, of: TrackSourceCreditsRow.self)
+        try database.createTable(RecoveredTrackRow.tableName, of: RecoveredTrackRow.self)
+        try database.createTable(AlbumRow.tableName, of: AlbumRow.self)
+        try database.createTable(AlbumArtistRow.tableName, of: AlbumArtistRow.self)
+        try database.createTable(TrackArtistRow.tableName, of: TrackArtistRow.self)
+        try database.createTable(ArtistRow.tableName, of: ArtistRow.self)
     }
 
     /// The file itself is damaged: the only errors that justify setting it
@@ -73,9 +70,15 @@ struct IndexStore {
         return error.code == .Corrupt || error.code == .NotADatabase
     }
 
-    mutating func disableBrowse(_ error: any Error) {
-        browseEnabled = false
-        browseSetupError = error
+    func disableBrowse() {
+        browseFlag.value = false
+    }
+
+    /// Tries the version 2 setup that bootstrap deferred once more.
+    func retryBrowseSetup() throws {
+        try Self.createBrowseTables(in: database)
+        _ = try migrateBrowse()
+        browseFlag.value = true
     }
 
     var maintainer: BrowseIndexMaintainer {
@@ -88,6 +91,15 @@ struct IndexStore {
     func migrate() throws -> SchemaMigrationReport {
         let migrator = SchemaMigrator(metaTable: Self.metaTableName, steps: Self.migrationSteps)
         return try migrator.migrate(database)
+    }
+
+    /// Runs the schema steps and stamps the current format.
+    func migrateBrowse() throws -> SchemaMigrationReport {
+        let migration = try migrate()
+        if try formatVersion() != DatabaseFormat.indexFormatVersion {
+            try setMeta(String(DatabaseFormat.indexFormatVersion), for: "format_version")
+        }
+        return migration
     }
 
     static let migrationSteps: [SchemaMigrationStep] = [

@@ -18,8 +18,8 @@ struct LegacyPlaylistWriter {
 
     init(databaseURL: URL) throws {
         database = WCDBSwift.Database(at: databaseURL.path)
-        try database.create(table: PlaylistRow.tableName, of: PlaylistRow.self)
-        try database.create(table: PlaylistEntryRow.tableName, of: PlaylistEntryRow.self)
+        try database.createTable(PlaylistRow.tableName, of: PlaylistRow.self)
+        try database.createTable(PlaylistEntryRow.tableName, of: PlaylistEntryRow.self)
     }
 
     func addPlaylistEntry(_ entry: PlaylistEntry, playlistID: UUID) throws {

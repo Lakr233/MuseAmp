@@ -70,7 +70,7 @@ extension DatabaseManager {
     @DatabaseActor
     private func runBrowseMaintenance() async throws {
         let store = try requireIndexStore()
-        guard store.browseEnabled else {
+        guard store.browseEnabled || retryBrowseSetup(store) else {
             return
         }
         let maintainer = {
@@ -191,6 +191,23 @@ extension DatabaseManager {
                 change.artistKeys.formUnion(incremental.artistKeys)
             }
             flushChanges()
+        }
+    }
+
+    /// Bootstrap left the index on the version 1 path, for a reason other
+    /// than damage (a locked or full disk): try the upgrade again now, and
+    /// later while it keeps failing.
+    @DatabaseActor
+    private func retryBrowseSetup(_ store: IndexStore) -> Bool {
+        do {
+            try store.retryBrowseSetup()
+            logger.info("DatabaseManager", "deferred index upgrade done")
+            return true
+        } catch {
+            logger.error("DatabaseManager", "deferred index upgrade failed, next try in \(Int(browseRetryDelay))s error=\(error.localizedDescription)")
+            scheduleBrowseMaintenance(after: browseRetryDelay)
+            browseRetryDelay = min(browseRetryDelay * 2, 1800)
+            return false
         }
     }
 

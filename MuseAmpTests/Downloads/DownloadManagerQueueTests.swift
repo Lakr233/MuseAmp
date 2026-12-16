@@ -10,41 +10,27 @@ struct DownloadManagerQueueTests {
     /// Lives as long as the test: the sandbox deletes its folder when released.
     private let sandbox = TestLibrarySandbox()
 
-    @Test
-    func `waiting downloads start in the order they were queued`() throws {
+    /// With one held back, the rest still start; enough tasks that a pick in
+    /// dictionary order cannot pass by chance.
+    @Test(arguments: [0, 1])
+    func `waiting downloads start in the order they were queued, past any the network holds back`(
+        heldBack: Int,
+    ) throws {
         let (manager, _) = try makeManager()
         let trackIDs = (0 ..< 40).map { "queued-\($0)" }
         for trackID in trackIDs {
             manager.tasks[trackID] = manager.makeTask(from: makeJob(trackID: trackID), artworkURL: nil, state: .waiting)
         }
-        allowOnCellular(trackIDs, in: manager)
+        let allowed = Array(trackIDs.dropFirst(heldBack))
+        allowOnCellular(allowed, in: manager)
 
+        #expect(trackIDs.prefix(heldBack).allSatisfy { manager.tasks[$0]?.state == .waitingForNetwork })
         var started: [String] = []
         while let next = manager.nextStartableTaskID {
             started.append(next)
             manager.tasks[next]?.state = .resolving
         }
-
-        #expect(started == trackIDs)
-    }
-
-    @Test
-    func `a download the network holds back does not delay the ones after it`() throws {
-        let (manager, _) = try makeManager()
-        // Enough tasks that a pick in dictionary order cannot pass by chance.
-        let trackIDs = (0 ..< 40).map { "held-\($0)" }
-        for trackID in trackIDs {
-            manager.tasks[trackID] = manager.makeTask(from: makeJob(trackID: trackID), artworkURL: nil, state: .waiting)
-        }
-        allowOnCellular(Array(trackIDs.dropFirst()), in: manager)
-
-        #expect(manager.tasks[trackIDs[0]]?.state == .waitingForNetwork)
-        var started: [String] = []
-        while let next = manager.nextStartableTaskID {
-            started.append(next)
-            manager.tasks[next]?.state = .resolving
-        }
-        #expect(started == Array(trackIDs.dropFirst()))
+        #expect(started == allowed)
     }
 
     @Test

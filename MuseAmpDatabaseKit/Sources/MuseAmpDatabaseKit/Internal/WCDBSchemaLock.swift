@@ -6,14 +6,21 @@
 //
 
 import Foundation
+@preconcurrency import WCDBSwift
 
-/// Serializes the kit's `create(table:)` sequences across every database
-/// in the process. WCDB applies a `TableBinding`'s column constraints
-/// lazily, on first use, without a lock: two first uses of one row type at
-/// once run its configuration twice and generate `PRIMARY KEY ... PRIMARY
-/// KEY` (or crash). Each store creates every table it uses before anyone
-/// else can reach it, so holding this while creating makes that first use
-/// happen on one thread.
 enum WCDBSchemaLock {
     static let lock = NSLock()
+}
+
+extension WCDBSwift.Database {
+    /// The only way the kit creates a table. WCDB applies a row type's
+    /// column constraints in a lazy var on its first `create(table:)`,
+    /// without a lock: two first creations at once (the state, index and
+    /// catalog stores opening together share `MetaRow`) apply them twice,
+    /// and SQLite rejects the table with "has more than one primary key".
+    func createTable(_ name: String, of rootType: (some TableDecodable).Type) throws {
+        try WCDBSchemaLock.lock.withLock {
+            try create(table: name, of: rootType)
+        }
+    }
 }

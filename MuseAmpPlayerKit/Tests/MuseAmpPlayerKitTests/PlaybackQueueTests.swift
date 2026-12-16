@@ -53,30 +53,20 @@ struct PlaybackQueueTests {
         #expect(queue.history == [items[0]])
     }
 
-    @Test func `advance when exhausted and repeat off returns nil and leaves the queue unchanged`() {
-        var queue = PlaybackQueue()
-        let items = Self.makeItems(2)
-        queue.load(items: items, startIndex: 0, shuffle: false)
-
-        _ = queue.advance() // items[1]
-        let result = queue.advance() // exhausted
-        #expect(result == nil)
-        #expect(queue.currentIndex == 1)
-        #expect(queue.nowPlaying == items[1])
-        #expect(queue.history == [items[0]])
-    }
-
-    @Test func `advance when exhausted and repeat track returns nil and leaves the queue unchanged`() {
+    @Test(arguments: [RepeatMode.off, .track])
+    func `advance when exhausted returns nil and leaves the queue unchanged`(mode: RepeatMode) {
         var queue = PlaybackQueue()
         let items = Self.makeItems(3)
-        queue.load(items: items, startIndex: 2, shuffle: false)
-        queue.repeatMode = .track
+        queue.load(items: items, startIndex: 1, shuffle: false)
+        queue.repeatMode = mode
+        _ = queue.advance() // items[2]
 
-        let result = queue.advance()
+        let result = queue.advance() // exhausted
 
         #expect(result == nil)
+        #expect(queue.currentIndex == 2)
         #expect(queue.nowPlaying == items[2])
-        #expect(queue.history.isEmpty)
+        #expect(queue.history == [items[1]])
         #expect(queue.upcoming.isEmpty)
     }
 

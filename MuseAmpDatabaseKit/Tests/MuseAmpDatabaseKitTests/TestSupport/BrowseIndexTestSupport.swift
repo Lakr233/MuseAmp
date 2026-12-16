@@ -126,7 +126,7 @@ struct OlderBuildSimulator {
     func open(_ body: (WCDBSwift.Database) throws -> Void) throws {
         let database = WCDBSwift.Database(at: url.path)
         defer { database.close() }
-        try database.create(table: FrozenV1TrackRow.tableName, of: FrozenV1TrackRow.self)
+        try database.createTable(FrozenV1TrackRow.tableName, of: FrozenV1TrackRow.self)
         try database.insertOrReplace(
             [MetaRow(key: "schema_version", value: "1"), MetaRow(key: "format_version", value: "1")],
             intoTable: IndexStore.metaTableName,

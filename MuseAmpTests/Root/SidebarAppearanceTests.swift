@@ -7,7 +7,7 @@ import UIKit
 @MainActor
 struct SidebarAppearanceTests {
     @Test
-    func `a playlist row carries its cover before it has a size`() throws {
+    func `a playlist row carries its cover before it has a size, or the playlist icon without one`() throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         // Wide, as a picture from another app can be.
@@ -23,19 +23,10 @@ struct SidebarAppearanceTests {
         #expect(image.isRed())
         #expect(image.size.width == image.size.height)
         #expect(content.imageProperties.reservedLayoutSize == content.imageProperties.maximumSize)
-    }
 
-    @Test
-    func `a playlist row without a cover shows the playlist icon`() throws {
-        let sandbox = TestLibrarySandbox()
-        let environment = sandbox.makeEnvironment()
-        let playlist = environment.playlistStore.createPlaylist(name: "Empty")
-        let cell = SidebarPlaylistCell(frame: .zero)
-
-        cell.configure(with: playlist, environment: environment)
-
-        let content = try #require(cell.contentConfiguration as? UIListContentConfiguration)
-        #expect(content.image != nil)
+        cell.configure(with: environment.playlistStore.createPlaylist(name: "Empty"), environment: environment)
+        let iconContent = try #require(cell.contentConfiguration as? UIListContentConfiguration)
+        #expect(iconContent.image == .avatar)
     }
 
     @Test

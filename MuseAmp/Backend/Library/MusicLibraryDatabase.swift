@@ -24,6 +24,21 @@ final nonisolated class MusicLibraryDatabase: @unchecked Sendable {
         self.paths = paths
     }
 
+    /// Brings the browse index up to date in the background after launch:
+    /// the upgrade backfill, a rebuild after recovery, or nothing. Lists
+    /// work meanwhile, without letter sections. Both apps call it once.
+    @discardableResult
+    func startBrowseIndexMaintenance() -> Task<Void, Never> {
+        let databaseManager = databaseManager
+        return Task.detached(priority: .utility) {
+            do {
+                try await databaseManager.maintainBrowseIndexIfNeeded()
+            } catch {
+                AppLog.error("MusicLibraryDatabase", "maintainBrowseIndexIfNeeded failed error=\(error.localizedDescription)")
+            }
+        }
+    }
+
     func ingestAudioFile(url: URL, metadata: ImportedTrackMetadata) async throws -> AudioTrackRecord {
         let result = try await databaseManager.send(.ingestAudioFile(url: url, metadata: metadata))
         guard case let .ingestedTrack(record) = result else {

@@ -317,19 +317,12 @@ final class SidebarViewController: UIViewController {
         return listed
     }
 
-    private var isDownloadsListed: Bool {
-        Self.isDownloadsListed(
-            hasDownloadTasks: !environment.downloadManager.tasksPublisher.value.isEmpty,
-            selection: currentSelection,
-        )
-    }
-
     /// Downloads is listed while the queue has tasks, and stays while its
     /// page is open after the queue empties, so the page and the rows below
     /// it do not move under the user. It leaves once something else is
     /// selected.
-    nonisolated static func isDownloadsListed(hasDownloadTasks: Bool, selection: SidebarItem) -> Bool {
-        hasDownloadTasks || selection == .destination(.downloads)
+    private var isDownloadsListed: Bool {
+        !environment.downloadManager.tasksPublisher.value.isEmpty || currentSelection == .destination(.downloads)
     }
 
     // MARK: - Selection

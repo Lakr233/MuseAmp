@@ -165,7 +165,7 @@ final class AppEnvironmentLoader {
                 _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
                 environment.downloadManager.reconcileOnLaunch()
                 environment.backfillTrackTagsIfNeeded()
-                environment.startBrowseIndexMaintenance()
+                environment.libraryDatabase.startBrowseIndexMaintenance()
             }
             return environment
         }

@@ -33,12 +33,10 @@ struct StateStore {
     }
 
     private func createTablesIfNeeded() throws {
-        WCDBSchemaLock.lock.lock()
-        defer { WCDBSchemaLock.lock.unlock() }
-        try database.create(table: Self.metaTableName, of: MetaRow.self)
-        try database.create(table: DownloadJobRow.tableName, of: DownloadJobRow.self)
-        try database.create(table: PlaylistRow.tableName, of: PlaylistRow.self)
-        try database.create(table: PlaylistEntryRow.tableName, of: PlaylistEntryRow.self)
+        try database.createTable(Self.metaTableName, of: MetaRow.self)
+        try database.createTable(DownloadJobRow.tableName, of: DownloadJobRow.self)
+        try database.createTable(PlaylistRow.tableName, of: PlaylistRow.self)
+        try database.createTable(PlaylistEntryRow.tableName, of: PlaylistEntryRow.self)
     }
 
     func schemaVersion() throws -> Int? {

@@ -637,7 +637,7 @@ class MainController: UIViewController {
             },
         )
         if let state {
-            RouteReplay.replay(state, on: nav, environment: environment, scrollRestoration: .allPages)
+            RouteReplay.replay(state, on: nav, environment: environment, isOnScreen: true)
         }
         return nav
     }
