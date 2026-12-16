@@ -102,8 +102,10 @@ class MainController: UIViewController {
     let environment: AppEnvironment
 
     private(set) var currentLayoutMode: LayoutMode?
-    private(set) var selectedDestination: RootDestination = .albums
-    private(set) var selectedPlaylistID: UUID?
+    /// What the sidebar layout shows: a playlist when set, the destination
+    /// otherwise. The sidebar highlights it through syncSidebarSelection().
+    var selectedDestination: RootDestination = .albums
+    var selectedPlaylistID: UUID?
 
     // MARK: - Child Controllers
 
@@ -122,8 +124,10 @@ class MainController: UIViewController {
     private(set) lazy var sidebarViewController = SidebarViewController(environment: environment)
     private(set) lazy var contentContainerController = UIViewController()
     private(set) lazy var rootSplitViewController = PopupBarSplitViewController(style: .doubleColumn)
-    private var contentNavigationControllers: [RootDestination: UINavigationController] = [:]
-    private var playlistNavigationControllers: [UUID: UINavigationController] = [:]
+    private(set) var contentNavigationControllers: [RootDestination: UINavigationController] = [:]
+    private(set) var playlistNavigationControllers: [UUID: UINavigationController] = [:]
+    /// The Settings sheet of the sidebar layout while it is up.
+    weak var settingsSheetNavigationController: UINavigationController?
 
     /// From iOS 26 the sidebar layout opens Settings as a sheet instead of a
     /// sidebar page.
@@ -306,11 +310,18 @@ class MainController: UIViewController {
         // Read before the teardown below closes Now Playing and detaches the
         // old root, so folding or unfolding keeps both.
         let wasNowPlayingOpen = isNowPlayingOpen(in: previousMode)
-        let carriedDestination = rootDestination(in: previousMode)
+        let settingsSheet = previousMode == .relaxed && mode == .compact ? carriableSettingsSheet : nil
+        var carriedState = navigationState(in: previousMode)
+        if let settingsSheet {
+            // The sheet becomes the Settings tab.
+            carriedState?.selectedSection = .settings
+            carriedState?.sections[.settings] = RouteReplay.capture(settingsSheet)
+        }
         AppLog.info(
             "MainController+Layout",
-            "transitionToMode \(String(describing: previousMode)) -> \(mode) nowPlayingOpen=\(wasNowPlayingOpen) destination=\(carriedDestination.map { String(describing: $0) } ?? "nil")",
+            "transitionToMode \(String(describing: previousMode)) -> \(mode) nowPlayingOpen=\(wasNowPlayingOpen) section=\(carriedState.map { String(describing: $0.selectedSection) } ?? "nil") pages=\(carriedState?.selectedState.pages.count ?? 0)",
         )
+        endSelectionOnRootLists(in: previousMode)
         currentLayoutMode = mode
         layoutTransitionGeneration &+= 1
 
@@ -320,15 +331,18 @@ class MainController: UIViewController {
             teardownRelaxedLayout()
             compactTabBarController.restoresOpenNowPlaying = wasNowPlayingOpen
             installCompactLayout()
-            if let carriedDestination {
-                compactTabBarController.selectRootDestination(carriedDestination)
+            if let carriedState {
+                compactTabBarController.applyNavigationState(carriedState)
+            }
+            if let settingsSheet {
+                dismissSettingsSheetAfterTransition(settingsSheet)
             }
             if isRootSwap {
                 suppressSearchFieldFocusAfterRootSwap()
             }
         case .relaxed, .catalyst:
             teardownCompactLayout()
-            adoptSidebarDestination(carriedDestination)
+            let pendingSettingsSheet = carriedState.flatMap(applySidebarNavigationState)
             if isRootSwap {
                 suppressSearchFieldFocusAfterRootSwap()
             }
@@ -341,6 +355,10 @@ class MainController: UIViewController {
                 installRelaxedLayout()
             }
             syncSidebarSelection()
+            // Now Playing reopens on top of the page; the sheet would cover it.
+            if let pendingSettingsSheet, !wasNowPlayingOpen {
+                presentSettingsSheetAfterTransition(pendingSettingsSheet)
+            }
         }
 
         if mode != .compact, previousMode == nil || previousMode == .compact {
@@ -444,39 +462,6 @@ class MainController: UIViewController {
         }
         AppLog.info("MainController+Layout", "suppressSearchFieldFocusAfterRootSwap")
         searchViewController.suppressAutomaticFocusForLayoutSwap()
-    }
-
-    /// The section the outgoing root shows, as a sidebar destination.
-    private func rootDestination(in layoutMode: LayoutMode?) -> RootDestination? {
-        switch layoutMode {
-        case .compact:
-            compactTabBarControllerIfLoaded?.selectedRootDestination
-        case .relaxed, .catalyst:
-            selectedPlaylistID != nil ? .playlistList : selectedDestination
-        case nil:
-            nil
-        }
-    }
-
-    /// Shows the tab's section in the sidebar layout about to be installed.
-    /// From iOS 26 Settings opens as a sheet there, so that tab keeps the
-    /// sidebar's previous section. A section the sidebar no longer lists,
-    /// such as Search after the server was removed, falls back.
-    private func adoptSidebarDestination(_ destination: RootDestination?) {
-        guard let destination else { return }
-        if Self.settingsOpensAsSheet, destination == .settings {
-            return
-        }
-        selectedDestination = destination
-        selectedPlaylistID = nil
-        let fallback = SidebarViewController.fallbackDestination(
-            for: destination,
-            isPlaylistSelected: false,
-            isSearchAvailable: AppPreferences.currentSubsonicConfiguration != nil,
-        )
-        if let fallback {
-            selectedDestination = fallback
-        }
     }
 
     // MARK: - Destination Selection
@@ -601,7 +586,9 @@ class MainController: UIViewController {
 
     // MARK: - Settings Sheet
 
-    func presentSettingsSheet() {
+    /// Presents Settings as a sheet, showing `state` when the Settings tab
+    /// of the other layout was open.
+    func presentSettingsSheet(state: SectionNavigationState? = nil, animated: Bool = true) {
         let settingsVC = SettingsViewController(environment: environment)
         let nav = UINavigationController(rootViewController: settingsVC).then {
             $0.navigationBar.prefersLargeTitles = false
@@ -615,7 +602,11 @@ class MainController: UIViewController {
                 nav?.dismiss(animated: true)
             },
         )
-        present(nav, animated: true)
+        if let state {
+            RouteReplay.replay(state, on: nav, environment: environment, scrollRestoration: .allPages)
+        }
+        settingsSheetNavigationController = nav
+        present(nav, animated: animated)
     }
 
     // MARK: - Content Navigation Controller Factory

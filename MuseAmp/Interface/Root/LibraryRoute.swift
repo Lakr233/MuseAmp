@@ -1,0 +1,136 @@
+//
+//  LibraryRoute.swift
+//  MuseAmp
+//
+//  Created by @Lakr233 on 2026/12/16.
+//
+
+import CoreGraphics
+import Foundation
+import SubsonicClientKit
+
+/// A page pushed above a section's root list, described by value so either
+/// root layout can rebuild it. A fold or a size-class change rebuilds the
+/// open pages from these values; view controllers never move to another
+/// parent.
+///
+/// A new case needs its two halves in `LibraryRoute+Pages.swift`: reading
+/// the value off a page in `route(of:)`, and building the page in
+/// `makePage(for:environment:)`.
+nonisolated enum LibraryRoute: Equatable, Sendable {
+    case album(AlbumRoute)
+    case playlist(UUID)
+    case downloads
+}
+
+/// An album page, identified by its album ID, or by the song it was opened
+/// from while the album is still unknown. `shown` is what the page
+/// displayed, so the rebuilt page needs neither the library nor the
+/// network; it is not part of the identity.
+nonisolated struct AlbumRoute: Equatable, Sendable {
+    let albumID: String
+    let songID: String?
+    let highlightSongIDs: [String]
+    let shown: CatalogAlbum
+
+    static func == (lhs: AlbumRoute, rhs: AlbumRoute) -> Bool {
+        lhs.albumID == rhs.albumID && lhs.songID == rhs.songID
+    }
+}
+
+/// How far a page was scrolled: the first row at the top of the visible
+/// area and how much of it was scrolled past, so the same row stays on top
+/// when the width changes; or, for a page without rows, the distance
+/// scrolled from the top.
+nonisolated enum ScrollPosition: Equatable, Sendable {
+    case row(IndexPath, scrolledPast: CGFloat)
+    case distanceFromTop(CGFloat)
+}
+
+nonisolated struct RoutedPage: Equatable, Sendable {
+    var route: LibraryRoute
+    var scroll: ScrollPosition?
+}
+
+/// One section's navigation: how far its root list was scrolled and the
+/// pages above it, bottom first.
+nonisolated struct SectionNavigationState: Equatable, Sendable {
+    var rootScroll: ScrollPosition?
+    var pages: [RoutedPage] = []
+}
+
+/// What both root layouts show, in the terms they share: the sections of
+/// the tab layout. The sidebar's own entries map onto them. A sidebar
+/// playlist is the Playlist section with that playlist's page on top, and
+/// the Downloads entry is the Settings section with the Downloads page,
+/// which is where the tab layout keeps it.
+nonisolated struct RootNavigationState: Equatable, Sendable {
+    var selectedSection: RootDestination
+    var sections: [RootDestination: SectionNavigationState] = [:]
+
+    var selectedState: SectionNavigationState {
+        sections[selectedSection] ?? SectionNavigationState()
+    }
+}
+
+/// Where the sidebar layout shows a section.
+nonisolated enum SidebarPlacement: Equatable, Sendable {
+    /// A sidebar destination; `state.pages` go above its root list.
+    case destination(RootDestination, SectionNavigationState)
+    /// A sidebar playlist; `state.rootScroll` is the playlist page's own,
+    /// `state.pages` go above it.
+    case playlist(UUID, SectionNavigationState)
+    /// The Settings sheet, which replaces the Settings destination from
+    /// iOS 26.
+    case settingsSheet(SectionNavigationState)
+}
+
+nonisolated extension RootNavigationState {
+    /// The section a sidebar destination belongs to, with the state of
+    /// what it shows.
+    static func section(
+        forSidebarDestination destination: RootDestination,
+        rootScroll: ScrollPosition?,
+        pages: [RoutedPage],
+    ) -> (RootDestination, SectionNavigationState) {
+        guard destination == .downloads else {
+            return (destination, SectionNavigationState(rootScroll: rootScroll, pages: pages))
+        }
+        let downloads = RoutedPage(route: .downloads, scroll: rootScroll)
+        return (.settings, SectionNavigationState(rootScroll: nil, pages: [downloads] + pages))
+    }
+
+    /// The Playlist section showing a sidebar playlist.
+    static func section(
+        forSidebarPlaylist playlistID: UUID,
+        playlistScroll: ScrollPosition?,
+        pages: [RoutedPage],
+    ) -> (RootDestination, SectionNavigationState) {
+        let playlist = RoutedPage(route: .playlist(playlistID), scroll: playlistScroll)
+        return (.playlistList, SectionNavigationState(rootScroll: nil, pages: [playlist] + pages))
+    }
+
+    /// Where the sidebar layout shows a section: a playlist on top of the
+    /// Playlist section opens as that sidebar playlist, Downloads on top of
+    /// Settings as the Downloads entry.
+    static func sidebarPlacement(
+        for section: RootDestination,
+        state: SectionNavigationState,
+        settingsOpensAsSheet: Bool,
+    ) -> SidebarPlacement {
+        let rest = SectionNavigationState(
+            rootScroll: state.pages.first?.scroll,
+            pages: Array(state.pages.dropFirst()),
+        )
+        switch (section, state.pages.first?.route) {
+        case let (.playlistList, .playlist(playlistID)?):
+            return .playlist(playlistID, rest)
+        case (.settings, .downloads?):
+            return .destination(.downloads, rest)
+        case (.settings, _) where settingsOpensAsSheet:
+            return .settingsSheet(state)
+        default:
+            return .destination(section, state)
+        }
+    }
+}

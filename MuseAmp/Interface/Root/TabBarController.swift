@@ -19,6 +19,10 @@ class TabBarController: UITabBarController {
 
     let environment: AppEnvironment
     private var cancellables: Set<AnyCancellable> = []
+    /// The navigation controller of every tab built so far. From iOS 18 a
+    /// tab builds its controllers the first time it is needed, so a section
+    /// missing here has never been shown.
+    private(set) var tabNavigationControllers: [RootDestination: UINavigationController] = [:]
 
     /// Set by the root before it attaches this shell in place of a layout
     /// whose Now Playing was open, so the next attach opens it again.
@@ -149,26 +153,41 @@ class TabBarController: UITabBarController {
         }
     }
 
+    private func makeTrackedTabNavigationController(
+        for destination: RootDestination,
+        prefersLargeTitles: Bool,
+    ) -> UINavigationController {
+        let navigationController = Self.makeTabNavigationController(
+            for: destination,
+            environment: environment,
+            prefersLargeTitles: prefersLargeTitles,
+        )
+        tabNavigationControllers[destination] = navigationController
+        return navigationController
+    }
+
     @available(iOS 18.0, *)
     private func makeUITab(for destination: RootDestination) -> UITab {
         UITab(
             title: destination.tabTitle,
             image: UIImage(systemName: destination.imageName),
             identifier: destination.tabIdentifier,
-        ) { [environment] _ in
-            Self.makeTabNavigationController(for: destination, environment: environment, prefersLargeTitles: true)
+        ) { [weak self] _ in
+            guard let self else { return UIViewController() }
+            return makeTrackedTabNavigationController(for: destination, prefersLargeTitles: true)
         }
     }
 
     @available(iOS 18.0, *)
     private func makeSearchTab() -> UISearchTab {
-        UISearchTab { [environment] _ in
-            Self.makeTabNavigationController(for: .search, environment: environment, prefersLargeTitles: false)
+        UISearchTab { [weak self] _ in
+            guard let self else { return UIViewController() }
+            return makeTrackedTabNavigationController(for: .search, prefersLargeTitles: false)
         }
     }
 
     private func makeLegacyTabNavigationController(for destination: RootDestination) -> UINavigationController {
-        Self.makeTabNavigationController(for: destination, environment: environment, prefersLargeTitles: true).then {
+        makeTrackedTabNavigationController(for: destination, prefersLargeTitles: true).then {
             $0.tabBarItem = UITabBarItem(
                 title: destination.tabTitle,
                 image: UIImage(systemName: destination.imageName),
@@ -219,17 +238,7 @@ class TabBarController: UITabBarController {
     /// tab keep the current selection.
     func selectRootDestination(_ destination: RootDestination) {
         if #available(iOS 18.0, *) {
-            let tab = tabs.first { candidate in
-                switch destination {
-                case .albums, .songs, .playlistList, .settings:
-                    candidate.identifier == destination.tabIdentifier
-                case .search:
-                    candidate is UISearchTab
-                case .downloads:
-                    false
-                }
-            }
-            guard let tab, selectedTab !== tab else { return }
+            guard let tab = tab(for: destination), selectedTab !== tab else { return }
             selectedTab = tab
             return
         }
@@ -238,6 +247,20 @@ class TabBarController: UITabBarController {
               selectedIndex != index
         else { return }
         selectedIndex = index
+    }
+
+    @available(iOS 18.0, *)
+    func tab(for destination: RootDestination) -> UITab? {
+        tabs.first { candidate in
+            switch destination {
+            case .albums, .songs, .playlistList, .settings:
+                candidate.identifier == destination.tabIdentifier
+            case .search:
+                candidate is UISearchTab
+            case .downloads:
+                false
+            }
+        }
     }
 
     private static func rootDestination(of tabViewController: UIViewController) -> RootDestination? {
@@ -297,6 +320,7 @@ class TabBarController: UITabBarController {
             guard shouldShow != currentTabs.contains(where: { $0 is UISearchTab }) else { return }
             guard shouldShow else {
                 tabs = currentTabs.filter { !($0 is UISearchTab) }
+                tabNavigationControllers[.search] = nil
                 return
             }
             let searchTab = makeSearchTab()
@@ -314,6 +338,7 @@ class TabBarController: UITabBarController {
         guard shouldShow != currentVCs.contains(where: { Self.rootDestination(of: $0) == .search }) else { return }
         guard shouldShow else {
             viewControllers = currentVCs.filter { Self.rootDestination(of: $0) != .search }
+            tabNavigationControllers[.search] = nil
             return
         }
         guard let settingsIndex = currentVCs.firstIndex(where: { Self.rootDestination(of: $0) == .settings }) else {
