@@ -17,4 +17,16 @@ extension UIScrollView {
             edgeEffect.style = .soft
         }
     }
+
+    /// Lets the end of the content scroll clear of the bottom edge effect.
+    ///
+    /// The effect fades and blurs content some way above the bar it belongs
+    /// to, and the safe area ends at the bar, so without this the last row
+    /// comes to rest inside the blur.
+    func applySoftEdgeClearance() {
+        guard #available(iOS 26.0, tvOS 26.0, *) else { return }
+        contentInset.bottom = Self.softEdgeClearance
+    }
+
+    static let softEdgeClearance: CGFloat = 40
 }

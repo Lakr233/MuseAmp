@@ -398,6 +398,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
         tableView.separatorStyle = .none
         tableView.allowsMultipleSelectionDuringEditing = true
         tableView.applySoftEdgeEffects()
+        tableView.applySoftEdgeClearance()
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
 

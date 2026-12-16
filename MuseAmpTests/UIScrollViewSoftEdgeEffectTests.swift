@@ -34,6 +34,34 @@ struct UIScrollViewSoftEdgeEffectTests {
         #expect(scrollView.rightEdgeEffect.style == .soft)
     }
 
+    @Test
+    func `long lists and documents can scroll their end clear of the bottom effect`() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let controllers: [UIViewController] = [
+            SongLibraryViewController(environment: environment),
+            SongsViewController(environment: environment),
+            PlaylistViewController(environment: environment),
+            DownloadsViewController(environment: environment),
+            LogViewerController(),
+            TextViewerController(title: "Document", text: "Text"),
+        ]
+        for controller in controllers {
+            // Stands in for a tab bar.
+            controller.additionalSafeAreaInsets.bottom = 80
+            try await withWindow(showing: UINavigationController(rootViewController: controller)) { _ in
+                let scrollView = try #require(controller.view.subviews.compactMap { $0 as? UIScrollView }.first)
+                let safeAreaBottom = controller.view.safeAreaInsets.bottom
+                #expect(scrollView.frame.maxY == controller.view.bounds.maxY, "\(type(of: controller))")
+                #expect(
+                    scrollView.adjustedContentInset.bottom == safeAreaBottom + UIScrollView.softEdgeClearance,
+                    "\(type(of: controller))",
+                )
+            }
+        }
+    }
+
     #if targetEnvironment(macCatalyst)
         @Test
         func `relaxed now playing keeps its titlebar edge effects hidden`() {

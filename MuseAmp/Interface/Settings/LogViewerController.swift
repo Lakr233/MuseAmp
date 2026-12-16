@@ -130,6 +130,7 @@ private extension LogViewerController {
         tableView.separatorStyle = .singleLine
         tableView.backgroundColor = .systemBackground
         tableView.applySoftEdgeEffects()
+        tableView.applySoftEdgeClearance()
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
         tableView.dataSource = dataSource
