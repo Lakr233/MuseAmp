@@ -23,6 +23,8 @@ final class MockAudioPlaybackEngine: AudioPlaybackEngine {
     var removeTimeObserverCallCount = 0
     var addTimeObserverCallCount = 0
     var periodicTimeObserver: (@Sendable (CMTime) -> Void)?
+    /// replace, play, pause and seek in the order they were called.
+    var calls: [String] = []
 
     // MARK: - Configurable Returns
 
@@ -46,22 +48,26 @@ final class MockAudioPlaybackEngine: AudioPlaybackEngine {
 
     func replaceCurrentItem(with item: AVPlayerItem?) {
         replaceItemCallCount += 1
+        calls.append("replace")
         lastReplacedItem = item
         mockCurrentItem = item
     }
 
     func play() {
         playCallCount += 1
+        calls.append("play")
         mockRate = 1.0
     }
 
     func pause() {
         pauseCallCount += 1
+        calls.append("pause")
         mockRate = 0
     }
 
     func seek(to time: CMTime) async -> Bool {
         seekCallCount += 1
+        calls.append("seek")
         lastSeekTime = time
         mockCurrentTime = time
         return true
