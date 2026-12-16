@@ -395,11 +395,11 @@ struct RepoInvariantsTests {
             let controller = SongsViewController(environment: environment)
             controller.loadViewIfNeeded()
 
-            let primary = makeMockTrack(trackID: "primary-1", title: "Primary")
-            let searchOnly = makeMockTrack(trackID: "search-1", title: "Search Only")
-            controller.allTracks = [primary]
-            controller.tracksByID = [primary.trackID: primary]
-            controller.searchTracksByID = [searchOnly.trackID: searchOnly]
+            let primary = LibrarySongRow(makeMockTrack(trackID: "primary-1", title: "Primary"))
+            let searchOnly = LibrarySongRow(makeMockTrack(trackID: "search-1", title: "Search Only"))
+            controller.allSongs = [primary]
+            controller.songsByID = [primary.trackID: primary]
+            controller.searchSongsByID = [searchOnly.trackID: searchOnly]
 
             controller.applyListSnapshot(
                 section: .searchResults,

@@ -30,6 +30,7 @@ final class AppEnvironment {
     let screenAwakeCoordinator: ScreenAwakeCoordinator
 
     private var cancellables: Set<AnyCancellable> = []
+    private var artworkCacheObserver: NSObjectProtocol?
     /// Serial, so title refreshes for consecutive batches never overlap.
     private let titleRefreshQueue = DispatchQueue(label: "wiki.qaq.MuseAmp.title-sanitizer-refresh", qos: .utility)
 
@@ -109,6 +110,7 @@ final class AppEnvironment {
 
         refreshTrackTitleSanitizer()
         observeLibraryChanges()
+        artworkCacheObserver = observeArtworkCacheForBrowseIndex()
     }
 
     func makeSyncTransferSession() -> SyncTransferSession {
@@ -155,6 +157,15 @@ final class AppEnvironment {
             )
         }
         guard change.touchesTracks || change.isFullReload else {
+            // Album or artist rows changed without a track (a new cover, a
+            // credit parsed again): lists reload, titles stay.
+            if !change.albumIDs.isEmpty || !change.artistKeys.isEmpty {
+                NotificationCenter.default.post(
+                    name: .libraryDidSync,
+                    object: nil,
+                    userInfo: [AppNotificationUserInfoKey.libraryChange: change],
+                )
+            }
             return
         }
         // Titles are refreshed before screens hear about the change, so a

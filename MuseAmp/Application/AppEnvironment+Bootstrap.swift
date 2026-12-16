@@ -19,10 +19,18 @@ extension AppEnvironment {
     static func initializeDatabaseManagerSynchronously(
         baseDirectory: URL? = nil,
     ) throws -> DatabaseManager {
+        let manager = makeDatabaseManager(baseDirectory: baseDirectory)
+        try manager.initializeSynchronously()
+        return manager
+    }
+
+    /// The manager, not opened yet: `initialize()` opens the databases and
+    /// runs any upgrade or recovery on the database actor.
+    static func makeDatabaseManager(baseDirectory: URL? = nil) -> DatabaseManager {
         let paths = LibraryPaths(baseDirectory: baseDirectory)
         AppLog.bootstrap(with: paths)
         let metadataReader = EmbeddedMetadataReader()
-        let manager = DatabaseManager(
+        return DatabaseManager(
             baseDirectory: paths.baseDirectory,
             dependencies: makeRuntimeDependencies(
                 metadataReader: metadataReader,
@@ -41,8 +49,6 @@ extension AppEnvironment {
                 }
             },
         )
-        try manager.initializeSynchronously()
-        return manager
     }
 
     static func makeRuntimeDependencies(
@@ -148,7 +154,10 @@ final class AppEnvironmentLoader {
 
     private func makeLoadTask() -> Task<AppEnvironment, any Error> {
         Task { @MainActor [weak self] in
-            let manager = try AppEnvironment.initializeDatabaseManagerSynchronously()
+            let manager = AppEnvironment.makeDatabaseManager()
+            // Opening, upgrading and any recovery run on the database actor,
+            // off the main thread.
+            try await manager.initialize()
             let environment = AppEnvironment(databaseManager: manager)
             self?.environment = environment
             AppLog.info("AppEnvironmentLoader", "environment ready")
@@ -156,6 +165,7 @@ final class AppEnvironmentLoader {
                 _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
                 environment.downloadManager.reconcileOnLaunch()
                 environment.backfillTrackTagsIfNeeded()
+                environment.startBrowseIndexMaintenance()
             }
             return environment
         }

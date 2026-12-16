@@ -171,7 +171,7 @@ struct CarPlayContentBuilderTests {
     func `songs list starts with shuffle for the whole library`() {
         let tracks = [makeTrack("t1", title: "One"), makeTrack("t2", title: "Two")]
 
-        let content = CarPlayContentBuilder.songs(tracks, limits: roomyLimits)
+        let content = CarPlayContentBuilder.songs(tracks.map(LibrarySongRow.init), limits: roomyLimits)
 
         #expect(content.sections[0].rows.map(\.title) == [String(localized: "Shuffle")])
         #expect(content.sections[0].rows[0].action == .playLibrary(startTrackID: nil, shuffle: true))
@@ -185,7 +185,7 @@ struct CarPlayContentBuilderTests {
     func `song rows show the artist and album`() {
         let track = makeTrack("t1", artist: "Cobalt Avenue", albumTitle: "Night Drive")
 
-        let row = CarPlayContentBuilder.songs([track], limits: roomyLimits).sections[1].rows[0]
+        let row = CarPlayContentBuilder.songs([LibrarySongRow(track)], limits: roomyLimits).sections[1].rows[0]
 
         #expect(row.detail == ["Cobalt Avenue", "Night Drive"].joinedForDisplay)
     }
@@ -458,7 +458,7 @@ struct CarPlayContentBuilderTests {
         let tracks = (0 ..< 30).map { makeTrack("t\($0)", title: "Song \($0)") }
         let limits = CarPlayListLimits(maximumItemCount: 12, maximumSectionCount: 10)
 
-        let content = CarPlayContentBuilder.songs(tracks, limits: limits)
+        let content = CarPlayContentBuilder.songs(tracks.map(LibrarySongRow.init), limits: limits)
 
         #expect(content.rows.count == 12)
         #expect(content.sections[0].rows.count == 1)
@@ -499,7 +499,7 @@ struct CarPlayContentBuilderTests {
         #expect(limits.reserving(items: 20, sections: 5) == CarPlayListLimits(maximumItemCount: 0, maximumSectionCount: 0))
 
         let tracks = (0 ..< 30).map { makeTrack("t\($0)", title: "Song \($0)") }
-        let content = CarPlayContentBuilder.songs(tracks, limits: limits.reserving(items: 1, sections: 1))
+        let content = CarPlayContentBuilder.songs(tracks.map(LibrarySongRow.init), limits: limits.reserving(items: 1, sections: 1))
         #expect(content.rows.count == 11)
         #expect(content.sections.count <= 2)
     }

@@ -7123,6 +7123,22 @@
         }
       }
     },
+    "Sort by Recently Added" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort by Recently Added"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按最近添加排序"
+          }
+        }
+      }
+    },
     "Sort by Recently Created" : {
       "localizations" : {
         "en" : {

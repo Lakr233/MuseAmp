@@ -7,9 +7,9 @@ import MuseAmpDatabaseKit
 import UIKit
 
 extension SongsViewController {
-    func selectedTracks() -> [AudioTrackRecord] {
+    func selectedTracks() -> [LibrarySongRow] {
         (tableView.indexPathsForSelectedRows ?? []).compactMap {
-            dataSource.itemIdentifier(for: $0).flatMap(track(for:))
+            dataSource.itemIdentifier(for: $0).flatMap(song(for:))
         }
     }
 
@@ -32,7 +32,7 @@ extension SongsViewController {
             confirmTitle: String(localized: "Delete"),
         ) { [weak self] in
             guard let self else { return }
-            environment.libraryDatabase.removeTracks(tracks)
+            environment.libraryDatabase.removeTracks(trackIDs: tracks.map(\.trackID))
             environment.playbackController.removeTracksFromQueue(trackIDs: Set(tracks.map(\.trackID)))
             reloadTracks()
             setEditing(false, animated: true)
