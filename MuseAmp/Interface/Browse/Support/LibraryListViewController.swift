@@ -403,7 +403,11 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
 
         view.addSubview(emptyStateView)
-        emptyStateView.snp.makeConstraints { $0.center.equalTo(view.safeAreaLayoutGuide) }
+        emptyStateView.snp.makeConstraints { make in
+            make.center.equalTo(view.safeAreaLayoutGuide)
+            // A long subtitle wraps inside the margins instead of running off the sides.
+            make.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(InterfaceStyle.Spacing.large)
+        }
         // Lists that load off the main thread must not flash "No Songs Yet"
         // before their first snapshot; `applyListSnapshot` reveals it.
         emptyStateView.isHidden = true
