@@ -25,25 +25,6 @@ nonisolated enum ChineseScriptSearchNormalizer {
         return convert(text, to: script)
     }
 
-    static func searchForms(for text: String) -> [String] {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return []
-        }
-
-        var orderedForms: [String] = []
-        var seen: Set<String> = []
-
-        for candidate in [trimmed, convert(trimmed, to: .simplified), convert(trimmed, to: .traditional)] {
-            let key = canonicalSearchKey(candidate)
-            if !key.isEmpty, seen.insert(key).inserted {
-                orderedForms.append(candidate)
-            }
-        }
-
-        return orderedForms
-    }
-
     static func canonicalSearchKey(_ text: String) -> String {
         convert(text, to: .simplified)
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)

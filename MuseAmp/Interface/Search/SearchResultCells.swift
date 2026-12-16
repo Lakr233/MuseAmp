@@ -76,10 +76,29 @@ extension AmMediaCell {
 
 // MARK: - Recent searches
 
+/// A search row that tints while touched.
 @MainActor
-final class SearchHistoryCell: TableBaseCell {
+class SearchTintedCell: TableBaseCell {
     private let highlightView = CellTintHighlightView()
 
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        highlightView.install(in: contentView)
+    }
+
+    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
+        super.setHighlighted(highlighted, animated: animated)
+        highlightView.setHighlighted(highlighted)
+    }
+
+    override func prepareForReuse() {
+        highlightView.reset()
+        super.prepareForReuse()
+    }
+}
+
+@MainActor
+final class SearchHistoryCell: SearchTintedCell {
     private let iconView = UIImageView(image: UIImage(systemName: "clock.arrow.circlepath")).then {
         $0.tintColor = .secondaryLabel
         $0.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body)
@@ -96,7 +115,6 @@ final class SearchHistoryCell: TableBaseCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        highlightView.install(in: contentView)
         let row = UIStackView(arrangedSubviews: [iconView, queryLabel]).then {
             $0.spacing = 12
             $0.alignment = .center
@@ -112,15 +130,5 @@ final class SearchHistoryCell: TableBaseCell {
     func configure(query: String) {
         queryLabel.text = query
         accessibilityLabel = query
-    }
-
-    override func setHighlighted(_ highlighted: Bool, animated: Bool) {
-        super.setHighlighted(highlighted, animated: animated)
-        highlightView.setHighlighted(highlighted)
-    }
-
-    override func prepareForReuse() {
-        highlightView.reset()
-        super.prepareForReuse()
     }
 }

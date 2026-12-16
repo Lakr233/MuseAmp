@@ -30,7 +30,7 @@ struct SearchViewControllerTests {
     // MARK: - States
 
     @Test
-    func `The screen before a search is the history, or a hint without one`() async throws {
+    func `Before a search the history shows, or a hint; results replace it and bring the scopes`() async throws {
         try await withSearchScreen { controller, _ in
             controller.render(SearchViewState())
             #expect(controller.content == .message(.hint))
@@ -40,15 +40,8 @@ struct SearchViewControllerTests {
             #expect(controller.content == .history)
             #expect(!controller.historyTableView.isHidden)
             #expect(controller.historyDataSource.snapshot().itemIdentifiers == ["Lantern", "Harbor"])
-        }
-    }
 
-    @Test
-    func `Results replace the history and bring the scopes`() async throws {
-        try await withSearchScreen { controller, _ in
-            controller.render(SearchViewState(history: ["Lantern"]))
             controller.render(makeState([songSection()]))
-
             #expect(controller.content == .results)
             #expect(controller.historyTableView.isHidden)
             #expect(controller.scopeBar.alpha == 1)
@@ -96,34 +89,25 @@ struct SearchViewControllerTests {
     }
 
     @Test
-    func `A scope shows only its own kinds`() async throws {
+    func `A scope shows only its own kinds, without a header`() async throws {
         try await withSearchScreen { controller, _ in
-            var state = makeState([songSection(), lyricsSection()])
-            state.scope = .lyrics
-            controller.render(state)
-            #expect(controller.resultsDataSource.snapshot().sectionIdentifiers == [.results(.lyrics)])
-            #expect(controller.scopeBar.selectedScope == .lyrics)
-        }
-    }
-
-    @Test
-    func `A section in both scopes loses its header in its own`() async throws {
-        try await withSearchScreen { controller, _ in
-            controller.render(makeState([lyricsSection()]))
+            controller.render(makeState([lyricsSection(), songSection()]))
             controller.resultsTableView.layoutIfNeeded()
             #expect(controller.resultsTableView.headerView(forSection: 0) != nil)
 
-            var state = makeState([lyricsSection()])
+            var state = makeState([lyricsSection(), songSection()])
             state.scope = .lyrics
             controller.render(state)
             controller.resultsTableView.layoutIfNeeded()
+            #expect(controller.resultsDataSource.snapshot().sectionIdentifiers == [.results(.lyrics)])
+            #expect(controller.scopeBar.selectedScope == .lyrics)
             #expect(controller.resultsTableView.headerView(forSection: 0) == nil)
         }
     }
 
     @Test
     func `The scopes are in the designed order, Artists after Albums`() async throws {
-        #expect(SearchViewController.scopes == [.all, .songs, .albums, .artists, .playlists, .lyrics])
+        #expect(SearchScope.allCases == [.all, .songs, .albums, .artists, .playlists, .lyrics])
         let artists = SearchResultSection(kind: .artists, rows: [artistRow()], canShowAll: false)
         try await withSearchScreen { controller, _ in
             controller.render(makeState([artists, songSection()]))

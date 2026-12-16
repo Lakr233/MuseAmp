@@ -20,9 +20,9 @@ struct ServerSearchServiceTests {
         let calls = client.calls
         #expect(Set(calls.map(\.query)) == ["爱情", "愛情"])
         for call in calls {
-            #expect(call.songs == SearchPageRequest(limit: 25))
-            #expect(call.albums == SearchPageRequest(limit: 25))
-            #expect(call.artists == SearchPageRequest(limit: 25))
+            #expect(call.songs == SearchPageWindow(count: 25))
+            #expect(call.albums == SearchPageWindow(count: 25))
+            #expect(call.artists == SearchPageWindow(count: 25))
         }
     }
 
@@ -67,10 +67,10 @@ struct ServerSearchServiceTests {
         let client = FakeSearchCatalogClient { call in
             if call.query == "爱情" {
                 let start = call.songs.offset
-                let count = call.songs.limit == 0 ? 0 : (start == 0 ? 25 : 4)
+                let count = call.songs.count == 0 ? 0 : (start == 0 ? 25 : 4)
                 return ServerSearchResults(songs: (0 ..< count).map { catalogSong("s\(start + $0)", title: "S") })
             }
-            return ServerSearchResults(songs: call.songs.limit == 0 ? [] : [catalogSong("t0", title: "T")])
+            return ServerSearchResults(songs: call.songs.count == 0 ? [] : [catalogSong("t0", title: "T")])
         }
         let service = ServerSearchService(client: client)
         let first = try await service.firstPage(for: searchQuery("爱情"))
@@ -83,8 +83,8 @@ struct ServerSearchServiceTests {
         #expect(!second.hasMore(.songs))
         let pageCalls = client.calls.dropFirst(2)
         #expect(pageCalls.map(\.query) == ["爱情"])
-        #expect(pageCalls.first?.songs == SearchPageRequest(limit: 25, offset: 25))
-        #expect(pageCalls.first?.albums == SearchPageRequest.none)
+        #expect(pageCalls.first?.songs == SearchPageWindow(count: 25, offset: 25))
+        #expect(pageCalls.first?.albums == SearchPageWindow.none)
         #expect(second.added(since: first).songs.map(\.id) == ["s25", "s26", "s27", "s28"])
 
         let third = try await service.nextPage(after: second, kind: .songs)

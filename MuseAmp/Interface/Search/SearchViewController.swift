@@ -35,9 +35,6 @@ private nonisolated enum Timing {
 /// layout show the same query, scope and position after a fold.
 @MainActor
 final class SearchViewController: UIViewController {
-    /// SEARCH_DESIGN 1.3: the order never changes and no scope is hidden.
-    static let scopes: [SearchScope] = [.all, .songs, .albums, .artists, .playlists, .lyrics]
-
     nonisolated enum Content: Equatable {
         case history
         case results
@@ -66,7 +63,7 @@ final class SearchViewController: UIViewController {
     let environment: AppEnvironment
     let session: SearchSession
     let searchController = UISearchController(searchResultsController: nil)
-    let scopeBar = SearchScopeBar(scopes: SearchViewController.scopes)
+    let scopeBar = SearchScopeBar()
     /// Grouped, so that section headers scroll away: the field and the scope
     /// row above them stay, and a third fixed row would be too much.
     let resultsTableView = UITableView(frame: UIScreen.main.bounds, style: .grouped)
@@ -468,14 +465,11 @@ final class SearchViewController: UIViewController {
     }
 
     /// Switching to a scope shows its rows out of All at once, until the full
-    /// answer for the scope is there. Kinds without a scope on screen are left
-    /// out.
+    /// answer for the scope is there.
     private func visibleSections(of state: SearchViewState) -> [SearchResultSection] {
         guard state.query != nil else { return [] }
         return state.sections.filter { section in
-            !section.rows.isEmpty
-                && Self.scopes.contains(section.kind.scope)
-                && (state.scope == .all || section.kind.scope == state.scope)
+            !section.rows.isEmpty && (state.scope == .all || section.kind.scope == state.scope)
         }
     }
 

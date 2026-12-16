@@ -10,7 +10,6 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
 
     private let lock = NSLock()
     private var trackList: [AudioTrackRecord] = []
-    private var albumOverride: [AlbumGroup]?
     private var playlistList: [Playlist] = []
     private var artistList: [LibraryArtist] = []
     private var artistReadCount = 0
@@ -67,10 +66,6 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
         lock.withLock { artistReadCount }
     }
 
-    func setAlbums(_ albums: [AlbumGroup]?) {
-        lock.withLock { albumOverride = albums }
-    }
-
     func setFailsReads(_ fails: Bool) {
         lock.withLock { failsReads = fails }
     }
@@ -124,7 +119,7 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
             guard !failsReads else {
                 throw ReadFailure()
             }
-            return albumOverride ?? Self.albums(from: trackList)
+            return Self.albums(from: trackList)
         }
     }
 
@@ -388,9 +383,9 @@ nonisolated func catalogArtist(_ id: String, name: String) -> CatalogArtist {
 final nonisolated class FakeSearchCatalogClient: SearchCatalogClient, @unchecked Sendable {
     nonisolated struct Call: Hashable, Sendable {
         let query: String
-        let songs: SearchPageRequest
-        let albums: SearchPageRequest
-        let artists: SearchPageRequest
+        let songs: SearchPageWindow
+        let albums: SearchPageWindow
+        let artists: SearchPageWindow
     }
 
     nonisolated struct Failure: Error {}
@@ -413,9 +408,9 @@ final nonisolated class FakeSearchCatalogClient: SearchCatalogClient, @unchecked
 
     func searchCatalog(
         query: String,
-        songs: SearchPageRequest,
-        albums: SearchPageRequest,
-        artists: SearchPageRequest,
+        songs: SearchPageWindow,
+        albums: SearchPageWindow,
+        artists: SearchPageWindow,
     ) async throws -> ServerSearchResults {
         let call = Call(query: query, songs: songs, albums: albums, artists: artists)
         let respond = lock.withLock {

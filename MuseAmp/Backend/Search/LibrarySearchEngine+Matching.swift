@@ -19,14 +19,8 @@ nonisolated struct LibrarySearchOutcome: Sendable {
 nonisolated struct RankedMatch<Match: Sendable>: Sendable {
     let position: Int
     let match: Match
-}
-
-/// A playlist matched by its name or, failing that, by a song inside.
-nonisolated struct PlaylistMatch: Sendable {
-    let position: Int
-    let match: SearchMetadataMatch
-    /// Set when only a song inside matched.
-    let songIndex: Int?
+    /// For a playlist: set when only a song inside matched.
+    var songIndex: Int?
 }
 
 /// Hits of one tier, before ranking and capping.
@@ -35,7 +29,7 @@ nonisolated struct LocalHits: Sendable {
     var lyrics: [RankedMatch<SearchLyricsMatch>] = []
     var albums: [RankedMatch<SearchMetadataMatch>] = []
     var artists: [RankedMatch<SearchMetadataMatch>] = []
-    var playlists: [PlaylistMatch] = []
+    var playlists: [RankedMatch<SearchMetadataMatch>] = []
 
     var count: Int {
         songs.count + lyrics.count + albums.count + artists.count + playlists.count
@@ -165,81 +159,33 @@ extension LibrarySearchEngine {
         return hits
     }
 
+    /// A playlist matched by its name or, failing that, by its best song.
     nonisolated static func matchPlaylist(
         _ playlist: LibrarySearchIndex.PlaylistItem,
         position: Int,
         query: SearchQuery,
         tier: SearchMatchTier,
-    ) -> PlaylistMatch? {
+    ) -> RankedMatch<SearchMetadataMatch>? {
         if let match = SearchMatcher.matchMetadata(playlist.fields, query: query, tier: tier) {
-            return PlaylistMatch(position: position, match: match, songIndex: nil)
+            return RankedMatch(position: position, match: match)
         }
-        var best: (index: Int, match: SearchMetadataMatch)?
+        var best: RankedMatch<SearchMetadataMatch>?
         for (songIndex, song) in playlist.songs.enumerated() {
             guard let match = SearchMatcher.matchMetadata(song.fields, query: query, tier: tier) else {
                 continue
             }
-            if best.map({ isRankedBefore(match, $0.match) }) ?? true {
-                best = (songIndex, match)
+            if best.map({ SearchMetadataMatch.ranks(match, before: $0.match) ?? false }) ?? true {
+                best = RankedMatch(position: position, match: match, songIndex: songIndex)
             }
         }
-        return best.map { PlaylistMatch(position: position, match: $0.match, songIndex: $0.index) }
+        return best
     }
 }
 
 // MARK: - Ranking and rows
 
 extension LibrarySearchEngine {
-    /// Band, quality, fewer edits, share of the field covered
-    /// (SEARCH_DESIGN 3.6). Title and ID break the remaining ties.
-    nonisolated static func isRankedBefore(_ lhs: SearchMetadataMatch, _ rhs: SearchMetadataMatch) -> Bool {
-        if lhs.band != rhs.band {
-            return lhs.band > rhs.band
-        }
-        if lhs.quality != rhs.quality {
-            return lhs.quality > rhs.quality
-        }
-        if lhs.edits != rhs.edits {
-            return lhs.edits < rhs.edits
-        }
-        return lhs.coverage > rhs.coverage
-    }
-
-    nonisolated static func isOrderedBefore(
-        _ lhs: SearchMetadataMatch, _ lhsTitle: String, _ lhsID: String,
-        _ rhs: SearchMetadataMatch, _ rhsTitle: String, _ rhsID: String,
-    ) -> Bool {
-        if isRankedBefore(lhs, rhs) {
-            return true
-        }
-        if isRankedBefore(rhs, lhs) {
-            return false
-        }
-        return isTitleOrderedBefore(lhsTitle, lhsID, rhsTitle, rhsID)
-    }
-
-    /// Lyrics: band, then phrase in one line, phrase across lines, terms in
-    /// one line, terms in two lines, terms partly in metadata; then a match
-    /// at the start of a line, fewer edits, title and ID.
-    nonisolated static func isOrderedBefore(
-        _ lhs: SearchLyricsMatch, _ lhsTitle: String, _ lhsID: String,
-        _ rhs: SearchLyricsMatch, _ rhsTitle: String, _ rhsID: String,
-    ) -> Bool {
-        if lhs.band != rhs.band {
-            return lhs.band > rhs.band
-        }
-        if lhs.kind != rhs.kind {
-            return lhs.kind > rhs.kind
-        }
-        if lhs.isAtLineStart != rhs.isAtLineStart {
-            return lhs.isAtLineStart
-        }
-        if lhs.edits != rhs.edits {
-            return lhs.edits < rhs.edits
-        }
-        return isTitleOrderedBefore(lhsTitle, lhsID, rhsTitle, rhsID)
-    }
-
+    /// Title, then ID: the order of hits that rank alike.
     nonisolated static func isTitleOrderedBefore(_ lhsTitle: String, _ lhsID: String, _ rhsTitle: String, _ rhsID: String) -> Bool {
         let order = lhsTitle.localizedStandardCompare(rhsTitle)
         if order != .orderedSame {
@@ -258,98 +204,75 @@ extension LibrarySearchEngine {
         cachedLines: [String: LyricsDisplayLines],
     ) throws -> LibrarySearchOutcome {
         var sections: [(section: SearchResultSection, band: Int)] = []
-        func limit(_ kind: SearchSectionKind) -> Int {
-            scope == .all ? kind.rowsInAll : kind.rowsInScope
-        }
-        func append(_ kind: SearchSectionKind, rows: [SearchRow], total: Int, band: Int) {
-            guard !rows.isEmpty else {
+        // Ranks `hits`, ties by title and ID, and adds up to the scope's
+        // cap of rows; `row` returns nil for a hit it cannot show.
+        func add<Match: SearchMatchRanking>(
+            _ kind: SearchSectionKind,
+            _ hits: [RankedMatch<Match>],
+            key: (Int) -> (String, String),
+            row: (RankedMatch<Match>) throws -> SearchRow?,
+        ) rethrows {
+            guard kind.isShown(in: scope), !hits.isEmpty else {
                 return
             }
-            let section = SearchResultSection(kind: kind, rows: rows, canShowAll: scope == .all && total > rows.count)
-            sections.append((section, band))
-        }
-
-        let songs = hits.songs.sorted { lhs, rhs in
-            let left = index.tracks[lhs.position].record
-            let right = index.tracks[rhs.position].record
-            return isOrderedBefore(lhs.match, left.title, left.trackID, rhs.match, right.title, right.trackID)
-        }
-        if SearchSectionKind.songs.isShown(in: scope), let best = songs.first {
-            let rows = songs.prefix(limit(.songs)).map { hit in
-                SearchRow.song(songHit(index.tracks[hit.position].record, query: query, isFuzzy: hit.match.isFuzzy))
-            }
-            append(.songs, rows: rows, total: songs.count, band: best.match.band)
-        }
-
-        let albums = hits.albums.sorted { lhs, rhs in
-            let left = index.albums[lhs.position].group
-            let right = index.albums[rhs.position].group
-            return isOrderedBefore(lhs.match, left.albumTitle, left.albumID, rhs.match, right.albumTitle, right.albumID)
-        }
-        if SearchSectionKind.albums.isShown(in: scope), let best = albums.first {
-            let rows = albums.prefix(limit(.albums)).map { hit in
-                SearchRow.album(albumHit(index.albums[hit.position].group, query: query, isFuzzy: hit.match.isFuzzy))
-            }
-            append(.albums, rows: rows, total: albums.count, band: best.match.band)
-        }
-
-        if SearchSectionKind.artists.isShown(in: scope) {
-            let artists = hits.artists.sorted { lhs, rhs in
-                let left = index.artists[lhs.position].reference
-                let right = index.artists[rhs.position].reference
-                return isOrderedBefore(lhs.match, left.name, left.key, rhs.match, right.name, right.key)
-            }
-            if let best = artists.first {
-                let rows = artists.prefix(limit(.artists)).map { hit in
-                    let artist = index.artists[hit.position]
-                    return SearchRow.artist(ArtistSearchHit(
-                        artist: artist.reference,
-                        name: SearchMatcher.highlight(artist.reference.name, query: query, allowsFuzzy: hit.match.isFuzzy),
-                        albumCount: artist.albumCount,
-                        songCount: artist.songCount,
-                        artworkTrackID: artist.artworkTrackID,
-                    ))
+            let ranked = hits.sorted { lhs, rhs in
+                if let ranks = Match.ranks(lhs.match, before: rhs.match) {
+                    return ranks
                 }
-                append(.artists, rows: rows, total: artists.count, band: best.match.band)
+                let (left, right) = (key(lhs.position), key(rhs.position))
+                return isTitleOrderedBefore(left.0, left.1, right.0, right.1)
+            }
+            let limit = scope == .all ? kind.rowsInAll : kind.rowsInScope
+            var rows: [SearchRow] = []
+            for hit in ranked where rows.count < limit {
+                if let row = try row(hit) {
+                    rows.append(row)
+                }
+            }
+            if !rows.isEmpty {
+                let section = SearchResultSection(kind: kind, rows: rows, canShowAll: scope == .all && ranked.count > rows.count)
+                sections.append((section, ranked[0].match.band))
             }
         }
+        let trackKey = { (position: Int) in (index.tracks[position].record.title, index.tracks[position].record.trackID) }
 
-        let playlists = hits.playlists.sorted { lhs, rhs in
-            let left = index.playlists[lhs.position]
-            let right = index.playlists[rhs.position]
-            return isOrderedBefore(lhs.match, left.name, left.id.uuidString, rhs.match, right.name, right.id.uuidString)
+        add(.songs, hits.songs, key: trackKey) { hit in
+            .song(songHit(index.tracks[hit.position].record, query: query, isFuzzy: hit.match.isFuzzy))
         }
-        if SearchSectionKind.playlists.isShown(in: scope), let best = playlists.first {
-            let rows = playlists.prefix(limit(.playlists)).map { hit in
-                SearchRow.playlist(playlistHit(index.playlists[hit.position], match: hit, query: query))
-            }
-            append(.playlists, rows: rows, total: playlists.count, band: best.match.band)
+        add(.albums, hits.albums, key: { position in
+            (index.albums[position].group.albumTitle, index.albums[position].group.albumID)
+        }) { hit in
+            .album(albumHit(index.albums[hit.position].group, query: query, isFuzzy: hit.match.isFuzzy))
+        }
+        add(.artists, hits.artists, key: { position in
+            (index.artists[position].reference.name, index.artists[position].reference.key)
+        }) { hit in
+            let artist = index.artists[hit.position]
+            return .artist(ArtistSearchHit(
+                artist: artist.reference,
+                name: SearchMatcher.highlight(artist.reference.name, query: query, allowsFuzzy: hit.match.isFuzzy),
+                albumCount: artist.albumCount,
+                songCount: artist.songCount,
+                artworkTrackID: artist.artworkTrackID,
+            ))
+        }
+        add(.playlists, hits.playlists, key: { position in
+            (index.playlists[position].name, index.playlists[position].id.uuidString)
+        }) { hit in
+            .playlist(playlistHit(index.playlists[hit.position], match: hit, query: query))
         }
 
         var loadedLines: [String: LyricsDisplayLines] = [:]
-        if SearchSectionKind.lyrics.isShown(in: scope), !hits.lyrics.isEmpty {
-            let lyrics = hits.lyrics.sorted { lhs, rhs in
-                let left = index.tracks[lhs.position].record
-                let right = index.tracks[rhs.position].record
-                return isOrderedBefore(lhs.match, left.title, left.trackID, rhs.match, right.title, right.trackID)
+        try add(.lyrics, hits.lyrics, key: trackKey) { hit in
+            try Task.checkCancellation()
+            let track = index.tracks[hit.position]
+            let trackID = track.record.trackID
+            let lines = cachedLines[trackID] ?? loadedLines[trackID]
+                ?? LyricsSnippetBuilder.displayLines(fromLyrics: source.lyrics(for: trackID))
+            if cachedLines[trackID] == nil {
+                loadedLines[trackID] = lines
             }
-            var rows: [SearchRow] = []
-            for hit in lyrics where rows.count < limit(.lyrics) {
-                try Task.checkCancellation()
-                let track = index.tracks[hit.position]
-                let trackID = track.record.trackID
-                let lines = cachedLines[trackID] ?? loadedLines[trackID]
-                    ?? LyricsSnippetBuilder.displayLines(fromLyrics: source.lyrics(for: trackID))
-                if cachedLines[trackID] == nil {
-                    loadedLines[trackID] = lines
-                }
-                if let row = lyricsHit(track, lines: lines, match: hit.match, query: query, scope: scope) {
-                    rows.append(.lyrics(row))
-                }
-            }
-            if let best = lyrics.first {
-                append(.lyrics, rows: rows, total: lyrics.count, band: best.match.band)
-            }
+            return lyricsHit(track, lines: lines, match: hit.match, query: query, scope: scope).map { .lyrics($0) }
         }
 
         let ordered = sections.sorted { lhs, rhs in
@@ -359,8 +282,8 @@ extension LibrarySearchEngine {
             sections: ordered.map(\.section),
             indexState: index.state,
             isFuzzy: isFuzzy,
-            songTrackIDs: Set(songs.map { index.tracks[$0.position].record.trackID }),
-            albumIDs: Set(albums.map { index.albums[$0.position].group.albumID }),
+            songTrackIDs: Set(hits.songs.map { index.tracks[$0.position].record.trackID }),
+            albumIDs: Set(hits.albums.map { index.albums[$0.position].group.albumID }),
         )
         return LibrarySearchOutcome(results: results, loadedLines: loadedLines)
     }
@@ -387,7 +310,7 @@ extension LibrarySearchEngine {
 
     nonisolated static func playlistHit(
         _ playlist: LibrarySearchIndex.PlaylistItem,
-        match: PlaylistMatch,
+        match: RankedMatch<SearchMetadataMatch>,
         query: SearchQuery,
     ) -> PlaylistSearchHit {
         let isFuzzy = match.match.isFuzzy

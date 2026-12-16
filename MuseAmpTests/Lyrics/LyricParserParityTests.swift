@@ -35,27 +35,25 @@ nonisolated struct LyricParserParityTests {
         "[00:01]A\r\n[00:02]B\r[00:03]C\u{2028}[00:04]D\u{2029}[00:05]E\u{85}[00:06]F",
         "[00:01]👨‍👩‍👧 family\n[00:02]🇺🇸[00:03]flag",
         "[[00:01]]Brackets\n[00:01.5.6]Two dots\n[00:123]Long seconds\n[00:1.]Empty fraction",
+        "  [00:01]Indented\n\t[00:02] Tab\nEnd time[00:03]\n[00:04]a [00:05] b\n让风[00:06.10]吹走[00:06.40]",
+        "a[00:01]\u{301}Mark after inline\na\u{0600}[00:02]Prepended inline\n我[00:03]你\n[00:04]a[0١:05]b\n[00:06]a[00:7]b",
     ])
     func `the scanner agrees with the regex parser on known edge cases`(lrc: String) {
         #expect(LyricParityInput.difference(lrc) == nil)
     }
 
-    /// The byte scanner hands a line to the Character scanner whenever a
-    /// non-ASCII scalar outside this set touches a timestamp; inside the
-    /// set, the platform must never join the scalar with an ASCII neighbour.
+    /// The byte scanner hands a line to the patterns when a scalar after a
+    /// bracket may join it; every scalar the platform joins to `]` must be
+    /// flagged.
     @Test
-    func `boundary scalars never join an ascii neighbour`() {
-        var joined: [String] = []
-        for value in UInt32(0x80) ... 0x2FA1F {
-            guard let scalar = Unicode.Scalar(value), LyricParser.isClusterBoundaryScalar(scalar) else {
-                continue
-            }
-            let text = String(scalar)
-            if ("]" + text).count != 2 || (text + "[").count != 2 || ("1" + text).count != 2 {
-                joined.append(String(value, radix: 16))
+    func `every scalar that joins a bracket is flagged`() {
+        var missed: [String] = []
+        for value in UInt32(0x80) ... 0x10FFFF {
+            if let scalar = Unicode.Scalar(value), !LyricParser.joinsPrevious(scalar), ("]" + String(scalar)).count == 1 {
+                missed.append(String(value, radix: 16))
             }
         }
-        #expect(joined.isEmpty, "\(joined.prefix(20))")
+        #expect(missed.isEmpty, "\(missed.prefix(20))")
     }
 
     /// The scanner splits lines and trims text with the same character sets
@@ -74,11 +72,15 @@ nonisolated struct LyricParserParityTests {
         }
     }
 
-    @Test
-    func `the scanner is faster than the regex parser`() {
-        let file = (0 ..< 60).map {
-            String(format: "[%02d:%02d.%02d]让风吹走所有的忧伤 I will carry your lantern home %d", $0 / 60, $0 % 60, $0, $0)
-        }.joined(separator: "\n")
+    /// Timestamps at the start of each line, word timestamps inside the
+    /// lines, and indented lines all stay on the byte path.
+    @Test(arguments: [
+        "[%1$02d:%2$02d.%3$02d]让风吹走所有的忧伤 I will carry your lantern home %3$d",
+        "[%1$02d:%2$02d.10]让风[%1$02d:%2$02d.40]吹走[%1$02d:%2$02d.70]所有的忧伤",
+        "  [%1$02d:%2$02d.%3$02d] I will carry your lantern home",
+    ])
+    func `the scanner is faster than the regex parser`(line: String) {
+        let file = (0 ..< 60).map { String(format: line, $0 / 60, $0 % 60, $0) }.joined(separator: "\n")
         let clock = ContinuousClock()
         var count = 0
         let scanner = clock.measure {
@@ -92,8 +94,9 @@ nonisolated struct LyricParserParityTests {
             }
         }
         print("LyricParser, 60-line file: scanner \(scanner / 50), regex \(regex / 50)")
-        #expect(count == 2 * 50 * 60)
-        #expect(scanner < regex)
+        let lines = LyricParser.parse(lrc: file).count
+        #expect(lines >= 60 && count == 2 * 50 * lines)
+        #expect(scanner * 2 < regex)
     }
 }
 

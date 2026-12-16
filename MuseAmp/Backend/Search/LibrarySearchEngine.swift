@@ -16,15 +16,9 @@ import SubsonicClientKit
 nonisolated struct ServerReconciliation: Sendable, Equatable {
     var results: ServerSearchResults
     /// Local songs that dropped server songs duplicated, in server order.
-    var localTracks: [AudioTrackRecord]
+    var localTracks: [AudioTrackRecord] = []
     /// Local albums that dropped server albums duplicated, in server order.
-    var localAlbums: [AlbumGroup]
-
-    init(results: ServerSearchResults, localTracks: [AudioTrackRecord] = [], localAlbums: [AlbumGroup] = []) {
-        self.results = results
-        self.localTracks = localTracks
-        self.localAlbums = localAlbums
-    }
+    var localAlbums: [AlbumGroup] = []
 }
 
 /// The local half of search: keeps an immutable ``LibrarySearchIndex`` up to
