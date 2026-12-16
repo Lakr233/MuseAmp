@@ -444,7 +444,8 @@ private extension SearchViewControllerTests {
     }
 
     func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0 ..< 100 where !condition() {
+        let deadline = Date().addingTimeInterval(30)
+        while !condition(), Date() < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
     }

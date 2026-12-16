@@ -1838,24 +1838,30 @@ def rule_no_adhoc_concurrency_boxes(ctx: RepoContext) -> list[Violation]:
 def rule_test_waits_allow_ci_load(ctx: RepoContext) -> list[Violation]:
     # CI runs the whole app suite in parallel on three cores, where a wait for
     # a background result can take well over 15 seconds. The shared waitUntil
-    # helpers allow 30 seconds for that; an explicit shorter timeout failed CI
-    # twice (album page waits, then the Now Playing palette).
-    pat = re.compile(
-        r"\bwaitUntil\s*\((?:[^()]|\([^()]*\))*?\btimeout:\s*(?:\.seconds\(\s*)?(\d+(?:\.\d+)?)"
+    # helpers allow 30 seconds for that; shorter limits failed CI three times
+    # (album page waits, the Now Playing palette, the search session).
+    patterns = (
+        re.compile(
+            r"\bwaitUntil\s*\((?:[^()]|\([^()]*\))*?\btimeout:\s*(?:\.seconds\(\s*)?(\d+(?:\.\d+)?)"
+        ),
+        re.compile(r"\bdeadline\s*=\s*Date\(\)\.addingTimeInterval\(\s*(\d+(?:\.\d+)?)\s*\)"),
+        re.compile(r"\bdeadline\s*=\s*ContinuousClock\.now\s*\+\s*\.seconds\(\s*(\d+(?:\.\d+)?)\s*\)"),
+        re.compile(r"\.wait\(\s*timeout:\s*\.now\(\)\s*\+\s*(\d+(?:\.\d+)?)\s*\)"),
     )
     violations: list[Violation] = []
     for rel_path in ctx.swift_files("MuseAmpTests"):
         st = ctx.swift(rel_path)
-        for m in pat.finditer(st.code_only):
-            if float(m.group(1)) < 30:
-                violations.append(
-                    Violation(
-                        "test-waits-allow-ci-load",
-                        rel_path,
-                        st.line_of(m.start()),
-                        "Give waitUntil at least 30 seconds (or leave out `timeout:`); CI runs the suite in parallel on three cores.",
+        for pat in patterns:
+            for m in pat.finditer(st.code_only):
+                if float(m.group(1)) < 30:
+                    violations.append(
+                        Violation(
+                            "test-waits-allow-ci-load",
+                            rel_path,
+                            st.line_of(m.start()),
+                            "Let a test wait up to 30 seconds (or use the shared waitUntil default); CI runs the suite in parallel on three cores.",
+                        )
                     )
-                )
     return violations
 
 
@@ -2555,6 +2561,10 @@ def run_self_test() -> int:
     check("wait-short-duration-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "await waitUntil(\"x\", timeout: .seconds(5)) { f(a) }\n"}, True)
     check("wait-default-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "try await waitUntil(colors(of: v) != idle)\nfunc waitUntil(timeout: TimeInterval = 30, _ c: () -> Bool) {}\n"}, False)
     check("wait-long-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "await waitUntil(timeout: 60) { done }\n"}, False)
+    check("wait-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(10)\n"}, True)
+    check("wait-clock-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = ContinuousClock.now + .seconds(5)\n"}, True)
+    check("wait-semaphore-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "_ = opened.wait(timeout: .now() + 10)\n"}, True)
+    check("wait-deadline-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(30)\nlet stale = Date().addingTimeInterval(-3600)\nlet deadline2 = Date().addingTimeInterval(timeout)\n"}, False)
 
     start_site_ok = (
         "func startEngine() {\n"

@@ -174,7 +174,7 @@ final nonisolated class FakeLibrarySearchSource: LibrarySearchSource, @unchecked
 
 /// Holds a lyrics read of ``FakeLibrarySearchSource`` until opened, so a test
 /// can change the library while a search or build is in the middle of it.
-/// A held read gives up after 10 seconds, so a failing test cannot hang.
+/// A held read gives up after 30 seconds, so a failing test cannot hang.
 final nonisolated class LyricsReadGate: @unchecked Sendable {
     static let everyTrack = "*"
 
@@ -214,7 +214,7 @@ final nonisolated class LyricsReadGate: @unchecked Sendable {
         guard mustWait else {
             return
         }
-        _ = opened.wait(timeout: .now() + 10)
+        _ = opened.wait(timeout: .now() + 30)
         lock.withLock { waiting -= 1 }
     }
 }
@@ -267,18 +267,19 @@ func makeReadyEngine(_ source: FakeLibrarySearchSource, includesArtists: Bool = 
     return engine
 }
 
-/// Polls until the engine's index reaches `state`, at most 10 seconds.
+/// Polls until the engine's index reaches `state`, at most 30 seconds:
+/// on CI the whole suite runs in parallel on three cores.
 func waitUntil(_ engine: LibrarySearchEngine, is state: SearchIndexState) async {
-    let deadline = Date().addingTimeInterval(10)
+    let deadline = Date().addingTimeInterval(30)
     while await engine.indexState != state, Date() < deadline {
         try? await Task.sleep(for: .milliseconds(5))
     }
 }
 
-/// Polls `condition` every 5 ms for at most 10 seconds.
+/// Polls `condition` every 5 ms for at most 30 seconds, the CI allowance.
 @discardableResult
 func eventually(_ condition: () async -> Bool) async -> Bool {
-    let deadline = Date().addingTimeInterval(10)
+    let deadline = Date().addingTimeInterval(30)
     while Date() < deadline {
         if await condition() {
             return true

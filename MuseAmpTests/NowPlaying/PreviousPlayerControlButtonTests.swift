@@ -56,7 +56,7 @@ struct PreviousPlayerControlButtonTests {
         _ condition: @autoclosure () -> Bool,
         sourceLocation: SourceLocation = #_sourceLocation,
     ) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !condition(), Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }

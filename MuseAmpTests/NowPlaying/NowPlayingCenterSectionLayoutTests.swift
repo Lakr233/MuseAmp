@@ -61,7 +61,7 @@ private func labels(in view: UIView) -> [UILabel] {
 }
 
 private func waitUntilTextIsSet(on labels: [UILabel]) async throws {
-    let deadline = Date().addingTimeInterval(2)
+    let deadline = Date().addingTimeInterval(30)
     while labels.contains(where: { ($0.text ?? "").isEmpty }), Date() < deadline {
         try await Task.sleep(for: .milliseconds(20))
     }
