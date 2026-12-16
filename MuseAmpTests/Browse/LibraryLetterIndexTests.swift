@@ -74,4 +74,16 @@ struct LibraryLetterIndexTests {
         #expect(label.accessibilityTraits.contains(.header))
         #expect(label.adjustsFontForContentSizeCategory)
     }
+
+    /// A pinned header is drawn over the section index: an opaque header
+    /// background hid the letters under it, so only the content view, which
+    /// stops where the index starts, may be opaque.
+    @Test @MainActor
+    func `letter headers leave the section index uncovered`() {
+        let header = LibraryLetterHeaderView(reuseIdentifier: LibraryLetterHeaderView.reuseID)
+        let background = header.backgroundConfiguration?.backgroundColor ?? .clear
+        #expect(background.cgColor.alpha == 0)
+        #expect(header.backgroundView == nil)
+        #expect(header.contentView.backgroundColor == .systemBackground)
+    }
 }

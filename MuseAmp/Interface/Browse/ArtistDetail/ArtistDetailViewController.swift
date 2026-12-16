@@ -399,6 +399,7 @@ final class ArtistDetailViewController: MediaDetailViewController {
                 cell.configure(content: SongRowContent(
                     song: song,
                     artworkURL: environment.paths.cachedArtworkURL(for: song.trackID),
+                    pageArtistKey: reference.key,
                 ))
                 cell.setNowPlaying(environment.playbackController.latestSnapshot.currentTrack?.id == song.trackID)
             }

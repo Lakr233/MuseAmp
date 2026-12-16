@@ -16,9 +16,8 @@ nonisolated enum AlbumSection: Hashable {
     case tracks
     /// One disc of an album with two or more (UI 7.1).
     case disc(Int)
+    /// The album's details, then "More by" (UI 7.1) when it has albums.
     case footer
-    /// Other albums by the album artist (UI 7.1).
-    case moreBy
 }
 
 nonisolated enum AlbumItem: Hashable {
@@ -164,6 +163,10 @@ class AlbumDetailViewController: MediaDetailViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadStateUI()
+        // Back from the artist page, "More by" picks up what it fetched.
+        if hasAppliedInitialData {
+            refreshMoreBy(for: model.state.album, force: true)
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -645,9 +648,10 @@ class AlbumDetailViewController: MediaDetailViewController {
             snapshot.appendSections([.footer])
             snapshot.appendItems([.footer], toSection: .footer)
         }
+        // "More by" rides in the footer's section: a section of its own
+        // would add the table's section gap above its title.
         if showsFooter, !moreByAlbums.isEmpty {
-            snapshot.appendSections([.moreBy])
-            snapshot.appendItems([.moreByTitle, .moreByShelf], toSection: .moreBy)
+            snapshot.appendItems([.moreByTitle, .moreByShelf], toSection: .footer)
         }
 
         let current = dataSource.snapshot()

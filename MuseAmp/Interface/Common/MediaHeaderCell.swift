@@ -233,11 +233,17 @@ final class MediaHeaderCell: TableBaseCell {
 
     private static let subtitleActionID = UIAction.Identifier("museamp.header.subtitle")
 
+    /// Leading-aligned beside the artwork, the link's text starts on the
+    /// title's edge; centered, it keeps even padding.
+    static func subtitleInsets(sideBySide: Bool) -> NSDirectionalEdgeInsets {
+        NSDirectionalEdgeInsets(top: 6, leading: sideBySide ? 0 : 8, bottom: 6, trailing: 8)
+    }
+
     private func applySubtitleLinks(_ content: MediaHeaderContent) {
         var configuration = UIButton.Configuration.plain()
         configuration.title = content.subtitle
         configuration.baseForegroundColor = .tintColor
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+        configuration.contentInsets = Self.subtitleInsets(sideBySide: isSideBySide)
         configuration.titleLineBreakMode = .byWordWrapping
         configuration.titleAlignment = isSideBySide ? .leading : .center
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
@@ -361,6 +367,7 @@ final class MediaHeaderCell: TableBaseCell {
         let artworkSide = isAccessibilitySize ? Layout.accessibilityArtworkSize : Layout.artworkSize
         artworkSizeConstraint?.update(offset: artworkSide)
         subtitleButton.configuration?.titleAlignment = isSideBySide ? .leading : .center
+        subtitleButton.configuration?.contentInsets = Self.subtitleInsets(sideBySide: isSideBySide)
         // A round image stays round at every size: the radius follows the
         // side it is laid out at.
         if let content {

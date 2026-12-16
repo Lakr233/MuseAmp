@@ -48,11 +48,14 @@ nonisolated extension LibrarySongRow {
 }
 
 extension SongRowContent {
-    init(song: LibrarySongRow, artworkURL: URL? = nil) {
+    /// `pageArtistKey`: on one artist's page or song list, the subtitle
+    /// leaves out that artist's name and keeps any other credit.
+    init(song: LibrarySongRow, artworkURL: URL? = nil, pageArtistKey: String? = nil) {
         let seconds = Int(song.durationSeconds)
+        let showsArtist = pageArtistKey.map { ArtistIdentity.key(for: song.artistName) != $0 } ?? true
         self.init(
             title: song.title.sanitizedTrackTitle,
-            subtitle: [song.artistName, song.albumTitle].joinedForDisplay,
+            subtitle: [showsArtist ? song.artistName : "", song.albumTitle].joinedForDisplay,
             trailingText: seconds > 0 ? formattedDuration(seconds: seconds) : nil,
             artworkURL: artworkURL,
         )

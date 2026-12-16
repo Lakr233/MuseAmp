@@ -84,7 +84,11 @@ extension AlbumDetailViewController {
             ) as? MediaSectionTitleCell else {
                 return UITableViewCell()
             }
-            cell.configure(title: String(localized: "More by \(name)"), showsShowAll: moreByArtist != nil)
+            cell.configure(
+                title: String(localized: "More by \(name)"),
+                showsShowAll: moreByArtist != nil,
+                topSpacing: InterfaceStyle.Spacing.xSmall,
+            )
             cell.onShowAll = { [weak self] in
                 guard let self, let artist = moreByArtist else { return }
                 menus.navigator.open(.artist(artist))

@@ -17,6 +17,7 @@ final class MediaSectionTitleCell: TableBaseCell {
 
     private let titleLabel = UILabel()
     private let showAllButton = UIButton(configuration: .plain())
+    private var titleTop: Constraint?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -42,7 +43,7 @@ final class MediaSectionTitleCell: TableBaseCell {
         contentView.addSubview(showAllButton)
         titleLabel.snp.makeConstraints { make in
             make.leading.equalTo(contentView.layoutMarginsGuide)
-            make.top.equalToSuperview().offset(InterfaceStyle.Spacing.medium)
+            titleTop = make.top.equalToSuperview().offset(InterfaceStyle.Spacing.medium).constraint
             make.bottom.equalToSuperview().inset(6)
             make.trailing.lessThanOrEqualTo(showAllButton.snp.leading).offset(-8)
         }
@@ -53,7 +54,10 @@ final class MediaSectionTitleCell: TableBaseCell {
         }
     }
 
-    func configure(title: String, showsShowAll: Bool) {
+    /// `topSpacing`: smaller under a block that ends in its own padding,
+    /// such as the album footer.
+    func configure(title: String, showsShowAll: Bool, topSpacing: CGFloat = InterfaceStyle.Spacing.medium) {
+        titleTop?.update(offset: topSpacing)
         titleLabel.text = title
         showAllButton.isHidden = !showsShowAll
         showAllButton.accessibilityLabel = [String(localized: "Show All"), title].joinedForDisplay

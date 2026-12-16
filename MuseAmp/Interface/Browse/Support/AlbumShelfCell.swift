@@ -56,6 +56,10 @@ final class AlbumShelfCell: TableBaseCell {
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.alwaysBounceHorizontal = true
         collectionView.decelerationRate = .fast
+        // The section inset already follows the margins, which include the
+        // safe area (a sidebar over the content on iPad); an automatic
+        // content inset would add that width a second time.
+        collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.delegate = self
         collectionView.applySoftEdgeEffects()
         collectionView.register(AlbumShelfItemCell.self, forCellWithReuseIdentifier: AlbumShelfItemCell.reuseID)
@@ -105,9 +109,11 @@ final class AlbumShelfCell: TableBaseCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         // The covers line up with the rows above and below, which follow
-        // the layout margins (the sidebar's edge on an unfolded Duo).
-        let inset = max(layoutMargins.left, InterfaceStyle.Spacing.small)
-        let trailing = max(layoutMargins.right, InterfaceStyle.Spacing.small)
+        // the content view's margins (the sidebar's edge on iPad and an
+        // unfolded Duo). The cell's own margins count the safe area twice.
+        let margins = contentView.layoutMargins
+        let inset = max(margins.left, InterfaceStyle.Spacing.small)
+        let trailing = max(margins.right, InterfaceStyle.Spacing.small)
         if layout.sectionInset.left != inset || layout.sectionInset.right != trailing {
             layout.sectionInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: trailing)
             layout.invalidateLayout()

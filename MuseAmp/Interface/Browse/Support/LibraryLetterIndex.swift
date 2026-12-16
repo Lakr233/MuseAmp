@@ -47,9 +47,11 @@ final class LibraryLetterHeaderView: UITableViewHeaderFooterView {
 
     override init(reuseIdentifier: String?) {
         super.init(reuseIdentifier: reuseIdentifier)
-        var background = UIBackgroundConfiguration.clear()
-        background.backgroundColor = .systemBackground
-        backgroundConfiguration = background
+        // The pinned header sits above the section index; only the content
+        // view, which UIKit narrows by the index width, is opaque, so the
+        // index letters stay visible over it.
+        backgroundConfiguration = .clear()
+        contentView.backgroundColor = .systemBackground
 
         letterLabel.font = .preferredFont(forTextStyle: .headline)
         letterLabel.adjustsFontForContentSizeCategory = true

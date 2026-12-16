@@ -84,6 +84,7 @@ final class SongsViewController: LibraryListViewController {
         cell.configure(content: SongRowContent(
             song: song,
             artworkURL: environment.paths.cachedArtworkURL(for: song.trackID),
+            pageArtistKey: artist?.key,
         ))
         return cell
     }
