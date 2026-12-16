@@ -553,15 +553,10 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
                 },
                 showInAlbum: { [weak self] in
                     guard let self, let navigationController = activeNavigationController() else { return }
-                    let helper = AlbumNavigationHelper(
+                    LibraryNavigator.open(
+                        .album(AlbumReference(playbackTrack: track)),
+                        in: navigationController,
                         environment: environment,
-                        viewController: navigationController.topViewController,
-                    )
-                    helper.pushAlbumDetail(
-                        songID: track.id,
-                        albumID: track.albumID,
-                        albumName: track.albumName ?? "",
-                        artistName: track.artistName,
                     )
                 },
                 primaryActions: playbackMenuProvider.songPrimaryActions(

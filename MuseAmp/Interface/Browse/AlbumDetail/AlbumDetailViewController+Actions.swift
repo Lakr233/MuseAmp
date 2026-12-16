@@ -55,16 +55,12 @@ extension AlbumDetailViewController {
         }
     }
 
+    /// The page stays open while other rows are known (server or stored
+    /// songs); it closes once the library change leaves nothing to show.
     private func deleteTrack(_ track: CatalogSong) {
+        closesWhenEmpty = true
         environment.libraryDatabase.removeTrack(trackID: track.id)
         environment.playbackController.removeTracksFromQueue(trackIDs: [track.id])
-
-        let hasRemainingDownloads = tracks.contains { $0.id != track.id && environment.downloadStore.isDownloaded(trackID: $0.id) }
-        if !hasRemainingDownloads {
-            navigationController?.popViewController(animated: true)
-            return
-        }
-
         refreshDownloadStateUI()
     }
 

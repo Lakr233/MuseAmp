@@ -19,6 +19,10 @@ extension AppEnvironment {
             return
         }
         let catalogCache = databaseManager.catalogCache
-        Task { await catalogCache.removeAll(server: catalogServer) }
+        let libraryResolver = libraryResolver
+        Task {
+            await libraryResolver.forget(server: catalogServer)
+            await catalogCache.removeAll(server: catalogServer)
+        }
     }
 }

@@ -7,6 +7,7 @@
 
 import Combine
 import MuseAmpDatabaseKit
+import SubsonicClientKit
 import UIKit
 
 nonisolated enum AlbumSection: Int, Hashable {
@@ -18,75 +19,57 @@ nonisolated enum AlbumSection: Int, Hashable {
 nonisolated enum AlbumItem: Hashable {
     case header
     case skeleton(index: Int)
-    case track(position: Int, id: String, number: Int)
+    case message
+    /// `ResolvedAlbumTrack.id`: song ID and occurrence, never the position.
+    case track(id: String)
     case footer
 }
 
+/// The album page. Its data comes from `AlbumPageModel`, which reads the
+/// library, the catalog cache and the server through `LibraryResolver`, so
+/// an album known on the device opens without a network.
 @MainActor
 class AlbumDetailViewController: MediaDetailViewController {
-    var album: CatalogAlbum
+    let reference: AlbumReference
     let environment: AppEnvironment
     let apiClient: APIClient
+    let model: AlbumPageModel
+    /// The album as the header, footer and menus read it.
+    var album: CatalogAlbum
+    /// The rows as server songs, in row order, for menus and playback.
     var tracks: [CatalogSong] = []
     var tracksByID: [String: CatalogSong] = [:]
-    var isLoadingTracks = true
+    private(set) var rows: [ResolvedAlbumTrack] = []
+    private var rowIndexByID: [String: Int] = [:]
+    private(set) var highlightSongIDs: Set<String>
     private var hasAppliedInitialData = false
+    /// The header's cover, which a device cover can change without
+    /// changing `album`.
+    private var shownArtwork: ArtworkReference?
+    private var hasScrolledToHighlight = false
+    /// Set by a delete on this page: the page closes once nothing is left.
+    var closesWhenEmpty = false
     /// Stored size of this album's songs, read off the main thread whenever
     /// the songs or the library change. The footer shows it above zero.
     private var localStorageBytes: Int64 = 0
     private var localStorageReadToken = 0
-    let highlightSongIDs: Set<String>
-    let pendingSongID: String?
     private var cancellables: Set<AnyCancellable> = []
 
     var dataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem>!
     lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
 
-    init(album: CatalogAlbum, environment: AppEnvironment, highlightSongs: [String] = []) {
-        self.album = album
-        pendingSongID = nil
+    init(reference: AlbumReference, environment: AppEnvironment) {
+        self.reference = reference
         self.environment = environment
         apiClient = environment.apiClient
-        highlightSongIDs = Set(highlightSongs)
-        super.init(tableStyle: .grouped)
-    }
-
-    init(song: CatalogSong, environment: AppEnvironment) {
-        let attrs = CatalogAlbumAttributes(
-            artistName: song.attributes.artistName,
-            name: song.attributes.albumName ?? song.attributes.name,
-            artwork: song.attributes.artwork,
+        highlightSongIDs = Set(reference.highlightSongIDs)
+        model = AlbumPageModel(
+            reference: reference,
+            resolver: environment.libraryResolver,
+            monitor: environment.serverAvailability,
         )
-        album = CatalogAlbum(id: "", type: "albums", href: nil, attributes: attrs, relationships: nil)
-        pendingSongID = song.id
-        self.environment = environment
-        apiClient = environment.apiClient
-        highlightSongIDs = [song.id]
+        album = Self.catalogAlbum(for: model.state.album, environment: environment)
         super.init(tableStyle: .grouped)
-    }
-
-    /// Immediate-navigation initializer: pushes the controller right away with
-    /// whatever metadata is available, then resolves the full album lazily.
-    convenience init(songID: String, albumID: String?, albumName: String, artistName: String, environment: AppEnvironment) {
-        if let albumID, albumID.isKnownAlbumID {
-            let stub = CatalogAlbum(
-                id: albumID,
-                type: "albums",
-                href: nil,
-                attributes: CatalogAlbumAttributes(artistName: artistName, name: albumName),
-                relationships: nil,
-            )
-            self.init(album: stub, environment: environment, highlightSongs: [songID])
-        } else {
-            let stubSong = CatalogSong(
-                id: songID,
-                type: "songs",
-                href: nil,
-                attributes: CatalogSongAttributes(name: albumName, artistName: artistName, albumName: albumName),
-                relationships: nil,
-            )
-            self.init(song: stubSong, environment: environment)
-        }
     }
 
     @available(*, unavailable)
@@ -104,12 +87,23 @@ class AlbumDetailViewController: MediaDetailViewController {
         configureNavBar()
         configureTableView()
         configureDataSource()
-        loadTracks()
+
+        model.onStateChange = { [weak self] state in
+            self?.apply(state)
+        }
+        apply(model.state)
+        model.start()
 
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(handleLibraryDidSync),
+            selector: #selector(handleLibraryDidSync(_:)),
             name: .libraryDidSync,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
             object: nil,
         )
 
@@ -127,6 +121,7 @@ class AlbumDetailViewController: MediaDetailViewController {
 
     @MainActor deinit {
         NotificationCenter.default.removeObserver(self, name: .libraryDidSync, object: nil)
+        NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -134,8 +129,23 @@ class AlbumDetailViewController: MediaDetailViewController {
         refreshDownloadStateUI()
     }
 
-    @objc private func handleLibraryDidSync() {
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        model.setVisible(true)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        model.setVisible(false)
+    }
+
+    @objc private func handleLibraryDidSync(_ notification: Notification) {
         refreshDownloadStateUI()
+        model.libraryDidChange(notification.userInfo?[AppNotificationUserInfoKey.libraryChange] as? LibraryChange)
+    }
+
+    @objc private func handleDidBecomeActive() {
+        model.appDidBecomeActive()
     }
 
     func refreshDownloadStateUI() {
@@ -144,10 +154,79 @@ class AlbumDetailViewController: MediaDetailViewController {
         refreshLocalStorageSize()
     }
 
+    /// Whether this page shows the album `reference` names, so opening it
+    /// again highlights instead of pushing a copy.
+    func shows(_ reference: AlbumReference) -> Bool {
+        if reference == self.reference {
+            return true
+        }
+        if let albumID = reference.albumID {
+            return albumID == model.resolvedAlbumID
+        }
+        if let songID = reference.songID {
+            return rowIndexByID.keys.contains { $0.hasPrefix("\(songID)#") } || songID == self.reference.songID
+        }
+        return false
+    }
+
+    func highlight(songIDs: [String]) {
+        guard !songIDs.isEmpty else {
+            return
+        }
+        highlightSongIDs = Set(songIDs)
+        reconfigureTrackCells()
+        hasScrolledToHighlight = false
+        scrollToHighlightedSongIfNeeded()
+    }
+
+    // MARK: - State
+
+    private func apply(_ state: AlbumPageModel.State) {
+        let previousRows = rows
+        let previousAlbum = album
+        let previousArtwork = shownArtwork
+        shownArtwork = state.album.artwork
+        rows = state.album.tracks
+        rowIndexByID = Dictionary(rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        tracks = rows.map { Self.catalogSong(for: $0, album: state.album, environment: environment) }
+        tracksByID = tracks.reduce(into: [:]) { result, track in
+            if result[track.id] == nil {
+                result[track.id] = track
+            }
+        }
+        album = Self.catalogAlbum(for: state.album, environment: environment)
+        title = album.attributes.name
+        refreshNavBarMenu()
+
+        guard dataSource != nil else {
+            return
+        }
+        let previousByID = Dictionary(previousRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var changedItems: [AlbumItem] = rows.compactMap { row in
+            guard let previous = previousByID[row.id], previous != row else {
+                return nil
+            }
+            return .track(id: row.id)
+        }
+        if previousAlbum.attributes != album.attributes || previousArtwork != shownArtwork {
+            changedItems.append(.header)
+        }
+        applySnapshot(state: state, reconfiguring: changedItems)
+
+        if previousRows.map(\.songID) != rows.map(\.songID) {
+            refreshLocalStorageSize()
+        }
+        if closesWhenEmpty, rows.isEmpty, !state.isRefreshing {
+            navigationController?.popViewController(animated: true)
+            return
+        }
+        scrollToHighlightedSongIfNeeded()
+    }
+
     private func refreshLocalStorageSize() {
         localStorageReadToken += 1
         let token = localStorageReadToken
-        let trackIDs = Set(tracks.map(\.id))
+        let trackIDs = Set(rows.map(\.songID))
         guard !trackIDs.isEmpty else {
             applyLocalStorageSize(0)
             return
@@ -183,12 +262,12 @@ class AlbumDetailViewController: MediaDetailViewController {
             image: UIImage(systemName: "ellipsis.circle"),
             menu: buildAddMenu(),
         )
-        navigationItem.rightBarButtonItem?.isEnabled = !isLoadingTracks
+        navigationItem.rightBarButtonItem?.isEnabled = !tracks.isEmpty
     }
 
     func refreshNavBarMenu() {
         navigationItem.rightBarButtonItem?.menu = buildAddMenu()
-        navigationItem.rightBarButtonItem?.isEnabled = !isLoadingTracks
+        navigationItem.rightBarButtonItem?.isEnabled = !tracks.isEmpty
     }
 
     // MARK: - Table View
@@ -200,6 +279,7 @@ class AlbumDetailViewController: MediaDetailViewController {
         tableView.register(
             AlbumTrackSkeletonCell.self, forCellReuseIdentifier: AlbumTrackSkeletonCell.reuseID,
         )
+        tableView.register(AlbumMessageCell.self, forCellReuseIdentifier: AlbumMessageCell.reuseID)
         tableView.register(DetailFooterCell.self, forCellReuseIdentifier: DetailFooterCell.reuseID)
         configureDetailTableView(backgroundColor: .systemBackground)
     }
@@ -217,6 +297,7 @@ class AlbumDetailViewController: MediaDetailViewController {
         return formatter
     }()
 
+    /// Count and minutes describe the rows on the page (UI 7.6).
     private func albumFooterText() -> String? {
         let attrs = album.attributes
         var lines: [String] = []
@@ -230,11 +311,10 @@ class AlbumDetailViewController: MediaDetailViewController {
         }
 
         var detailParts: [String] = []
-        let totalMillis = tracks.compactMap(\.attributes.durationInMillis).reduce(0, +)
-        let trackCount = attrs.trackCount ?? tracks.count
-        if trackCount > 0, totalMillis > 0 {
-            let minutes = totalMillis / 1000 / 60
-            detailParts.append(String(localized: "\(trackCount) songs, \(minutes) minutes"))
+        let totalSeconds = rows.reduce(0) { $0 + ($1.durationSeconds ?? 0) }
+        if !rows.isEmpty, totalSeconds > 0 {
+            let minutes = Int(totalSeconds) / 60
+            detailParts.append(String(localized: "\(rows.count) songs, \(minutes) minutes"))
         }
         if let copyright = attrs.copyright {
             detailParts.append(copyright)
@@ -278,10 +358,13 @@ class AlbumDetailViewController: MediaDetailViewController {
                 ) as? AlbumHeaderCell else {
                     return UITableViewCell()
                 }
-                let artwork = album.attributes.artwork ?? tracks.lazy.compactMap(\.attributes.artwork).first
-                let artworkURL = environment.apiClient.mediaURL(from: artwork?.url, width: 600, height: 600)
+                let artworkURL = model.state.album.artwork?.displayURL(
+                    paths: environment.paths,
+                    apiClient: environment.apiClient,
+                    size: 600,
+                )
                 cell.configure(album: album, artworkURL: artworkURL)
-                cell.setButtonsEnabled(!isLoadingTracks)
+                cell.setButtonsEnabled(!tracks.isEmpty)
                 cell.onPlayTapped = { [weak self] in self?.playAlbum() }
                 cell.onShuffleTapped = { [weak self] in self?.playAlbum(shuffle: true) }
                 cell.isUserInteractionEnabled = true
@@ -294,7 +377,20 @@ class AlbumDetailViewController: MediaDetailViewController {
                 cell.isUserInteractionEnabled = false
                 return cell
 
-            case let .track(_, id, number):
+            case .message:
+                guard let cell = tableView.dequeueReusableCell(
+                    withIdentifier: AlbumMessageCell.reuseID, for: indexPath,
+                ) as? AlbumMessageCell,
+                    case let .message(message) = model.state.content
+                else {
+                    return UITableViewCell()
+                }
+                cell.configure(message: message) { [weak self] in
+                    self?.performMessageAction(for: message)
+                }
+                return cell
+
+            case let .track(id):
                 guard
                     let cell = tableView.dequeueReusableCell(
                         withIdentifier: AlbumTrackCell.reuseID, for: indexPath,
@@ -302,16 +398,15 @@ class AlbumDetailViewController: MediaDetailViewController {
                 else {
                     return UITableViewCell()
                 }
-                if let track = tracksByID[id] {
-                    let highlighted = highlightSongIDs.contains(id)
-                    let downloaded = environment.downloadStore.isDownloaded(trackID: id)
+                if let index = rowIndexByID[id], tracks.indices.contains(index) {
+                    let row = rows[index]
                     let nowPlayingID = environment.playbackController.latestSnapshot.currentTrack?.id
                     cell.configure(
-                        number: number,
-                        song: track,
-                        isHighlighted: highlighted,
-                        isDownloaded: downloaded,
-                        isPlaying: id == nowPlayingID,
+                        number: row.trackNumber ?? (index + 1),
+                        song: tracks[index],
+                        isHighlighted: highlightSongIDs.contains(row.songID),
+                        isDownloaded: environment.downloadStore.isDownloaded(trackID: row.songID),
+                        isPlaying: row.songID == nowPlayingID,
                     )
                 }
                 return cell
@@ -329,44 +424,53 @@ class AlbumDetailViewController: MediaDetailViewController {
         }
 
         dataSource.defaultRowAnimation = .fade
-        applySnapshot()
     }
 
-    private func applySnapshot() {
+    private func applySnapshot(state: AlbumPageModel.State, reconfiguring changedItems: [AlbumItem]) {
         var snapshot = NSDiffableDataSourceSnapshot<AlbumSection, AlbumItem>()
 
         snapshot.appendSections([.header])
         snapshot.appendItems([.header], toSection: .header)
 
         snapshot.appendSections([.tracks])
-        if isLoadingTracks {
-            let count = 64
+        switch state.content {
+        case .tracks:
+            snapshot.appendItems(rows.map { AlbumItem.track(id: $0.id) }, toSection: .tracks)
+        case let .loading(placeholders):
+            let count = placeholders ?? 0
             snapshot.appendItems((0 ..< count).map { AlbumItem.skeleton(index: $0) }, toSection: .tracks)
-        } else {
-            let trackItems: [AlbumItem] = tracks.enumerated().map { index, track in
-                let num = track.attributes.trackNumber ?? (index + 1)
-                return AlbumItem.track(position: index, id: track.id, number: num)
-            }
-            snapshot.appendItems(trackItems, toSection: .tracks)
+        case .message:
+            snapshot.appendItems([.message], toSection: .tracks)
+        case .empty:
+            break
         }
 
-        if !isLoadingTracks {
+        let showsFooter = state.content == .tracks || state.content == .empty
+        if showsFooter {
             snapshot.appendSections([.footer])
             snapshot.appendItems([.footer], toSection: .footer)
         }
 
-        let animate = hasAppliedInitialData && !isLoadingTracks
-        dataSource.apply(snapshot, animatingDifferences: animate)
-        if !isLoadingTracks {
-            hasAppliedInitialData = true
-            navigationItem.rightBarButtonItem?.isEnabled = true
+        let current = dataSource.snapshot()
+        var reconfigure = changedItems.filter { current.indexOfItem($0) != nil && snapshot.indexOfItem($0) != nil }
+        if showsFooter, current.indexOfItem(.footer) != nil {
+            reconfigure.append(.footer)
         }
+        if snapshot.indexOfItem(.message) != nil, current.indexOfItem(.message) != nil {
+            reconfigure.append(.message)
+        }
+        snapshot.reconfigureItems(reconfigure)
+
+        // Later updates land in place without animation, so rows on screen
+        // do not move under the user.
+        dataSource.apply(snapshot, animatingDifferences: false)
+        hasAppliedInitialData = true
     }
 
     func reloadHeader() {
         guard var snapshot = dataSource?.snapshot() else { return }
         snapshot.reconfigureItems([.header])
-        dataSource.apply(snapshot, animatingDifferences: hasAppliedInitialData)
+        dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     private func reconfigureTrackCells() {
@@ -383,98 +487,123 @@ class AlbumDetailViewController: MediaDetailViewController {
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
-    // MARK: - Load Tracks
-
-    private func setTracks(_ newTracks: [CatalogSong]) {
-        tracks = newTracks
-        var duplicateTrackIDs = Set<String>()
-        tracksByID = newTracks.reduce(into: [:]) { result, track in
-            if result.updateValue(track, forKey: track.id) != nil {
-                duplicateTrackIDs.insert(track.id)
-            }
-        }
-        if !duplicateTrackIDs.isEmpty {
-            AppLog.warning(self, "Album tracks contain duplicate identifiers count=\(duplicateTrackIDs.count) albumID=\(album.id)")
-        }
-        refreshNavBarMenu()
-        reloadHeader()
-        refreshLocalStorageSize()
-    }
-
-    private func loadTracks() {
-        let existingTracks = album.relationships?.tracks?.data
-        let hasExistingTracks = existingTracks?.isEmpty == false
-
-        if let existingTracks, hasExistingTracks {
-            isLoadingTracks = false
-            setTracks(existingTracks)
-            applySnapshot()
-            scrollToHighlightedSongIfNeeded()
-        }
-
-        guard album.id.isKnownAlbumID || pendingSongID != nil else { return }
-
-        Task { [weak self] in
-            guard let self else { return }
-            @MainActor func finishLoadingWithoutTracks() {
-                guard !hasExistingTracks else { return }
-                isLoadingTracks = false
-                applySnapshot()
-            }
-
-            if let songID = pendingSongID {
-                do {
-                    guard let fullSong = try await apiClient.song(id: songID),
-                          let resolvedAlbum = fullSong.relationships?.albums?.data.first
-                    else {
-                        AppLog.warning(self, "loadTracks resolveSong failed songID=\(songID)")
-                        finishLoadingWithoutTracks()
-                        return
-                    }
-                    album = resolvedAlbum
-                    title = album.attributes.name
-                    reloadHeader()
-                } catch {
-                    finishLoadingWithoutTracks()
-                    AppLog.error(self, "Failed to resolve album from song: \(error.localizedDescription)")
-                    return
-                }
-            }
-
-            do {
-                guard let full = try await apiClient.album(id: album.id),
-                      let trackData = full.relationships?.tracks?.data
-                else {
-                    AppLog.warning(self, "loadTracks fetchAlbum empty albumID=\(album.id)")
-                    finishLoadingWithoutTracks()
-                    return
-                }
-                album = full
-                reloadHeader()
-                if !hasExistingTracks {
-                    isLoadingTracks = false
-                    setTracks(trackData)
-                    applySnapshot()
-                    scrollToHighlightedSongIfNeeded()
-                }
-            } catch {
-                finishLoadingWithoutTracks()
-                AppLog.error(self, "Failed to load album tracks: \(error.localizedDescription)")
-            }
+    private func performMessageAction(for message: AlbumPageModel.Message) {
+        switch message {
+        case .offline, .unreachable:
+            model.retry()
+        case .noServer:
+            (view.window?.rootViewController as? MainController)?.selectDestination(.settings)
+        case .notFound:
+            break
         }
     }
 
     private func scrollToHighlightedSongIfNeeded() {
-        guard !highlightSongIDs.isEmpty else { return }
+        guard !hasScrolledToHighlight, !highlightSongIDs.isEmpty, let dataSource else { return }
         let snapshot = dataSource.snapshot()
+        guard snapshot.indexOfSection(.tracks) != nil else { return }
         for item in snapshot.itemIdentifiers(inSection: .tracks) {
-            guard case let .track(_, id, _) = item, highlightSongIDs.contains(id),
+            guard case let .track(id) = item,
+                  let index = rowIndexByID[id],
+                  highlightSongIDs.contains(rows[index].songID),
                   let indexPath = dataSource.indexPath(for: item)
             else { continue }
+            hasScrolledToHighlight = true
             Interface.springAnimate {
                 self.tableView.scrollToRow(at: indexPath, at: .middle, animated: false)
             }
             return
         }
+    }
+
+    /// The row's song, as the menus, playback and download code read it.
+    func row(at indexPath: IndexPath) -> (row: ResolvedAlbumTrack, song: CatalogSong)? {
+        guard let item = dataSource?.itemIdentifier(for: indexPath),
+              case let .track(id) = item,
+              let index = rowIndexByID[id],
+              rows.indices.contains(index),
+              tracks.indices.contains(index)
+        else {
+            return nil
+        }
+        return (rows[index], tracks[index])
+    }
+
+    func rowIndex(forItemID id: String) -> Int? {
+        rowIndexByID[id]
+    }
+}
+
+// MARK: - Resolved album to the models the page's cells read
+
+extension AlbumDetailViewController {
+    /// Server covers in the shape the catalog gives them (a ready URL plus
+    /// the cover art ID that is stored). A cover from the device has no
+    /// such shape: songs carry none, so a playlist saved from this page
+    /// never stores a file URL; the header shows it through `artwork`.
+    static func catalogArtwork(_ reference: ArtworkReference?, apiClient: APIClient) -> Artwork? {
+        switch reference {
+        case let .server(coverArtID):
+            let url = apiClient.artworkURL(coverArtID: coverArtID, width: 600, height: 600)
+            return Artwork(width: nil, height: nil, url: url?.absoluteString, coverArtID: coverArtID)
+        case let .legacyURL(url):
+            return Artwork(width: nil, height: nil, url: url)
+        case .localTrack, nil:
+            return nil
+        }
+    }
+
+    /// While only the opener's hints are known, empty texts stay empty
+    /// instead of reading "Unknown Album".
+    static func catalogAlbum(for resolved: ResolvedAlbum, environment: AppEnvironment) -> CatalogAlbum {
+        let onlyHints = resolved.sources == [.hints]
+        return CatalogAlbum(
+            id: resolved.albumID ?? "",
+            type: "albums",
+            href: nil,
+            attributes: CatalogAlbumAttributes(
+                artistName: onlyHints && resolved.artistLine.isEmpty ? "" : resolved.displayArtistLine,
+                name: onlyHints && resolved.title.isEmpty ? "" : resolved.displayTitle,
+                trackCount: resolved.tracks.isEmpty ? nil : resolved.tracks.count,
+                releaseDate: resolved.year.map(String.init),
+                genreNames: resolved.genre.map { [$0] },
+                artwork: catalogArtwork(resolved.artwork, apiClient: environment.apiClient),
+            ),
+            relationships: nil,
+        )
+    }
+
+    static func catalogSong(for row: ResolvedAlbumTrack, album: ResolvedAlbum, environment: AppEnvironment) -> CatalogSong {
+        let apiClient = environment.apiClient
+        let artwork = catalogArtwork(row.artwork, apiClient: apiClient)
+            ?? catalogArtwork(ArtworkReference(artwork: row.catalogSong?.attributes.artwork), apiClient: apiClient)
+            ?? catalogArtwork(album.artwork, apiClient: apiClient)
+        let albumName = album.displayTitle
+        return CatalogSong(
+            id: row.songID,
+            type: "songs",
+            href: nil,
+            attributes: CatalogSongAttributes(
+                name: row.title,
+                artistName: row.artistName.nilIfEmpty ?? album.displayArtistLine,
+                albumName: albumName,
+                durationInMillis: row.durationSeconds.map { Int(($0 * 1000).rounded()) },
+                trackNumber: row.trackNumber,
+                discNumber: row.discNumber,
+                contentRating: row.isExplicit ? "explicit" : nil,
+                artwork: artwork,
+            ),
+            relationships: album.albumID.map { albumID in
+                CatalogSongRelationships(albums: ResourceList(href: nil, next: nil, data: [
+                    CatalogAlbum(
+                        id: albumID,
+                        type: "albums",
+                        href: nil,
+                        attributes: CatalogAlbumAttributes(artistName: album.displayArtistLine, name: albumName),
+                        relationships: nil,
+                    ),
+                ]))
+            },
+        )
     }
 }

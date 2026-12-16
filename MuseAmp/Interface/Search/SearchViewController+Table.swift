@@ -49,10 +49,10 @@ extension SearchViewController: UITableViewDelegate {
             loadMore(section: section)
         case let .album(id):
             guard let album = searchState.albums.items.first(where: { $0.id == id }) else { return }
-            menus.albumNavigation.pushAlbumDetail(album: album)
+            menus.navigator.open(.album(AlbumReference(album: album)))
         case let .song(id):
             guard let song = searchState.songs.items.first(where: { $0.id == id }) else { return }
-            menus.albumNavigation.pushAlbumDetail(forCatalogSong: song)
+            menus.navigator.open(.album(AlbumReference(song: song)))
         case let .lyricsMatch(id):
             guard let match = searchState.lyricsMatches.first(where: { $0.track.trackID == id }) else { return }
             playLyricsMatch(match)
@@ -120,7 +120,7 @@ extension SearchViewController {
     func buildSongMenu(for song: CatalogSong) -> UIMenu {
         buildTrackMenu(
             for: song.playlistEntry(),
-            showInAlbum: { [weak self] in self?.menus.albumNavigation.pushAlbumDetail(forCatalogSong: song) },
+            showInAlbum: { [weak self] in self?.menus.navigator.open(.album(AlbumReference(song: song))) },
             trackProvider: { [weak self] in self.map { song.playbackTrack(apiClient: $0.apiClient) } },
             queueProvider: { [weak self] in
                 guard let self else { return [] }
@@ -134,12 +134,7 @@ extension SearchViewController {
         buildTrackMenu(
             for: track.playlistEntry,
             showInAlbum: { [weak self] in
-                self?.menus.albumNavigation.pushAlbumDetail(
-                    songID: track.trackID,
-                    albumID: track.albumID,
-                    albumName: track.albumTitle,
-                    artistName: track.artistName,
-                )
+                self?.menus.navigator.open(.album(AlbumReference(track: track)))
             },
             trackProvider: { [weak self] in self.map { track.playbackTrack(paths: $0.environment.paths) } },
             queueProvider: { [weak self] in self?.lyricsMatchPlaybackTracks() ?? [] },
