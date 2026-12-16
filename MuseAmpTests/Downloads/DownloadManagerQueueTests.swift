@@ -41,6 +41,29 @@ struct DownloadManagerQueueTests {
         #expect(manager.nextStartableTaskID == trackIDs[1])
     }
 
+    @Test
+    func `a download that fails during library ingest keeps no progress`() async throws {
+        let (manager, store) = try makeManager()
+        let job = makeJob(trackID: "ingest-fails")
+        store.upsert(job)
+        manager.tasks[job.trackID] = manager.makeTask(from: job, artworkURL: nil, state: .finalizing, progress: 1)
+
+        await manager.completeFinalization(trackID: job.trackID, ingestionError: CocoaError(.fileReadCorruptFile))
+
+        #expect(manager.tasks[job.trackID]?.state == .failed)
+        #expect(manager.tasks[job.trackID]?.progress == 0)
+        let record = try #require(store.record(trackID: job.trackID))
+        #expect(record.status == .failed)
+        #expect(record.progress == 0)
+    }
+
+    @Test
+    func `a failed download draws no progress fill`() {
+        #expect(DownloadProgressCell.progressFill(for: makeTask(state: .failed, progress: 1)) == 0)
+        #expect(DownloadProgressCell.progressFill(for: makeTask(state: .downloading, progress: 0.4)) == 0.4)
+        #expect(DownloadProgressCell.progressFill(for: makeTask(state: .paused, progress: 0.7)) == 0.7)
+    }
+
     // MARK: - Helpers
 
     private func makeManager() throws -> (DownloadManager, DownloadStore) {
@@ -82,4 +105,21 @@ struct DownloadManagerQueueTests {
         )
     }
 
+    private func makeTask(state: ActiveDownloadTask.State, progress: Double) -> ActiveDownloadTask {
+        ActiveDownloadTask(
+            id: "job",
+            trackID: "track",
+            albumID: "album",
+            title: "Track",
+            artistName: "Artist",
+            albumName: nil,
+            artworkURL: nil,
+            destinationRelativePath: "album/track.m4a",
+            progress: progress,
+            speed: 0,
+            retryCount: 0,
+            state: state,
+            queueOrder: 0,
+        )
+    }
 }
