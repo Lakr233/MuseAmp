@@ -197,6 +197,17 @@ nonisolated extension AlbumReference {
         )
     }
 
+    /// A row of the Songs list. The row carries no artwork flag; the page
+    /// reads the library cover at once, so the hint is left out.
+    init(songRow row: LibrarySongRow) {
+        self.init(
+            albumID: row.albumID,
+            songID: row.trackID,
+            title: row.albumTitle,
+            artistName: row.artistName,
+        )
+    }
+
     /// A playlist entry; the library's album wins when the song is there.
     init(entry: PlaylistEntry) {
         self.init(
