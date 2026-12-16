@@ -145,6 +145,22 @@ struct RemoteCommandManagerTests {
         player.repeatMode = .off
     }
 
+    @Test func `remote stop pauses and keeps the queue`() throws {
+        let player = MusicPlayer(engine: MockAudioPlaybackEngine())
+        player.startPlayback(items: MusicPlayerTests.makeItems(3))
+        let stopAction = try #require(
+            RemoteCommandManager.transportCommands.first { $0.0 == \MPRemoteCommandCenter.stopCommand }?.1,
+        )
+
+        stopAction(player)
+
+        #expect(player.state == .paused)
+        #expect(player.queue.totalCount == 3)
+        #expect(player.currentItem != nil)
+        player.stop()
+        resetCommandCenter()
+    }
+
     @Test func `unregister disables commands`() {
         let provider = CommandProvider()
         let manager = RemoteCommandManager(provider: provider)
