@@ -4227,22 +4227,6 @@
         }
       }
     },
-    "More by %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More by %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@的更多专辑"
-          }
-        }
-      }
-    },
     "Move \"%@\" out of this playlist?" : {
       "localizations" : {
         "en" : {

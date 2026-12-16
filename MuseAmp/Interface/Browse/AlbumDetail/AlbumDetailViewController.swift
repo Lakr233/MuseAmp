@@ -16,7 +16,6 @@ nonisolated enum AlbumSection: Hashable {
     case tracks
     /// One disc of an album with two or more (UI 7.1).
     case disc(Int)
-    /// The album's details, then "More by" (UI 7.1) when it has albums.
     case footer
 }
 
@@ -27,8 +26,6 @@ nonisolated enum AlbumItem: Hashable {
     /// `ResolvedAlbumTrack.id`: song ID and occurrence, never the position.
     case track(id: String)
     case footer
-    case moreByTitle
-    case moreByShelf
 }
 
 /// The album page. Its data comes from `AlbumPageModel`, which reads the
@@ -66,11 +63,6 @@ class AlbumDetailViewController: MediaDetailViewController {
     /// The last header content applied, so equal content skips the cell.
     private var shownHeader: MediaHeaderContent?
     private var shownAvailability: CatalogAvailability?
-    /// Up to six other albums by the album artist, from the library and
-    /// stored server data; read off the main thread.
-    var moreByAlbums: [ResolvedArtistAlbum] = []
-    var moreByArtist: ArtistReference?
-    var moreByReadToken = 0
     private lazy var pullToRefresh: UIRefreshControl = {
         let control = UIRefreshControl()
         control.addAction(UIAction { [weak self] _ in self?.model.refresh() }, for: .valueChanged)
@@ -165,10 +157,6 @@ class AlbumDetailViewController: MediaDetailViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadStateUI()
-        // Back from the artist page, "More by" picks up what it fetched.
-        if hasAppliedInitialData {
-            refreshMoreBy(for: model.state.album, force: true)
-        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -183,7 +171,6 @@ class AlbumDetailViewController: MediaDetailViewController {
 
     @objc private func handleLibraryDidSync(_ notification: Notification) {
         refreshDownloadStateUI()
-        refreshMoreBy(for: model.state.album, force: true)
         model.libraryDidChange(notification.userInfo?[AppNotificationUserInfoKey.libraryChange] as? LibraryChange)
     }
 
@@ -198,7 +185,7 @@ class AlbumDetailViewController: MediaDetailViewController {
         let isInRows = focused.map { view in
             var current: UIView? = view
             while let candidate = current, candidate !== tableView {
-                if candidate is AlbumTrackCell || candidate is AlbumShelfCell {
+                if candidate is AlbumTrackCell {
                     return true
                 }
                 current = candidate.superview
@@ -335,7 +322,6 @@ class AlbumDetailViewController: MediaDetailViewController {
             changedItems.append(.header)
         }
         applySnapshot(state: state, reconfiguring: changedItems)
-        refreshMoreBy(for: state.album, force: false)
 
         if previousRows.map(\.songID) != rows.map(\.songID) {
             refreshLocalStorageSize()
@@ -405,8 +391,6 @@ class AlbumDetailViewController: MediaDetailViewController {
         )
         tableView.register(AlbumMessageCell.self, forCellReuseIdentifier: AlbumMessageCell.reuseID)
         tableView.register(DetailFooterCell.self, forCellReuseIdentifier: DetailFooterCell.reuseID)
-        tableView.register(MediaSectionTitleCell.self, forCellReuseIdentifier: MediaSectionTitleCell.reuseID)
-        tableView.register(AlbumShelfCell.self, forCellReuseIdentifier: AlbumShelfCell.reuseID)
         tableView.estimatedRowHeight = 48
         tableView.sectionHeaderTopPadding = 0
         configureDetailTableView(backgroundColor: .systemBackground)
@@ -432,7 +416,6 @@ class AlbumDetailViewController: MediaDetailViewController {
         return MediaHeaderContent(
             title: album.attributes.name,
             subtitle: album.attributes.artistName,
-            subtitleLinks: resolved.isCompilation ? [] : resolved.artists.map { MediaHeaderLink(id: $0.key, title: $0.name) },
             detail: AlbumPagePresentation.headerDetail(year: resolved.year, rows: resolved.tracks),
             artworkURL: resolved.artwork?.displayURL(
                 paths: environment.paths,
@@ -538,7 +521,6 @@ class AlbumDetailViewController: MediaDetailViewController {
                 shownHeader = content
                 cell.configure(content)
                 cell.onButtonTap = { [weak self] id in self?.handleHeaderButton(id) }
-                cell.onSubtitleLink = { [weak self] key in self?.openArtist(key: key) }
                 return cell
 
             case .skeleton:
@@ -585,9 +567,6 @@ class AlbumDetailViewController: MediaDetailViewController {
                 cell.configure(text: albumFooterText(), audioTraits: album.attributes.audioTraits ?? [])
                 cell.isUserInteractionEnabled = false
                 return cell
-
-            case .moreByTitle, .moreByShelf:
-                return moreByCell(for: item, at: indexPath, in: tableView)
             }
         }
 
@@ -621,7 +600,7 @@ class AlbumDetailViewController: MediaDetailViewController {
         )
     }
 
-    func applySnapshot(state: AlbumPageModel.State, reconfiguring changedItems: [AlbumItem]) {
+    private func applySnapshot(state: AlbumPageModel.State, reconfiguring changedItems: [AlbumItem]) {
         var snapshot = NSDiffableDataSourceSnapshot<AlbumSection, AlbumItem>()
 
         snapshot.appendSections([.header])
@@ -649,11 +628,6 @@ class AlbumDetailViewController: MediaDetailViewController {
         if showsFooter {
             snapshot.appendSections([.footer])
             snapshot.appendItems([.footer], toSection: .footer)
-        }
-        // "More by" rides in the footer's section: a section of its own
-        // would add the table's section gap above its title.
-        if showsFooter, !moreByAlbums.isEmpty {
-            snapshot.appendItems([.moreByTitle, .moreByShelf], toSection: .footer)
         }
 
         let current = dataSource.snapshot()

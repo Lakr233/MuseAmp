@@ -8,16 +8,15 @@
 import SnapKit
 import UIKit
 
-/// The title over a section of a detail page ("Albums", "Appears On",
-/// "More by …"), with Show All at the trailing edge when the section holds
-/// more than it shows. A heading for the VoiceOver rotor.
+/// The title over a section of a detail page ("Albums", "Songs"), with
+/// Show All at the trailing edge when the section holds more than it
+/// shows. A heading for the VoiceOver rotor.
 @MainActor
 final class MediaSectionTitleCell: TableBaseCell {
     var onShowAll: (() -> Void)?
 
     private let titleLabel = UILabel()
     private let showAllButton = UIButton(configuration: .plain())
-    private var titleTop: Constraint?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -43,7 +42,7 @@ final class MediaSectionTitleCell: TableBaseCell {
         contentView.addSubview(showAllButton)
         titleLabel.snp.makeConstraints { make in
             make.leading.equalTo(contentView.layoutMarginsGuide)
-            titleTop = make.top.equalToSuperview().offset(InterfaceStyle.Spacing.medium).constraint
+            make.top.equalToSuperview().offset(InterfaceStyle.Spacing.medium)
             make.bottom.equalToSuperview().inset(6)
             make.trailing.lessThanOrEqualTo(showAllButton.snp.leading).offset(-8)
         }
@@ -54,10 +53,7 @@ final class MediaSectionTitleCell: TableBaseCell {
         }
     }
 
-    /// `topSpacing`: smaller under a block that ends in its own padding,
-    /// such as the album footer.
-    func configure(title: String, showsShowAll: Bool, topSpacing: CGFloat = InterfaceStyle.Spacing.medium) {
-        titleTop?.update(offset: topSpacing)
+    func configure(title: String, showsShowAll: Bool) {
         titleLabel.text = title
         showAllButton.isHidden = !showsShowAll
         showAllButton.accessibilityLabel = [String(localized: "Show All"), title].joinedForDisplay

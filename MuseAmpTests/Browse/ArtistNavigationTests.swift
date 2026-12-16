@@ -143,10 +143,4 @@ struct ArtistNavigationTests {
         cell.updateTraitsIfNeeded()
         #expect(cell.artworkImageView.layer.cornerRadius == 80)
     }
-
-    @Test
-    func `the artist link starts on the title edge beside the artwork`() {
-        #expect(MediaHeaderCell.subtitleInsets(sideBySide: true).leading == 0)
-        #expect(MediaHeaderCell.subtitleInsets(sideBySide: false).leading == 8)
-    }
 }

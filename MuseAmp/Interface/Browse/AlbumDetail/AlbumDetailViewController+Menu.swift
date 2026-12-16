@@ -34,12 +34,11 @@ extension AlbumDetailViewController {
             playlistActions.append(saveToPlaylistMenu)
         }
         menuSections.append(UIMenu(options: .displayInline, children: playlistActions))
-        var navigation: [UIMenuElement] = []
-        if let goToArtist = albumGoToArtist() {
-            navigation.append(goToArtist)
+        let resolved = model.state.album
+        let goToArtist = ArtistMenuProvider.goToArtist(resolved.isCompilation ? [] : resolved.artists) { [weak self] in
+            self?.menus.navigator.open(.artist($0))
         }
-        navigation.append(copyMenu)
-        menuSections.append(UIMenu(options: .displayInline, children: navigation))
+        menuSections.append(UIMenu(options: .displayInline, children: [goToArtist, copyMenu].compactMap(\.self)))
         return UIMenu(children: menuSections)
     }
 
@@ -88,7 +87,13 @@ extension AlbumDetailViewController {
             for: entry,
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                goToArtist: trackGoToArtist(for: track),
+                goToArtist: ArtistMenuProvider.goToArtist(
+                    forTrackID: track.id,
+                    artistName: track.attributes.artistName,
+                    environment: environment,
+                ) { [weak self] in
+                    self?.menus.navigator.open(.artist($0))
+                },
                 exportItems: { [weak self] in
                     guard let item = self?.exportItem(for: track) else { return [] }
                     return [item]
