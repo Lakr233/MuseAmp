@@ -15,6 +15,10 @@ extension TabBarController {
         }
 
         let root = navigationController.viewControllers.first ?? navigationController
+        if let searchViewController = root as? SearchViewController {
+            searchViewController.handleReselection(animated: animated)
+            return
+        }
         let scrollToTop = { [weak self, weak root] in
             guard let self, let root else { return }
             scrollPrimaryScrollViewToTop(in: root, animated: animated)

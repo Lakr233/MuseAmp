@@ -62,13 +62,14 @@ struct TabBarControllerTests {
         #expect(tabBar.tabBar.accessibilityIdentifier == "main.tabbar")
 
         if #available(iOS 18.0, *) {
-            #expect(tabBar.tabs.map(\.identifier) == expectedTabIdentifiersForUITab())
+            #expect(tabBar.tabs.dropLast().map(\.identifier) == ["albums", "songs", "playlist", "settings"])
+            #expect(tabBar.tabs.last is UISearchTab)
             return
         }
 
         let vcs = try #require(tabBar.viewControllers)
         let tabIDs = vcs.map(\.tabBarItem.accessibilityIdentifier)
-        #expect(tabIDs == ["tab.albums", "tab.songs", "tab.playlist", "tab.settings"])
+        #expect(tabIDs == ["tab.albums", "tab.songs", "tab.playlist", "tab.settings", "tab.search"])
     }
 
     @Test
@@ -79,12 +80,12 @@ struct TabBarControllerTests {
 
         if #available(iOS 18.0, *) {
             let selectedControllers = materializedControllers(from: tabBar)
-            #expect(selectedControllers.count == 4)
+            #expect(selectedControllers.count == 5)
 
             let navControllers = try selectedControllers.map { controller in
                 try #require(controller as? UINavigationController)
             }
-            #expect(navControllers.map(\.navigationBar.prefersLargeTitles) == expectedLargeTitlePreferencesForUITab())
+            #expect(navControllers.map(\.navigationBar.prefersLargeTitles) == Array(repeating: true, count: 5))
             return
         }
 
@@ -106,13 +107,13 @@ struct TabBarControllerTests {
                 .map { controller in
                     try #require((controller as? UINavigationController)?.navigationBar.accessibilityIdentifier)
                 }
-            #expect(navIDs == expectedNavigationIDsForUITab())
+            #expect(navIDs == ["nav.albums", "nav.songs", "nav.playlist", "nav.settings", "nav.search"])
             return
         }
 
         let vcs = try #require(tabBar.viewControllers)
         let navIDs = vcs.compactMap { ($0 as? UINavigationController)?.navigationBar.accessibilityIdentifier }
-        #expect(navIDs == ["nav.albums", "nav.songs", "nav.playlist", "nav.settings"])
+        #expect(navIDs == ["nav.albums", "nav.songs", "nav.playlist", "nav.settings", "nav.search"])
     }
 
     @Test
@@ -192,21 +193,6 @@ struct TabBarControllerTests {
             tabBar.view.layoutIfNeeded()
             return tabBar.selectedViewController
         }
-    }
-
-    @available(iOS 18.0, *)
-    private func expectedTabIdentifiersForUITab() -> [String] {
-        ["albums", "songs", "playlist", "settings"]
-    }
-
-    @available(iOS 18.0, *)
-    private func expectedLargeTitlePreferencesForUITab() -> [Bool] {
-        [true, true, true, true]
-    }
-
-    @available(iOS 18.0, *)
-    private func expectedNavigationIDsForUITab() -> [String] {
-        ["nav.albums", "nav.songs", "nav.playlist", "nav.settings"]
     }
 
     private func findScrollView(in view: UIView) -> UIScrollView? {

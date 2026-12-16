@@ -222,7 +222,8 @@ class MainController: UIViewController {
         view.clipsToBounds = true
 
         sidebarViewController.onDestinationSelected = { [weak self] destination in
-            self?.selectDestination(destination)
+            guard let self, !handleSearchReselection(destination) else { return }
+            selectDestination(destination)
         }
         sidebarViewController.onPlaylistSelected = { [weak self] playlistID in
             self?.openPlaylistDetail(playlistID: playlistID)
@@ -233,6 +234,10 @@ class MainController: UIViewController {
         sidebarViewController.onImportPlaylistRequested = { [weak self] in
             self?.playlistTransferCoordinator.presentImportPicker()
         }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        (super.keyCommands ?? []) + [makeSearchKeyCommand()]
     }
 
     override func viewDidLayoutSubviews() {
@@ -483,7 +488,7 @@ class MainController: UIViewController {
         presentContentNavigationController(playlistNavigationController(for: playlistID))
     }
 
-    private func syncSidebarSelection() {
+    func syncSidebarSelection() {
         if let selectedPlaylistID {
             sidebarViewController.selectItem(.playlist(selectedPlaylistID))
         } else {
@@ -566,7 +571,7 @@ class MainController: UIViewController {
         let rootVC = destination.makeRootViewController(environment: environment).then {
             $0.title = destination.title
         }
-        let nav = makeContentNavigationController(root: rootVC, prefersLargeTitles: destination != .search)
+        let nav = makeContentNavigationController(root: rootVC, prefersLargeTitles: true)
         contentNavigationControllers[destination] = nav
         return nav
     }
