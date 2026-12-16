@@ -60,6 +60,7 @@ private extension TVBootProgressController {
             do {
                 let manager = try TVAppContext.initializeDatabaseManager()
                 let context = TVAppContext(databaseManager: manager)
+                context.libraryDatabase.startBrowseIndexMaintenance()
                 await context.restoreSessionStateAtLaunch()
                 guard !Task.isCancelled else { return }
                 onBootComplete(context)

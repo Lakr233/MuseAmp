@@ -2033,6 +2033,16 @@ def rule_wcdb_create_table_through_lock(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_browse_maintenance_in_every_app(ctx: RepoContext) -> list[Violation]:
+    # Only this pass runs a rebuild after index recovery, or a deferred upgrade.
+    call = re.compile(r"\.startBrowseIndexMaintenance\(\)")
+    return [
+        Violation("browse-maintenance-in-every-app", app, 0, "Call `libraryDatabase.startBrowseIndexMaintenance()` after launch.")
+        for app in ("MuseAmp", "MuseAmpTV")
+        if not any(call.search(ctx.swift(f).code_only) for f in ctx.swift_files(app))
+    ]
+
+
 def _named_function_bodies(code: str, name: str) -> list[tuple[int, int]]:
     """Return `(open_brace, close_brace)` for every `func <name>(...)` body."""
     spans: list[tuple[int, int]] = []
@@ -2230,6 +2240,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-date-ge-le", rule_no_date_ge_le),
     ("no-wcdb-nil-ternary", rule_no_wcdb_nil_ternary),
     ("wcdb-create-table-through-lock", rule_wcdb_create_table_through_lock),
+    ("browse-maintenance-in-every-app", rule_browse_maintenance_in_every_app),
     ("no-sensitive-applog", rule_no_sensitive_applog),
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),
