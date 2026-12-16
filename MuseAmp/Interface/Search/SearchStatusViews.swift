@@ -155,7 +155,7 @@ final class SearchMessageView: UIScrollView {
             return EmptyStateView(
                 icon: "magnifyingglass",
                 title: String(localized: "Search Your Music"),
-                subtitle: String(localized: "Find songs, albums, artists, playlists and lyrics"),
+                subtitle: String(localized: "Find songs, albums, artists, playlists, and lyrics"),
             )
         case let .noResults(activity):
             let text = EmptyStateView(

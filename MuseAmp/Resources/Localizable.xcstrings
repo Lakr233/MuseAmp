@@ -3057,12 +3057,12 @@
         }
       }
     },
-    "Find songs, albums, artists, playlists and lyrics" : {
+    "Find songs, albums, artists, playlists, and lyrics" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Find songs, albums, artists, playlists and lyrics"
+            "value" : "Find songs, albums, artists, playlists, and lyrics"
           }
         },
         "zh-Hans" : {
@@ -6542,7 +6542,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在搜索服务器…"
+            "value" : "正在服务器上搜索…"
           }
         }
       }
