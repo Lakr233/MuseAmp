@@ -43,11 +43,17 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
     private let animatesInitialPresentation: Bool
     private let dismissesWhenOpen: Bool
 
+    /// Replaced in tests, which decide when a load finishes.
+    var loadRemoteArtwork: (URL) async -> UIImage? = { await PlaybackPopupCoordinator.retrieveArtwork(from: $0) }
+
     private(set) var contentViewController: Content?
     private(set) var isOpen = false
 
     private var cancellables: Set<AnyCancellable> = []
     private var artworkTask: Task<Void, Never>?
+    /// The artwork the bar shows or `artworkTask` is loading. Cleared when a
+    /// load is cancelled or fails, so the next update loads it again instead
+    /// of keeping the placeholder for the rest of the track.
     private var artworkURL: URL?
     private var pagingCooldownTask: Task<Void, Never>?
     private weak var contextMenuInteraction: UIContextMenuInteraction?
@@ -410,7 +416,10 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
     }
 
     private func cancelTransientTasks() {
-        artworkTask?.cancel()
+        if let artworkTask {
+            artworkTask.cancel()
+            artworkURL = nil
+        }
         artworkTask = nil
         pagingCooldownTask?.cancel()
         pagingCooldownTask = nil
@@ -468,20 +477,23 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
 
         artworkTask = Task { [weak self, weak popupItem] in
             guard let self else { return }
-            let image = await retrieveArtwork(from: artworkURL)
+            let image = await loadRemoteArtwork(artworkURL)
             guard !Task.isCancelled, self.artworkURL == artworkURL else { return }
             artworkTask = nil
-            guard environment.playbackController.snapshot.currentTrack?.artworkURL == artworkURL else { return }
-            popupItem?.image = image ?? PlaybackPopupConstants.placeholderArtwork
+            guard let image else {
+                self.artworkURL = nil
+                return
+            }
+            popupItem?.image = image
         }
     }
 
-    private func retrieveArtwork(from artworkURL: URL) async -> UIImage? {
+    private static func retrieveArtwork(from artworkURL: URL) async -> UIImage? {
         do {
             return try await KingfisherManager.shared.retrieveImage(with: artworkURL).image
         } catch {
             if !Task.isCancelled {
-                AppLog.warning(self, "retrievePopupArtwork failed url=\(artworkURL.absoluteString) error=\(error.localizedDescription)")
+                AppLog.warning("PlaybackPopupCoordinator", "retrievePopupArtwork failed url=\(artworkURL.absoluteString) error=\(error.localizedDescription)")
             }
             return nil
         }
@@ -511,7 +523,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
                 item.image = UIImage(contentsOfFile: artworkURL.path) ?? PlaybackPopupConstants.placeholderArtwork
             } else {
                 Task { [weak self, weak item] in
-                    guard let self, let image = await retrieveArtwork(from: artworkURL) else { return }
+                    guard let self, let image = await loadRemoteArtwork(artworkURL) else { return }
                     item?.image = image
                 }
             }
