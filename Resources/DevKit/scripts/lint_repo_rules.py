@@ -1945,6 +1945,85 @@ def rule_no_legacy_agent_dumps(ctx: RepoContext) -> list[Violation]:
     return violations
 
 
+def _named_function_bodies(code: str, name: str) -> list[tuple[int, int]]:
+    """Return `(open_brace, close_brace)` for every `func <name>(...)` body."""
+    spans: list[tuple[int, int]] = []
+    for m in re.finditer(rf"\bfunc\s+{re.escape(name)}\s*\(", code):
+        open_p = m.end() - 1
+        close_p = find_matching(code, open_p, "(", ")")
+        if close_p == -1:
+            continue
+        brace = code.find("{", close_p)
+        if brace == -1:
+            continue
+        end = find_matching(code, brace, "{", "}")
+        if end != -1:
+            spans.append((brace, end))
+    return spans
+
+
+def rule_playerkit_single_start_site(ctx: RepoContext) -> list[Violation]:
+    # The playback audio session does not mix with other apps, so turning it
+    # on stops their audio. Only the path that makes the engine audible may
+    # turn it on; a restore that stays paused must not.
+    rule = "playerkit-single-start-site"
+    play_re = re.compile(r"\bengine\s*\.\s*play\s*\(\s*\)")
+    activate_re = re.compile(r"(?<!func )\bactivateIfNeeded\s*\(\s*\)")
+    session_on_re = re.compile(r"\bsetActive\s*\(\s*true\b")
+    violations: list[Violation] = []
+    for rel_path in ctx.swift_files("MuseAmpPlayerKit/Sources"):
+        st = ctx.swift(rel_path)
+        code = st.code_only
+        start_spans = _named_function_bodies(code, "startEngine")
+        activate_spans = _named_function_bodies(code, "activateIfNeeded")
+
+        def inside(pos: int, spans: list[tuple[int, int]]) -> bool:
+            return any(open_b < pos < close_b for open_b, close_b in spans)
+
+        for m in play_re.finditer(code):
+            if not inside(m.start(), start_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Call `engine.play()` only from `startEngine()`, which turns the audio session on first.",
+                    )
+                )
+        for m in activate_re.finditer(code):
+            if not inside(m.start(), start_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Turn the audio session on only from `startEngine()`: a paused or restored player must not stop other apps' audio.",
+                    )
+                )
+        for m in session_on_re.finditer(code):
+            if not inside(m.start(), activate_spans):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(m.start()),
+                        "Turn the audio session on only through `AudioSessionManager.activateIfNeeded()`.",
+                    )
+                )
+        for open_b, close_b in start_spans:
+            body = code[open_b:close_b]
+            if play_re.search(body) and not activate_re.search(body):
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        st.line_of(open_b),
+                        "`startEngine()` must call `sessionManager.activateIfNeeded()` before `engine.play()`.",
+                    )
+                )
+    return violations
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -1998,6 +2077,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("uiaction-task-mainactor", rule_uiaction_task_mainactor),
     ("no-hardcoded-personal-paths", rule_no_hardcoded_personal_paths),
     ("no-legacy-agent-dumps", rule_no_legacy_agent_dumps),
+    ("playerkit-single-start-site", rule_playerkit_single_start_site),
 )
 
 RULE_MAP = dict(RULES)
@@ -2333,6 +2413,53 @@ def run_self_test() -> int:
 
     check("box-bad", "no-adhoc-concurrency-boxes", {"MuseAmp/A.swift": "final class MyBox: @unchecked Sendable {}\n"}, True)
     check("cooldown-bad", "no-optional-cooldown-date", {"MuseAmp/A.swift": "var lastTapDate: Date?\n"}, True)
+
+    start_site_ok = (
+        "func startEngine() {\n"
+        "    sessionManager.activateIfNeeded()\n"
+        "    engine.play()\n"
+        "}\n"
+        "func activateIfNeeded() {\n"
+        "    setActive(true)\n"
+        "}\n"
+        "func stop() { setActive(false) }\n"
+    )
+    check(
+        "start-site-ok",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok},
+        False,
+    )
+    check(
+        "start-site-play-elsewhere",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func play() { engine.play() }\n"},
+        True,
+    )
+    check(
+        "start-site-activate-in-restore",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func restore() { sessionManager.activateIfNeeded() }\n"},
+        True,
+    )
+    check(
+        "start-site-session-on-elsewhere",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": start_site_ok + "func prepare() { sessionManager.setActive(true) }\n"},
+        True,
+    )
+    check(
+        "start-site-missing-activation",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": "func startEngine() {\n    engine.play()\n}\n"},
+        True,
+    )
+    check(
+        "start-site-comment-ok",
+        "playerkit-single-start-site",
+        {"MuseAmpPlayerKit/Sources/A.swift": "// engine.play() is called from startEngine()\n"},
+        False,
+    )
     check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
     check("date-le-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = blockedUntil <= Date()\n"}, True)
     check("date-now-bad", "no-date-ge-le", {"MuseAmp/A.swift": "let ok = Date.now >= other\n"}, True)

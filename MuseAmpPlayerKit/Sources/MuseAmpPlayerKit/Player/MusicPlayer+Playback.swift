@@ -34,12 +34,13 @@ public extension MusicPlayer {
             log(.verbose, "play ignored because state is already playing")
             return
         }
+        guard currentItem != nil else {
+            log(.verbose, "play ignored because there is no current item")
+            return
+        }
 
         log(.info, "play requested current=\(describe(item: currentItem))")
-        engine.play()
-        mediaCenterCoordinator.activateSessionIfPossible()
-        setState(.playing)
-        nowPlayingManager.updateRate(1.0)
+        startEngine()
     }
 
     func pause() {
@@ -75,7 +76,7 @@ public extension MusicPlayer {
         currentItemLiked = false
         nowPlayingManager.clear()
         remoteCommandManager.unregister()
-        sessionManager.setActive(false)
+        sessionManager.deactivate()
         // Session observers stay alive for the player's lifetime
         delegate?.musicPlayer(self, didTransitionTo: nil, reason: .natural)
         delegate?.musicPlayer(self, didChangeQueue: queue)
@@ -149,11 +150,23 @@ public extension MusicPlayer {
         log(.verbose, "continueWithCurrentEngineItem completed \(describe(queue: snap))")
     }
 
+    /// Registers the remote commands and the time observer. It leaves the
+    /// audio session alone: `startEngine()` turns it on once sound starts.
     internal func preparePlaybackSession() {
-        sessionManager.setActive(true)
         remoteCommandManager.unregister()
         remoteCommandManager.register(player: self)
         setupTimeObserver()
+    }
+
+    /// The one place that makes the engine audible. Turning the audio session
+    /// on here, and nowhere else, keeps a restored but paused session from
+    /// stopping other apps' audio.
+    internal func startEngine() {
+        sessionManager.activateIfNeeded()
+        engine.play()
+        mediaCenterCoordinator.activateSessionIfPossible()
+        setState(.playing)
+        nowPlayingManager.updateRate(1.0)
     }
 
     internal func attachItem(_ item: PlayerItem) {
@@ -187,10 +200,7 @@ public extension MusicPlayer {
         shouldPlay: Bool,
     ) {
         if shouldPlay {
-            engine.play()
-            mediaCenterCoordinator.activateSessionIfPossible()
-            setState(.playing)
-            nowPlayingManager.updateRate(1.0)
+            startEngine()
         } else {
             engine.pause()
             setState(.paused)

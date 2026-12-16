@@ -256,6 +256,68 @@ struct MusicPlayerTests {
         Self.resetSystemMediaCenter()
     }
 
+    // MARK: - Audio Session
+
+    @Test func `restoring a session without autoplay leaves the audio session off`() async {
+        let player = MusicPlayer(engine: MockAudioPlaybackEngine())
+
+        let restored = await player.restorePlayback(
+            items: Self.makeItems(2),
+            currentIndex: 1,
+            shuffled: false,
+            repeatMode: .off,
+            currentTime: 0,
+            autoPlay: false,
+        )
+
+        #expect(restored)
+        #expect(player.state == .paused)
+        #expect(player.sessionManager.isActive == false)
+
+        player.play()
+        #expect(player.sessionManager.isActive)
+
+        player.stop()
+        #expect(player.sessionManager.isActive == false)
+    }
+
+    @Test func `restoring a session with autoplay turns the audio session on`() async {
+        let player = MusicPlayer(engine: MockAudioPlaybackEngine())
+
+        _ = await player.restorePlayback(
+            items: Self.makeItems(2),
+            currentIndex: 0,
+            shuffled: false,
+            repeatMode: .off,
+            currentTime: 0,
+            autoPlay: true,
+        )
+
+        #expect(player.state == .playing)
+        #expect(player.sessionManager.isActive)
+        player.stop()
+    }
+
+    @Test func `starting playback turns the audio session on`() {
+        let player = MusicPlayer(engine: MockAudioPlaybackEngine())
+
+        player.startPlayback(items: Self.makeItems(2))
+
+        #expect(player.sessionManager.isActive)
+        player.stop()
+    }
+
+    @Test func `play with nothing loaded leaves the audio session off`() {
+        let engine = MockAudioPlaybackEngine()
+        let player = MusicPlayer(engine: engine)
+
+        player.play()
+
+        #expect(player.state == .idle)
+        #expect(engine.playCallCount == 0)
+        #expect(player.sessionManager.isActive == false)
+    }
+
     @Test func `end of queue notifies delegate`() {
         let engine = MockAudioPlaybackEngine()
         let player = MusicPlayer(engine: engine)
