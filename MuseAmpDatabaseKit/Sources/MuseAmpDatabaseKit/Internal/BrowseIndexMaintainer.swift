@@ -459,6 +459,7 @@ struct BrowseIndexMaintainer {
             var context = BrowseDerivationContext(knownKeys: knownKeys)
             var albums: [AlbumRow] = []
             var owners: [AlbumArtistRow] = []
+            var chunkChanged = Set<String>()
             for (albumID, tracks) in grouped {
                 guard let values = BrowseDerivation.albumValues(albumID: albumID, tracks: tracks, context: &context) else {
                     continue
@@ -467,19 +468,27 @@ struct BrowseIndexMaintainer {
                 owners.append(contentsOf: values.owners)
                 let old = oldByID.removeValue(forKey: albumID)
                 if old?.album != values.album || old?.owners != Set(values.owners) {
-                    changed.insert(albumID)
+                    chunkChanged.insert(albumID)
                 }
             }
             // Albums that lost every track.
-            changed.formUnion(oldByID.keys)
+            chunkChanged.formUnion(oldByID.keys)
+            changed.formUnion(chunkChanged)
             ownerKeys.formUnion(owners.map(\.artistKey))
 
             if albumIDs != nil {
+                // Only what differs is written: a single ingest usually
+                // changes one album row, and its owners not at all.
                 let emptied = Set(chunk).subtracting(grouped.keys)
                 if !emptied.isEmpty {
                     try database.delete(fromTable: AlbumRow.tableName, where: AlbumRow.Properties.albumID.in(Array(emptied)))
                 }
-                try database.delete(fromTable: AlbumArtistRow.tableName, where: AlbumArtistRow.Properties.albumID.in(chunk))
+                let rewritten = Array(chunkChanged.union(emptied))
+                if !rewritten.isEmpty {
+                    try database.delete(fromTable: AlbumArtistRow.tableName, where: AlbumArtistRow.Properties.albumID.in(rewritten))
+                }
+                albums.removeAll { !chunkChanged.contains($0.albumID) }
+                owners.removeAll { !chunkChanged.contains($0.albumID) }
             } else {
                 try database.delete(fromTable: AlbumRow.tableName)
                 try database.delete(fromTable: AlbumArtistRow.tableName)
@@ -586,6 +595,7 @@ struct BrowseIndexMaintainer {
             for chunk in QueryChunking.chunks(of: removed) {
                 try database.delete(fromTable: ArtistRow.tableName, where: ArtistRow.Properties.artistKey.in(chunk))
             }
+            rows.removeAll { !changed.contains($0.artistKey) }
         }
         if !rows.isEmpty {
             try database.insertOrReplace(rows, intoTable: ArtistRow.tableName)

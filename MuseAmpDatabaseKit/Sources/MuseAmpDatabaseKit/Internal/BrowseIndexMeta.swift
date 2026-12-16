@@ -32,9 +32,25 @@ enum BrowseIndexMeta {
     /// files before anything else.
     static let needsRebuildKey = "needs_rebuild"
 
-    static var currentPlatform: String {
-        String(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
-    }
+    /// Changes with every OS major release, whose ICU data the sort keys
+    /// depend on. The Darwin major from `uname` costs microseconds;
+    /// `ProcessInfo.operatingSystemVersion` reads a plist on its first call,
+    /// 3 to 4 ms of a cold launch. Simulators report the host's kernel, so
+    /// they keep the OS version.
+    static let currentPlatform: String = {
+        #if targetEnvironment(simulator)
+            return "os" + String(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+        #else
+            var name = utsname()
+            guard uname(&name) == 0 else {
+                return "os" + String(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+            }
+            let release = withUnsafeBytes(of: &name.release) { buffer in
+                String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            return "darwin" + (release.split(separator: ".").first.map(String.init) ?? release)
+        #endif
+    }()
 }
 
 /// The browse index state the queries and the app read, kept in memory.

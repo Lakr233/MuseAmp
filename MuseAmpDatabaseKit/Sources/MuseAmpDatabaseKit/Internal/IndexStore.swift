@@ -35,6 +35,8 @@ struct IndexStore {
         database = WCDBSwift.Database(at: databaseURL.path)
         self.logger = logger
         self.artworkFileExists = artworkFileExists
+        WCDBSchemaLock.lock.lock()
+        defer { WCDBSchemaLock.lock.unlock() }
         try database.create(table: TrackRow.tableName, of: TrackRow.self)
         try database.create(table: Self.metaTableName, of: MetaRow.self)
         do {
