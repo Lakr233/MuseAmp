@@ -32,6 +32,12 @@ nonisolated struct SearchTextFolderTests {
         #expect(folded(variant) == simplified)
     }
 
+    /// ICU gives 噁 the form 𫫇 outside the BMP, which Simplified text writes 恶.
+    @Test(arguments: ["噁心", "\u{2BAC7}心"])
+    func `a form outside the BMP that simplified text does not use folds to the bmp form`(text: String) {
+        #expect(folded(text) == "恶心")
+    }
+
     @Test(arguments: [
         ("É", "e"), ("Ａ", "a"), ("①", "1"), ("Beyoncé", "beyonce"), ("Beyonce\u{301}", "beyonce"),
         ("Straße", "strasse"), ("ﬁnd", "find"), ("ｌｏｖｅ", "love"), ("Ⅻ", "xii"),

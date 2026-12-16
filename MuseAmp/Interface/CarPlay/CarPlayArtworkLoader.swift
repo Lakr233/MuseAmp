@@ -221,7 +221,7 @@
             }
             do {
                 let result = try await KingfisherManager.shared.retrieveImage(
-                    with: url,
+                    with: ArtworkImageSource.source(for: url),
                     options: [.processor(DownsamplingImageProcessor(size: CGSize(width: pixelSize, height: pixelSize)))],
                 )
                 return result.image

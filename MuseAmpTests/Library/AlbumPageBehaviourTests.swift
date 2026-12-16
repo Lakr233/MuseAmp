@@ -25,6 +25,7 @@ struct AlbumPageBehaviourTests {
         case partlyDownloaded
         case onlyStored
         case onlySearchStub
+        case onlySongStubs
         case unknownAlbum
         case songWithoutAlbumID
 
@@ -34,6 +35,7 @@ struct AlbumPageBehaviourTests {
             case .partlyDownloaded: "partly downloaded album"
             case .onlyStored: "album only in the catalog cache"
             case .onlySearchStub: "album only known from a search result"
+            case .onlySongStubs: "album only known from stored songs"
             case .unknownAlbum: "the unknown album"
             case .songWithoutAlbumID: "a song without an album ID"
             }
@@ -68,6 +70,16 @@ struct AlbumPageBehaviourTests {
         case .onlySearchStub:
             await harness.storeSearchStub("al-1", title: "Days Gone By")
             return AlbumReference(albumID: "al-1", title: "Days Gone By", artistName: "Jay Chou")
+        case .onlySongStubs:
+            // What search leaves: songs that name the album, no album row.
+            _ = await harness.cache.storeSongStubs(
+                [(id: "so-2", number: 2), (id: "so-1", number: 1)].map { song in
+                    CatalogSongRecord(songID: song.id, title: song.id, artistName: "陳靜", albumID: "al-1", albumTitle: "Days Gone By", trackNumber: song.number)
+                },
+                server: harness.key,
+                requestedAt: Date(),
+            )
+            return AlbumReference(albumID: "al-1")
         case .unknownAlbum:
             try await harness.addToLibrary(songID: "local-1", albumID: "unknown", title: "Voice Memo", albumTitle: "Unknown Album")
             return AlbumReference(albumID: "unknown", title: "Unknown Album", artistName: "Jay Chou")
@@ -79,7 +91,7 @@ struct AlbumPageBehaviourTests {
     /// Rows shown right after opening, before or without the server.
     private func knownRows(_ kind: AlbumKind) -> [String] {
         switch kind {
-        case .fullyDownloaded, .onlyStored: ["so-1", "so-2"]
+        case .fullyDownloaded, .onlyStored, .onlySongStubs: ["so-1", "so-2"]
         case .partlyDownloaded: ["so-1"]
         case .onlySearchStub, .songWithoutAlbumID: []
         case .unknownAlbum: ["local-1"]
@@ -89,7 +101,7 @@ struct AlbumPageBehaviourTests {
     /// Rows once the server answered.
     private func answeredRows(_ kind: AlbumKind) -> [String] {
         switch kind {
-        case .fullyDownloaded, .partlyDownloaded, .onlyStored, .onlySearchStub: ["so-1", "so-2"]
+        case .fullyDownloaded, .partlyDownloaded, .onlyStored, .onlySearchStub, .onlySongStubs: ["so-1", "so-2"]
         case .unknownAlbum: ["local-1"]
         case .songWithoutAlbumID: ["so-9", "so-10"]
         }
@@ -144,6 +156,9 @@ struct AlbumPageBehaviourTests {
                 #expect(Set(state.album.tracks.map(\.songID)).isSuperset(of: known))
             }
             #expect(settled.album.displayTitle == knownTitle(kind))
+            if kind == .onlySongStubs {
+                #expect(settled.album.artistLine == "陳靜")
+            }
             if known.isEmpty {
                 #expect(settled.content == .message(network == .absent ? .offline : .unreachable))
             } else {

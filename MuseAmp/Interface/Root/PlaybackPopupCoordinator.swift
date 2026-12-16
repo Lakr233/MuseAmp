@@ -490,10 +490,13 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
 
     private static func retrieveArtwork(from artworkURL: URL) async -> UIImage? {
         do {
-            return try await KingfisherManager.shared.retrieveImage(with: artworkURL).image
+            return try await KingfisherManager.shared.retrieveImage(
+                with: ArtworkImageSource.source(for: artworkURL),
+                options: ArtworkImageSource.options(for: artworkURL),
+            ).image
         } catch {
             if !Task.isCancelled {
-                AppLog.warning("PlaybackPopupCoordinator", "retrievePopupArtwork failed url=\(artworkURL.absoluteString) error=\(error.localizedDescription)")
+                AppLog.warning("PlaybackPopupCoordinator", "retrievePopupArtwork failed url=\(artworkURL.redactedLogDescription) error=\(error.localizedDescription)")
             }
             return nil
         }

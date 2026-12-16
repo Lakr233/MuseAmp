@@ -32,7 +32,8 @@ public struct LibraryIndexKey: Sendable, Hashable {
 
     /// Bumped when the keys this type produces change, so stored keys are
     /// computed again.
-    public static let algorithmVersion: Int = 1
+    /// 2: 噁 simplifies to 恶 (``ChineseVariantSupplement``).
+    public static let algorithmVersion: Int = 2
 
     /// The key of `text`.
     ///

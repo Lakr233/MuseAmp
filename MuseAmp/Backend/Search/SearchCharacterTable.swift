@@ -13,10 +13,11 @@ import MuseAmpDatabaseKit
 ///   composed character instead.
 ///
 /// Han characters are folded to Simplified Chinese one character at a time
-/// with ``ChineseVariantSupplement``. The 168 that ICU maps to a character
+/// with ``ChineseVariantSupplement``. Those that it maps to a character
 /// outside the Basic Multilingual Plane keep their own form, because one
 /// UTF-16 unit cannot hold the result; that Simplified form folds to them
 /// instead (``supplementaryFolds``), so both spellings still find each other.
+/// A supplement key outside the BMP (𫫇) folds like its value (恶).
 nonisolated enum SearchCharacterTable {
     static let drop: UInt16 = 0
     static let complex: UInt16 = 1
@@ -308,6 +309,9 @@ private nonisolated extension SearchCharacterTable {
                 table[Int(units[index])] = canonical
             }
             supplementaryFolds[scalar] = canonical
+        }
+        for (variant, simplified) in ChineseVariantSupplement.simplifiedByVariant where variant.value > 0xFFFF {
+            supplementaryFolds[variant.value] = table[Int(simplified.value)]
         }
         return supplementaryFolds
     }

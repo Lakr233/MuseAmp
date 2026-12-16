@@ -158,7 +158,10 @@ final class NowPlayingArtworkBackgroundCoordinator {
         let artworkDescription = artworkURL.redactedLogDescription
         let logOwner = logOwner
         return await withCheckedContinuation { continuation in
-            KingfisherManager.shared.retrieveImage(with: artworkURL) { result in
+            KingfisherManager.shared.retrieveImage(
+                with: ArtworkImageSource.source(for: artworkURL),
+                options: ArtworkImageSource.options(for: artworkURL),
+            ) { result in
                 switch result {
                 case let .success(value):
                     continuation.resume(returning: value.image)

@@ -125,7 +125,8 @@ final class SearchOfflineTests {
         #expect(session.state.activity.message == String(localized: "Can't Reach Server"))
         #expect(harness.monitor.availability == .unreachable)
 
-        // The stored album opens with its header, saying why it has no rows.
+        // The stored album opens with its header and the song search
+        // stored with it.
         guard case let .serverAlbum(albumHit) = rows(session, .serverAlbums).first else {
             Issue.record("no stored album row")
             return
@@ -133,7 +134,8 @@ final class SearchOfflineTests {
         let albumPage = await settledPage(AlbumReference(album: albumHit.album))
         #expect(albumPage.album.displayTitle == "夜空中的灯火")
         #expect(albumPage.album.albumID == "srv-album-1")
-        #expect(albumPage.content == .message(.unreachable))
+        #expect(albumPage.album.tracks.map(\.songID) == ["srv-song-1"])
+        #expect(albumPage.content == .tracks)
 
         // The stored song opens the same album.
         guard case let .serverSong(songHit) = rows(session, .serverSongs).first else {
@@ -186,14 +188,16 @@ final class SearchOfflineTests {
         #expect(localPage.album.tracks.map(\.songID) == ["local-1"])
         #expect(localPage.content == .tracks)
 
-        // The stored album opens with its header and the offline message.
+        // The stored album opens with its header and the song search
+        // stored with it.
         guard case let .serverAlbum(albumHit) = rows(session, .serverAlbums).first else {
             Issue.record("no stored album row")
             return
         }
         let albumPage = await settledPage(AlbumReference(album: albumHit.album))
         #expect(albumPage.album.displayTitle == "夜空中的灯火")
-        #expect(albumPage.content == .message(.offline))
+        #expect(albumPage.album.tracks.map(\.songID) == ["srv-song-1"])
+        #expect(albumPage.content == .tracks)
 
         harness.setNetwork(.available)
         #expect(await eventually { session.state.activity == .none })

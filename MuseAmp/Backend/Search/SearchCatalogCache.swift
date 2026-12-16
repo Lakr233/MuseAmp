@@ -37,7 +37,8 @@ nonisolated enum SearchCatalogText {
     /// folds every row again.
     /// 2: Simplified forms outside the BMP fold to their Traditional
     /// character.
-    static let version = 2
+    /// 3: 噁 and its form outside the BMP fold to 恶.
+    static let version = 3
 
     /// Pass to `CatalogMetadataCache.configureSearchText` once at launch.
     static let folding = CatalogSearchTextFolding(version: version) { text in
