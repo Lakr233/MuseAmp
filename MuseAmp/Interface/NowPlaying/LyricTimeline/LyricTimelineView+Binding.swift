@@ -1,4 +1,5 @@
 import Combine
+import ConfigurableKit
 import UIKit
 
 extension LyricTimelineView {
@@ -38,6 +39,21 @@ extension LyricTimelineView {
                 reloadLyrics(for: currentTrackID, resetTime: false)
             }
         }
+
+        // Lines are converted once, when they load, so a changed setting
+        // needs them loaded again.
+        ConfigurableKit.publisher(
+            forKey: AppPreferences.lyricsAutoConvertChineseKey,
+            type: Bool.self,
+        )
+        .dropFirst()
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            AppLog.info(self, "lyrics Chinese conversion setting changed, reloading")
+            reloadLyrics(for: environment.playbackController.snapshot.currentTrack?.id, resetTime: false)
+        }
+        .store(in: &cancellables)
 
         let trackIDs = environment.playbackController.$snapshot
             .map(\.currentTrack?.id)
