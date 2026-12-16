@@ -104,7 +104,7 @@ nonisolated enum CarPlayContentBuilder {
     // MARK: - Songs
 
     static func songs(
-        _ tracks: [AudioTrackRecord],
+        _ tracks: [LibrarySongRow],
         limits: CarPlayListLimits,
     ) -> CarPlayListContent {
         let title = String(localized: "Songs")

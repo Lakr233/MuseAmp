@@ -36,12 +36,15 @@ nonisolated struct LibrarySearchIndex: Sendable {
         let duplicateKey: SongKey
     }
 
+    /// A performer from the library's artist rows, counted as the Artists
+    /// list counts it.
     nonisolated struct Artist: Sendable {
         let reference: ArtistReference
         let fields: [SearchFieldText]
-        /// Album order: albums by title, then each album's tracks in order.
-        let trackIDs: [String]
+        /// Albums it owns.
         let albumCount: Int
+        /// Songs it performs; for a guest, the songs it appears on.
+        let songCount: Int
         let artworkTrackID: String?
     }
 
@@ -68,14 +71,16 @@ nonisolated struct LibrarySearchIndex: Sendable {
         var albums: [String: AlbumGroup?] = [:]
         /// Replaces every playlist when set.
         var playlists: [Playlist]?
+        /// Replaces every artist when set.
+        var artists: [LibraryArtist]?
 
         var isEmpty: Bool {
-            upsertedTracks.isEmpty && deletedTrackIDs.isEmpty && lyrics.isEmpty && albums.isEmpty && playlists == nil
+            upsertedTracks.isEmpty && deletedTrackIDs.isEmpty && lyrics.isEmpty && albums.isEmpty
+                && playlists == nil && artists == nil
         }
     }
 
     let state: SearchIndexState
-    let includesArtists: Bool
     let tracks: [Track]
     let trackPositions: [String: Int]
     let albums: [Album]
@@ -89,7 +94,6 @@ nonisolated struct LibrarySearchIndex: Sendable {
 
     static let empty = LibrarySearchIndex(
         state: .empty,
-        includesArtists: false,
         tracks: [],
         albums: [],
         artists: [],
@@ -98,14 +102,12 @@ nonisolated struct LibrarySearchIndex: Sendable {
 
     private init(
         state: SearchIndexState,
-        includesArtists: Bool,
         tracks: [Track],
         albums: [Album],
         artists: [Artist],
         playlists: [PlaylistItem],
     ) {
         self.state = state
-        self.includesArtists = includesArtists
         self.tracks = tracks
         self.albums = albums
         self.artists = artists
@@ -145,18 +147,17 @@ nonisolated struct LibrarySearchIndex: Sendable {
     static func build(
         tracks records: [AudioTrackRecord],
         albums groups: [AlbumGroup],
+        artists artistRows: [LibraryArtist],
         playlists: [Playlist],
-        includesArtists: Bool,
     ) -> LibrarySearchIndex {
         var folder = FoldMemo()
         let tracks = records.map { makeTrack($0, lyrics: nil, folder: &folder) }
         let albums = groups.map { makeAlbum($0, folder: &folder) }
         return LibrarySearchIndex(
             state: .metadataReady,
-            includesArtists: includesArtists,
             tracks: tracks,
             albums: albums,
-            artists: includesArtists ? makeArtists(from: records, folder: &folder) : [],
+            artists: makeArtists(from: artistRows, folder: &folder),
             playlists: playlists.map { makePlaylist($0, folder: &folder) },
         )
     }
@@ -170,7 +171,6 @@ nonisolated struct LibrarySearchIndex: Sendable {
         }
         return LibrarySearchIndex(
             state: .ready,
-            includesArtists: includesArtists,
             tracks: tracks,
             albums: albums,
             artists: artists,
@@ -178,8 +178,7 @@ nonisolated struct LibrarySearchIndex: Sendable {
         )
     }
 
-    /// A new snapshot with `update` applied. Derived artists are rebuilt
-    /// from the tracks.
+    /// A new snapshot with `update` applied.
     func applying(_ update: Update) -> LibrarySearchIndex {
         guard !update.isEmpty else {
             return self
@@ -233,15 +232,11 @@ nonisolated struct LibrarySearchIndex: Sendable {
             }
         }
 
-        let tracksChanged = !update.upsertedTracks.isEmpty || !update.deletedTrackIDs.isEmpty
         return LibrarySearchIndex(
             state: state,
-            includesArtists: includesArtists,
             tracks: newTracks,
             albums: newAlbums,
-            artists: includesArtists && tracksChanged
-                ? Self.makeArtists(from: newTracks.map(\.record), folder: &folder)
-                : artists,
+            artists: update.artists.map { Self.makeArtists(from: $0, folder: &folder) } ?? artists,
             playlists: update.playlists.map { $0.map { Self.makePlaylist($0, folder: &folder) } } ?? playlists,
         )
     }
@@ -316,62 +311,21 @@ private nonisolated extension LibrarySearchIndex {
         )
     }
 
-    /// Artists from the track artist and the album artist of every track,
-    /// grouped by identity key (SEARCH_DESIGN 4.2, critique 21). A combined
-    /// credit is split only when every part is also a whole credit in the
-    /// library, which keeps AC/DC and Simon & Garfunkel whole. Compilation
-    /// labels and unknown artists are left out. The displayed spelling is
-    /// the most common one.
-    static func makeArtists(from records: [AudioTrackRecord], folder: inout FoldMemo) -> [Artist] {
-        var knownKeys: Set<String> = []
-        var credits: [String: [ArtistCredit]] = [:]
-        for record in records {
-            for name in [record.artistName, record.albumArtistName ?? ""] where credits[name] == nil {
-                credits[name] = []
-                knownKeys.insert(ArtistIdentity.key(for: name))
-            }
-        }
-        for name in credits.keys {
-            credits[name] = ArtistCreditParser.parse(name, knownKeys: knownKeys).credits
-        }
-
-        struct Group {
-            var spellings: [String: Int] = [:]
-            var trackIDs: Set<String> = []
-            var records: [AudioTrackRecord] = []
-        }
-        var groups: [String: Group] = [:]
-        for record in records {
-            let named = (credits[record.artistName] ?? []) + (credits[record.albumArtistName ?? ""] ?? [])
-            // Mutated in place: copying a group out and back would copy its
-            // sets for every track of a large artist.
-            for credit in named where ArtistIdentity.kind(forKey: credit.key) == .artist {
-                groups[credit.key, default: Group()].spellings[credit.name, default: 0] += 1
-                if groups[credit.key, default: Group()].trackIDs.insert(record.trackID).inserted {
-                    groups[credit.key, default: Group()].records.append(record)
-                }
-            }
-        }
-
-        return groups.keys.sorted().compactMap { key in
-            guard let group = groups[key],
-                  let name = group.spellings.max(by: { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value })?.key
-            else {
+    /// The performers among the library's artist rows (critique 21):
+    /// compilation labels and Unknown Artist are left out, guests stay, so
+    /// search finds an artist the Artists list does not list. Names and
+    /// counts are the kit's, so a row reads as it does in Artists.
+    static func makeArtists(from rows: [LibraryArtist], folder: inout FoldMemo) -> [Artist] {
+        rows.compactMap { row in
+            guard row.kind == .artist, !row.name.isEmpty else {
                 return nil
             }
-            let ordered = group.records.sorted { lhs, rhs in
-                if lhs.albumID != rhs.albumID {
-                    let order = lhs.albumTitle.localizedStandardCompare(rhs.albumTitle)
-                    return order == .orderedSame ? lhs.albumID < rhs.albumID : order == .orderedAscending
-                }
-                return AudioTrackRecord.isInAlbumOrder(lhs, rhs)
-            }
             return Artist(
-                reference: ArtistReference(key: key, name: name, serverID: nil),
-                fields: [SearchFieldText(role: .name, units: folder.fold(name))],
-                trackIDs: ordered.map(\.trackID),
-                albumCount: Set(ordered.map(\.albumID)).count,
-                artworkTrackID: ordered.first(where: \.hasEmbeddedArtwork)?.trackID ?? ordered.first?.trackID,
+                reference: ArtistReference(key: row.key, name: row.name, serverID: nil),
+                fields: [SearchFieldText(role: .name, units: folder.fold(row.name))],
+                albumCount: row.albumCount,
+                songCount: row.songCount > 0 ? row.songCount : row.guestSongCount,
+                artworkTrackID: row.artworkTrackID,
             )
         }
     }

@@ -45,9 +45,6 @@ actor LibrarySearchEngine {
     private nonisolated let changeContinuation: AsyncStream<LibraryChange>.Continuation
 
     private let source: any LibrarySearchSource
-    /// Artists stay out of search until the artist page exists (DECISIONS
-    /// 5); the index then skips them entirely.
-    private let includesArtists: Bool
 
     private var index = LibrarySearchIndex.empty {
         didSet { indexGeneration &+= 1 }
@@ -65,9 +62,8 @@ actor LibrarySearchEngine {
     private var displayLines: [String: LyricsDisplayLines] = [:]
     private var displayLinesOrder: [String] = []
 
-    init(source: any LibrarySearchSource, includesArtists: Bool = false) {
+    init(source: any LibrarySearchSource) {
         self.source = source
-        self.includesArtists = includesArtists
         let (updates, updatesContinuation) = AsyncStream.makeStream(
             of: SearchIndexState.self,
             bufferingPolicy: .bufferingNewest(8),
@@ -173,16 +169,20 @@ extension LibrarySearchEngine {
         var trackIDs: Set<String> = []
         var albumIDs: Set<String> = []
         var lyricsTrackIDs: Set<String> = []
+        /// Artist rows the kit recomputed: a cover or a credit changed.
+        var artistKeys: Set<String> = []
         var playlists = false
         var isFullReload = false
 
         var isEmpty: Bool {
-            trackIDs.isEmpty && albumIDs.isEmpty && lyricsTrackIDs.isEmpty && !playlists && !isFullReload
+            trackIDs.isEmpty && albumIDs.isEmpty && lyricsTrackIDs.isEmpty && artistKeys.isEmpty
+                && !playlists && !isFullReload
         }
 
         mutating func add(_ change: LibraryChange) {
             trackIDs.formUnion(change.changedTrackIDs)
             albumIDs.formUnion(change.albumIDs)
+            artistKeys.formUnion(change.artistKeys)
             lyricsTrackIDs.formUnion(change.lyricsTrackIDs)
             playlists = playlists || !change.playlistIDs.isEmpty
             isFullReload = isFullReload || change.isFullReload
@@ -240,7 +240,7 @@ private extension LibrarySearchEngine {
         let begin = Date()
         let metadata: LibrarySearchIndex
         do {
-            metadata = try await Self.loadMetadata(source: source, includesArtists: includesArtists)
+            metadata = try await Self.loadMetadata(source: source)
         } catch {
             AppLog.error(self, "index build failed, keeping the last snapshot error=\(error)")
             needsRebuildOnPrepare = true
@@ -328,20 +328,18 @@ private extension LibrarySearchEngine {
 
 extension LibrarySearchEngine {
     @concurrent
-    nonisolated static func loadMetadata(
-        source: any LibrarySearchSource,
-        includesArtists: Bool,
-    ) async throws -> LibrarySearchIndex {
+    nonisolated static func loadMetadata(source: any LibrarySearchSource) async throws -> LibrarySearchIndex {
         // Warm the folding table off the main actor (about 40 ms, once).
         _ = SearchCharacterTable.values
         let tracks = try source.allTracks()
         let albums = try source.albums()
+        let artists = try source.artists()
         let playlists = try source.playlists()
         return LibrarySearchIndex.build(
             tracks: tracks,
             albums: albums,
+            artists: artists,
             playlists: playlists,
-            includesArtists: includesArtists,
         )
     }
 
@@ -407,6 +405,11 @@ extension LibrarySearchEngine {
         }
         if change.playlists {
             update.playlists = try source.playlists()
+        }
+        // Any track change can add, remove or recount an artist; the rows
+        // are few, so all of them are read again.
+        if !change.trackIDs.isEmpty || !change.artistKeys.isEmpty {
+            update.artists = try source.artists()
         }
         if snapshot.hasLyrics {
             // New and re-ingested songs may bring lyrics of their own.
@@ -482,7 +485,7 @@ extension LibrarySearchEngine {
             }
         }
         reconciliation.results.artists = results.artists.filter { artist in
-            !(index.includesArtists && index.artistKeys.contains(ArtistIdentity.key(for: artist.attributes.name)))
+            !index.artistKeys.contains(ArtistIdentity.key(for: artist.attributes.name))
         }
         return reconciliation
     }

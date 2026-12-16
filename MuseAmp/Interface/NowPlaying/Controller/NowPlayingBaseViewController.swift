@@ -219,6 +219,14 @@ class NowPlayingBaseViewController: UIViewController {
             title: track.title,
             for: track.playlistEntry,
             configuration: .init(
+                goToArtist: ArtistMenuProvider.goToArtist(
+                    forTrackID: track.id,
+                    artistName: track.artistName,
+                    environment: environment,
+                ) { [weak self] artist in
+                    let root = self?.view.window?.rootViewController ?? self?.presentingViewController?.view.window?.rootViewController
+                    (root as? MainController)?.openFromNowPlaying(.artist(artist))
+                },
                 libraryActions: [
                     UIAction(
                         title: String(localized: "Show Playback Queue"),

@@ -21,7 +21,7 @@ struct RootNavigationStateTests {
         #expect(state.pages.map(\.route) == [.playlist(playlistID), Self.album.route])
         #expect(state.pages.first?.scroll == .distanceFromTop(40))
 
-        let placement = RootNavigationState.sidebarPlacement(for: section, state: state, settingsOpensAsSheet: false)
+        let placement = RootNavigationState.sidebarPlacement(for: section, state: state)
         #expect(placement == .playlist(
             playlistID,
             SectionNavigationState(rootScroll: .distanceFromTop(40), pages: [Self.album]),
@@ -29,7 +29,7 @@ struct RootNavigationStateTests {
     }
 
     @Test
-    func `Downloads lives in Settings in the tab layout and is its own entry in the sidebar`() {
+    func `The sidebar's Downloads entry is the Settings section with its page`() {
         let (section, state) = RootNavigationState.section(
             forSidebarDestination: .downloads,
             rootScroll: .distanceFromTop(10),
@@ -37,28 +37,7 @@ struct RootNavigationStateTests {
         )
         #expect(section == .settings)
         #expect(state.pages.map(\.route) == [.downloads])
-
-        for settingsOpensAsSheet in [false, true] {
-            let placement = RootNavigationState.sidebarPlacement(
-                for: section,
-                state: state,
-                settingsOpensAsSheet: settingsOpensAsSheet,
-            )
-            #expect(placement == .destination(.downloads, SectionNavigationState(rootScroll: .distanceFromTop(10))))
-        }
-    }
-
-    @Test
-    func `Settings opens as a sheet where the sidebar has no Settings page`() {
-        let state = SectionNavigationState(rootScroll: .distanceFromTop(5))
-        #expect(
-            RootNavigationState.sidebarPlacement(for: .settings, state: state, settingsOpensAsSheet: true)
-                == .settingsSheet(state),
-        )
-        #expect(
-            RootNavigationState.sidebarPlacement(for: .settings, state: state, settingsOpensAsSheet: false)
-                == .destination(.settings, state),
-        )
+        #expect(state.pages.first?.scroll == .distanceFromTop(10))
     }
 
     @Test
@@ -66,8 +45,7 @@ struct RootNavigationStateTests {
         let state = SectionNavigationState(rootScroll: nil, pages: [Self.album])
         for section in [RootDestination.albums, .songs, .search, .playlistList] {
             #expect(
-                RootNavigationState.sidebarPlacement(for: section, state: state, settingsOpensAsSheet: true)
-                    == .destination(section, state),
+                RootNavigationState.sidebarPlacement(for: section, state: state) == .destination(section, state),
             )
         }
     }
@@ -159,6 +137,36 @@ struct RouteReplayTests {
         #expect(rebuilt.highlightSongIDs == ["so-1", "so-2"])
         #expect(rebuilt.album.attributes.name == "Album al-4")
         #expect(rebuilt.album.attributes.artistName == "Artist")
+    }
+
+    @Test
+    func `An artist page and its songs are rebuilt by key`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let reference = ArtistReference(name: "Lantern Choir", serverID: "ar-1")
+        let artistPage = ArtistDetailViewController(reference: reference, environment: environment)
+        let route = try #require(LibraryRoutePages.route(of: artistPage))
+        #expect(route == .artist(reference))
+        let rebuilt = try #require(
+            LibraryRoutePages.makePage(for: route, environment: environment) as? ArtistDetailViewController,
+        )
+        #expect(rebuilt.reference == reference)
+
+        let songs = SongsViewController(environment: environment, artist: reference)
+        let songsRoute = try #require(LibraryRoutePages.route(of: songs))
+        #expect(songsRoute == .artistSongs(reference))
+        let rebuiltSongs = try #require(
+            LibraryRoutePages.makePage(for: songsRoute, environment: environment) as? SongsViewController,
+        )
+        #expect(rebuiltSongs.artist == reference)
+
+        #expect(LibraryRoutePages.route(of: SongsViewController(environment: environment)) == nil)
+
+        // A spelling or an ID the page learned later keeps it the same page.
+        let respelled = ArtistReference(key: reference.key, name: "LANTERN CHOIR", serverID: nil)
+        #expect(LibraryRoute.artist(respelled) == .artist(reference))
+        #expect(LibraryRoute.artist(reference) != .artistSongs(reference))
+        #expect(LibraryRoute.artist(reference) != .artist(ArtistReference(name: "Paper Lanterns")))
     }
 
     @Test
@@ -300,6 +308,64 @@ struct RootSwapNavigationTests {
     }
 
     @Test
+    func `Artists has its own tab, and an artist page on it survives a fold and an unfold`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let mainController = MainController(environment: environment)
+        mainController.loadViewIfNeeded()
+
+        mainController.transitionToMode(.relaxed)
+        mainController.selectDestination(.artists)
+        let sidebarArtists = mainController.contentNavigationController(for: .artists)
+        let reference = ArtistReference(name: "Lantern Choir")
+        let artistPage = ArtistDetailViewController(reference: reference, environment: environment)
+        sidebarArtists.pushViewController(artistPage, animated: false)
+
+        mainController.transitionToMode(.compact)
+        let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
+        #expect(tabBar.selectedRootDestination == .artists)
+        let tabArtists = try #require(tabBar.navigationController(for: .artists, creating: false))
+        #expect(tabArtists.viewControllers.first is ArtistsViewController)
+        let tabArtistPage = try #require(tabArtists.topViewController as? ArtistDetailViewController)
+        #expect(tabArtistPage.reference.key == reference.key)
+
+        mainController.transitionToMode(.relaxed)
+        #expect(mainController.selectedDestination == .artists)
+        #expect(sidebarArtists.topViewController === artistPage)
+    }
+
+    @Test
+    func `An artist page and its songs survive a fold and an unfold`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let mainController = MainController(environment: environment)
+        mainController.loadViewIfNeeded()
+
+        mainController.transitionToMode(.compact)
+        let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
+        tabBar.selectRootDestination(.albums)
+        let tabAlbums = try #require(tabBar.navigationController(for: .albums, creating: true))
+        let reference = ArtistReference(name: "Lantern Choir")
+        let artistPage = ArtistDetailViewController(reference: reference, environment: environment)
+        let songsPage = SongsViewController(environment: environment, artist: reference)
+        tabAlbums.pushViewController(artistPage, animated: false)
+        tabAlbums.pushViewController(songsPage, animated: false)
+
+        mainController.transitionToMode(.relaxed)
+        let sidebarAlbums = mainController.contentNavigationController(for: .albums)
+        #expect(sidebarAlbums.viewControllers.count == 3)
+        let sidebarArtist = try #require(sidebarAlbums.viewControllers.dropFirst().first as? ArtistDetailViewController)
+        #expect(sidebarArtist.reference.key == reference.key)
+        let sidebarSongs = try #require(sidebarAlbums.topViewController as? SongsViewController)
+        #expect(sidebarSongs.artist?.key == reference.key)
+
+        mainController.transitionToMode(.compact)
+        #expect(tabAlbums.viewControllers.count == 3)
+        #expect(tabAlbums.viewControllers.dropFirst().first === artistPage)
+        #expect(tabAlbums.topViewController === songsPage)
+    }
+
+    @Test
     func `A playlist open in the sidebar is the Playlists tab's page and comes back selected`() throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
@@ -324,21 +390,52 @@ struct RootSwapNavigationTests {
     }
 
     @Test
-    func `Downloads opened from Settings in a tab opens as the Downloads entry`() throws {
+    func `The gear opens Settings as a sheet in the tab layout, once`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let mainController = MainController(environment: sandbox.makeEnvironment())
+        try await withWindow(showing: mainController, size: CGSize(width: 1024, height: 768)) { _ in
+            // Checked before the run loop turns: on Mac Catalyst, where the
+            // tests run, the next trait pass returns the window to its own
+            // layout.
+            mainController.transitionToMode(.compact)
+            let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
+            let openSettings = try #require(tabBar.onOpenSettings)
+            openSettings()
+            let sheet = try #require(mainController.presentedViewController as? UINavigationController)
+            #expect(sheet.viewControllers.first is SettingsViewController)
+            openSettings()
+            #expect(mainController.presentedViewController === sheet)
+            mainController.dismiss(animated: false)
+        }
+    }
+
+    @Test
+    func `Settings or Downloads in the sidebar keeps the last tab and opens as the sheet`() throws {
+        let (section, downloads) = RootNavigationState.section(
+            forSidebarDestination: .downloads,
+            rootScroll: .distanceFromTop(10),
+            pages: [],
+        )
+        var state = RootNavigationState(selectedSection: section)
+        state.sections[section] = downloads
+        let sheetState = try #require(state.settingsSheetState)
+        #expect(sheetState.pages.map(\.route) == [.downloads])
+        #expect(RootNavigationState(selectedSection: .songs).settingsSheetState == nil)
+
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
+        let tabBar = TabBarController(environment: environment)
+        tabBar.loadViewIfNeeded()
+        tabBar.selectRootDestination(.songs)
+        tabBar.applyNavigationState(state)
+        #expect(tabBar.selectedRootDestination == .songs)
+        #expect(tabBar.tabNavigationControllers[.settings] == nil)
+
         let mainController = MainController(environment: environment)
-        mainController.loadViewIfNeeded()
-
-        mainController.transitionToMode(.compact)
-        let tabBar = try #require(mainController.compactTabBarControllerIfLoaded)
-        tabBar.selectRootDestination(.settings)
-        let tabSettings = try #require(tabBar.navigationController(for: .settings, creating: true))
-        tabSettings.pushViewController(DownloadsViewController(environment: environment), animated: false)
-
-        mainController.transitionToMode(.relaxed)
-        #expect(mainController.selectedDestination == .downloads)
-        #expect(mainController.sidebarViewController.listedItems.contains(.destination(.downloads)))
+        let sheet = mainController.makeSettingsSheet(state: sheetState)
+        #expect(sheet.viewControllers.count == 2)
+        #expect(sheet.viewControllers.first is SettingsViewController)
+        #expect(sheet.topViewController is DownloadsViewController)
     }
 
     @Test

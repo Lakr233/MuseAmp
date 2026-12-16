@@ -26,13 +26,6 @@ public extension DatabaseManager {
         try requireIndexStore().listAlbums(artworkFileExists: cacheCoordinator.hasArtwork)
     }
 
-    /// One local album, built with the same rules as `listAlbums()` (title,
-    /// album artist, cover from a track whose artwork cache exists), or nil
-    /// when no track of it is in the library.
-    func album(albumID: String) throws -> AlbumGroup? {
-        try requireIndexStore().album(albumID: albumID, artworkFileExists: cacheCoordinator.hasArtwork)
-    }
-
     func tracks(inAlbumID albumID: String) throws -> [AudioTrackRecord] {
         try requireIndexStore().tracks(inAlbumID: albumID)
     }

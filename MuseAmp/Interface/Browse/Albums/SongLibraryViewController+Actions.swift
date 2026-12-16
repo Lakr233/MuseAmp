@@ -67,9 +67,7 @@ extension SongLibraryViewController {
     func sortAlbums(by option: SortOption) {
         sortOption = option
         AppPreferences.setStoredSortOption(option, forKey: AppPreferences.libraryAlbumSortOptionKey)
-        applySort()
-        albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
-        applyAlbumsSnapshot()
+        reloadAlbums()
         updateNavigationItems()
     }
 

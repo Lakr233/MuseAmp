@@ -93,6 +93,7 @@ private extension DownloadsViewController {
         view.addSubview(emptyStateView)
         emptyStateView.snp.makeConstraints { make in
             make.center.equalTo(view.safeAreaLayoutGuide)
+            make.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(InterfaceStyle.Spacing.large)
         }
     }
 
@@ -346,6 +347,13 @@ extension DownloadsViewController: UITableViewDelegate {
                     availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
                     showInAlbum: { [weak self] in
                         self?.openAlbum(for: task)
+                    },
+                    goToArtist: ArtistMenuProvider.goToArtist(
+                        forTrackID: task.trackID,
+                        artistName: task.artistName,
+                        environment: environment,
+                    ) { [weak self] artist in
+                        self?.menus.navigator.open(.artist(artist))
                     },
                     primaryActions: primaryActions,
                     destructiveActions: [cancelAction],

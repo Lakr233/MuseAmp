@@ -31,6 +31,14 @@ final class AlbumContextMenuProvider {
             onOpen(album)
         }
 
+        let goToArtist = ArtistMenuProvider.goToArtist(
+            forAlbumID: album.albumID,
+            artistName: album.artistName,
+            environment: environment,
+        ) { [weak self] artist in
+            self?.menus.navigator.open(.artist(artist))
+        }
+
         let exportAction = UIAction(
             title: String(localized: "Export"),
             image: UIImage(systemName: "square.and.arrow.up"),
@@ -63,7 +71,7 @@ final class AlbumContextMenuProvider {
             sourceProvider: { .album(id: album.id) },
         )
 
-        let sections = [playbackActions, [openAction, exportAction], [copyMenu], [deleteAction]]
+        let sections = [playbackActions, [openAction, goToArtist, exportAction], [copyMenu], [deleteAction]]
         return UIMenu(children: sections.compactMap(MenuSectionProvider.inline))
     }
 

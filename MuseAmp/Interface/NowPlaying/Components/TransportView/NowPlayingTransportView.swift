@@ -171,31 +171,10 @@ class NowPlayingTransportView: UIView {
 
     @objc func navigateToCurrentAlbum() {
         guard let track = environment.playbackController.snapshot.currentTrack,
-              let ownerViewController = parentViewController,
               let mainController = window?.rootViewController as? MainController
         else {
             return
         }
-
-        // Push once the popup has closed, instead of after a fixed delay.
-        let pushAlbum = { [weak mainController] in
-            guard let mainController else { return }
-            let navigationController: UINavigationController? = if mainController.currentLayoutMode == .compact {
-                mainController.compactTabBarController.selectedViewController as? UINavigationController
-            } else {
-                mainController.activeContentNavigationController
-            }
-            guard let navigationController else { return }
-            LibraryNavigator.open(
-                .album(AlbumReference(playbackTrack: track)),
-                in: navigationController,
-                environment: mainController.environment,
-            )
-        }
-        guard let container = ownerViewController.popupPresentationContainer else {
-            pushAlbum()
-            return
-        }
-        container.closePopup(animated: true, completion: pushAlbum)
+        mainController.openFromNowPlaying(.album(AlbumReference(playbackTrack: track)))
     }
 }
