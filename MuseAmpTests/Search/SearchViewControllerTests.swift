@@ -240,6 +240,21 @@ struct SearchViewControllerTests {
     }
 
     @Test
+    func `The results and recent searches end clear of the bottom edge effect`() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        try await withSearchScreen { controller, _ in
+            for bottomBarHeight: CGFloat in [0, 80] {
+                controller.additionalSafeAreaInsets.bottom = bottomBarHeight
+                controller.view.window?.layoutIfNeeded()
+                let safeAreaBottom = controller.view.safeAreaInsets.bottom
+                for tableView in [controller.resultsTableView, controller.historyTableView] {
+                    #expect(tableView.adjustedContentInset.bottom == safeAreaBottom + 40)
+                }
+            }
+        }
+    }
+
+    @Test
     func `Artist rows can be shown as soon as their scope is`() throws {
         let sandbox = TestLibrarySandbox()
         let controller = SearchViewController(environment: sandbox.makeEnvironment())
