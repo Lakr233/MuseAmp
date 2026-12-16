@@ -80,14 +80,15 @@ final class SearchSession {
     /// Scroll position to carry over when the layout changes.
     var scrollAnchor: SearchRowID?
 
-    /// The app's session: the shared availability monitor and stored
-    /// server metadata.
+    /// The app's session: the shared availability monitor, stored server
+    /// metadata, and the Clean Song Titles setting.
     convenience init(
         engine: LibrarySearchEngine,
         apiClient: APIClient,
         availability: ServerAvailabilityMonitor,
         history: SearchHistoryStore,
         catalogCache: any SearchCatalogCache,
+        titleSettingChanges: AnyPublisher<Void, Never>,
     ) {
         self.init(
             engine: engine,
@@ -96,13 +97,15 @@ final class SearchSession {
             availability: availability,
             history: history,
             catalogCache: catalogCache,
+            titleSettingChanges: titleSettingChanges,
         )
     }
 
     /// `serverKey` is nil while no server is configured; nothing is then
     /// sent. `.serverConfigurationDidChange` is observed on
-    /// `notificationCenter`. Tests pass their own center and a shorter
-    /// `serverDelay`.
+    /// `notificationCenter`. `titleSettingChanges` fires when the way
+    /// titles are shown changes, and the shown query is searched again.
+    /// Tests pass their own center and a shorter `serverDelay`.
     init(
         engine: LibrarySearchEngine,
         client: any SearchCatalogClient,
@@ -111,6 +114,7 @@ final class SearchSession {
         history: SearchHistoryStore,
         catalogCache: any SearchCatalogCache = EmptySearchCatalogCache(),
         includesArtists: Bool = false,
+        titleSettingChanges: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
         notificationCenter: NotificationCenter = .default,
         serverDelay: Duration = SearchSession.defaultServerDelay,
     ) {
@@ -138,6 +142,12 @@ final class SearchSession {
             .dropFirst()
             .sink { [weak self] state in
                 self?.networkStateDidChange(state)
+            }
+            .store(in: &cancellables)
+        titleSettingChanges
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.refreshResults()
             }
             .store(in: &cancellables)
         observers.append(notificationCenter.addObserver(
@@ -282,6 +292,16 @@ final class SearchSession {
     func clearHistory() {
         historyStore.clear()
         update { $0.history = [] }
+    }
+
+    /// Searches the shown query again in place: song titles are built at
+    /// search time, so a change of Clean Song Titles needs a new answer.
+    func refreshResults() {
+        guard state.query != nil else {
+            return
+        }
+        publish()
+        runLocal()
     }
 
     /// Memory warning: drops the index unless a query is on screen.

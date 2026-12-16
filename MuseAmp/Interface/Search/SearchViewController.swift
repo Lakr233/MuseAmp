@@ -311,9 +311,6 @@ final class SearchViewController: UIViewController {
             .dropFirst()
             .sink { [weak self] state in self?.stateDidChange(state) }
             .store(in: &cancellables)
-        LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
-            self?.reconfigureVisibleContent()
-        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleArtworkDidUpdate(_:)),

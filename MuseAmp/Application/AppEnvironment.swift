@@ -6,6 +6,7 @@
 //
 
 import Combine
+import ConfigurableKit
 import Foundation
 import MuseAmpDatabaseKit
 
@@ -131,6 +132,10 @@ final class AppEnvironment {
             availability: serverAvailability,
             history: SearchHistoryStore(),
             catalogCache: CatalogMetadataSearchCache(cache: databaseManager.catalogCache, apiClient: apiClient),
+            titleSettingChanges: ConfigurableKit.publisher(forKey: AppPreferences.cleanSongTitleKey, type: Bool.self)
+                .dropFirst()
+                .map { _ in () }
+                .eraseToAnyPublisher(),
         )
 
         refreshTrackTitleSanitizer()
