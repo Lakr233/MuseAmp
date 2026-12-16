@@ -112,6 +112,34 @@ final class APIClient: @unchecked Sendable {
         }
     }
 
+    /// One `search3` request for songs, albums and artists together. A zero
+    /// limit leaves that type out. Never served from a cached answer. Logs
+    /// the query's length only.
+    nonisolated func searchCatalog(
+        query: String,
+        songs: SearchPageRequest,
+        albums: SearchPageRequest,
+        artists: SearchPageRequest,
+    ) async throws -> ServerSearchResults {
+        try await performLogged(
+            "searchCatalog",
+            details: "queryLength=\(query.count) songs=\(songs.limit)@\(songs.offset) albums=\(albums.limit)@\(albums.offset) artists=\(artists.limit)@\(artists.offset)",
+            success: { "returned songs=\($0.songs.count) albums=\($0.albums.count) artists=\($0.artists.count)" },
+        ) {
+            let response = try await synchronizedState().service.searchCatalog(
+                query: query,
+                songs: SearchPageWindow(count: songs.limit, offset: songs.offset),
+                albums: SearchPageWindow(count: albums.limit, offset: albums.offset),
+                artists: SearchPageWindow(count: artists.limit, offset: artists.offset),
+            )
+            return ServerSearchResults(
+                songs: response.results.songs?.data ?? [],
+                albums: response.results.albums?.data ?? [],
+                artists: response.results.artists?.data ?? [],
+            )
+        }
+    }
+
     /// Pass `bypassCache` to refresh past this session's cached answer; a
     /// request already in flight is still shared.
     nonisolated func album(id: String, bypassCache: Bool = false) async throws -> CatalogAlbum? {

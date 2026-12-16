@@ -1,29 +1,5 @@
 import Foundation
 
-nonisolated struct LyricsSnippetLine: Hashable, Sendable {
-    /// No ranges: context line.
-    let text: HighlightedText
-    /// Nil when the lyrics are not synced.
-    let time: TimeInterval?
-    let isMatch: Bool
-}
-
-nonisolated struct LyricsPassage: Hashable, Sendable {
-    /// Stable inside one song: the index of the first matched line.
-    let index: Int
-    /// 1 to 3.
-    let lines: [LyricsSnippetLine]
-
-    var startTime: TimeInterval? {
-        lines.first(where: \.isMatch)?.time
-    }
-
-    /// Matched lines only.
-    var copyText: String {
-        lines.filter(\.isMatch).map(\.text.text).joined(separator: "\n")
-    }
-}
-
 /// The lines of one song's lyrics as they are shown: synced lines with their
 /// times, or plain lines.
 nonisolated struct LyricsDisplayLines: Sendable, Equatable {

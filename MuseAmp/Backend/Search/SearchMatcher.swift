@@ -1,17 +1,5 @@
 import Foundation
 
-/// Text to display with the ranges to highlight.
-nonisolated struct HighlightedText: Hashable, Sendable {
-    let text: String
-    /// UTF-16, sorted, not overlapping.
-    let ranges: [NSRange]
-
-    init(text: String, ranges: [NSRange] = []) {
-        self.text = text
-        self.ranges = ranges
-    }
-}
-
 /// How well a term matches a field, best last (SEARCH_DESIGN 3.3).
 nonisolated enum SearchMatchQuality: Int, Comparable, Sendable {
     /// Matched in the fuzzy tier only.
