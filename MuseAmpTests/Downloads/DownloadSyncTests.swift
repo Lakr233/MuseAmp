@@ -34,7 +34,9 @@ struct DownloadSyncTests {
         #expect(fetchedEntry.albumTitle == "My Album")
         #expect(fetchedEntry.durationMillis == 240_000)
         #expect(fetchedEntry.trackNumber == 3)
-        #expect(fetchedEntry.lyrics == "Hello world")
+        // Entry lyrics stay on disk but are no longer read; lyrics come from
+        // the lyrics cache.
+        #expect(fetchedEntry.lyrics == nil)
     }
 
     @Test
@@ -64,35 +66,20 @@ struct DownloadSyncTests {
     // MARK: - updateSongLyrics
 
     @Test
-    func `updateSongLyrics updates lyrics for matching track`() async throws {
+    func `updateSongLyrics no longer rewrites the playlist`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let playlist = try await database.createPlaylist(name: "Lyrics Test")
 
         let entry = PlaylistEntry(trackID: "t1", title: "Song", artistName: "A", artworkURL: nil)
         try await database.addEntry(entry, to: playlist.id)
+        let before = try #require(try database.fetchPlaylist(id: playlist.id))
 
         try await database.updateSongLyrics("New lyrics here", trackID: "t1", playlistID: playlist.id)
 
-        let playlistRecord = try database.fetchPlaylist(id: playlist.id)
-        let fetched = try #require(playlistRecord)
-        #expect(fetched.entries.first?.lyrics == "New lyrics here")
-    }
-
-    @Test
-    func `updateSongLyrics does nothing for non-matching track`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let database = try sandbox.makeDatabase()
-        let playlist = try await database.createPlaylist(name: "Lyrics Test")
-
-        let entry = PlaylistEntry(trackID: "t1", title: "Song", artistName: "A", artworkURL: nil)
-        try await database.addEntry(entry, to: playlist.id)
-
-        try await database.updateSongLyrics("Lyrics", trackID: "nonexistent", playlistID: playlist.id)
-
-        let playlistRecord = try database.fetchPlaylist(id: playlist.id)
-        let fetched = try #require(playlistRecord)
-        #expect(fetched.entries.first?.lyrics == nil)
+        let after = try #require(try database.fetchPlaylist(id: playlist.id))
+        #expect(after == before)
+        #expect(after.entries.first?.lyrics == nil)
     }
 
     // MARK: - PlaylistStore.addSong notifications

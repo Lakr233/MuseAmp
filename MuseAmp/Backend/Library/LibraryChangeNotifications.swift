@@ -19,4 +19,6 @@ extension Notification.Name {
 enum AppNotificationUserInfoKey {
     nonisolated static let trackIDs = "trackIDs"
     nonisolated static let playlistIDs = "playlistIDs"
+    /// The `LibraryChange` batch behind a `libraryDidSync` notification.
+    nonisolated static let libraryChange = "libraryChange"
 }

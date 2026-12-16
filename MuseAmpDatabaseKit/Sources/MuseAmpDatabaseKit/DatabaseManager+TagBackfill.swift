@@ -115,6 +115,12 @@ public extension DatabaseManager {
             "tag backfill finished candidates=\(candidates.count) updated=\(updatedTrackIDs.count)",
         )
         if !updatedTrackIDs.isEmpty {
+            let albumIDs = Set(candidates.lazy.filter { updatedTrackIDs.contains($0.trackID) }.map(\.albumID))
+            recordChange { change in
+                change.updateTracks(updatedTrackIDs)
+                change.albumIDs.formUnion(albumIDs)
+            }
+            flushChanges()
             let trackIDs = updatedTrackIDs.sorted()
             eventSubject.send(.tracksChanged(inserted: [], updated: trackIDs, deleted: []))
         }

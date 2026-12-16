@@ -19,6 +19,11 @@ final class SongLibraryViewController: LibraryListViewController {
         forKey: AppPreferences.libraryAlbumSortOptionKey,
         defaultValue: .album,
     )
+    /// Bumped by every load, so an older read never overwrites a newer one.
+    private var albumsLoadToken = 0
+    /// Set when the library changed while the list was off screen (or a
+    /// read failed); the next appearance reloads.
+    private var albumsNeedReload = true
 
     lazy var importPresenter = AudioImportPresenter(
         viewController: self,
@@ -92,6 +97,7 @@ final class SongLibraryViewController: LibraryListViewController {
     }
 
     override func reloadContent(animatingDifferences: Bool?) {
+        guard albumsNeedReload else { return }
         reloadAlbums(animatingDifferences: animatingDifferences)
     }
 
@@ -155,6 +161,10 @@ final class SongLibraryViewController: LibraryListViewController {
     }
 
     override func libraryDidSync() {
+        guard viewIfLoaded?.window != nil else {
+            albumsNeedReload = true
+            return
+        }
         reloadAlbums()
     }
 
@@ -175,15 +185,41 @@ final class SongLibraryViewController: LibraryListViewController {
         }
     }
 
+    /// Reads and sorts the albums off the main thread. A failed read keeps
+    /// the list on screen instead of showing an empty library.
     func reloadAlbums(animatingDifferences: Bool? = nil) {
-        let previousAlbumsByID = albumsByID
-        do {
-            albums = try environment.libraryDatabase.allAlbums()
-        } catch {
-            AppLog.error(self, "reloadAlbums failed: \(error)")
-            albums = []
+        albumsNeedReload = false
+        albumsLoadToken += 1
+        let token = albumsLoadToken
+        let loadSort = sortOption
+        let lastPlayed = loadSort == .recentlyPlayed ? environment.playHistoryStore.albumLastPlayedDates() : [:]
+        let databaseManager = environment.databaseManager
+        Task { [weak self] in
+            let loaded: [AlbumGroup]
+            do {
+                loaded = try await databaseManager.read { manager in
+                    try LibrarySortOrder.sortedAlbums(manager.listAlbums(), by: loadSort, albumLastPlayedDates: lastPlayed)
+                }
+            } catch {
+                AppLog.error("SongLibraryViewController", "reloadAlbums failed, keeping the current list: \(error)")
+                self?.albumsNeedReload = true
+                return
+            }
+            guard let self, token == albumsLoadToken else { return }
+            applyLoadedAlbums(loaded, sortedBy: loadSort, animatingDifferences: animatingDifferences)
         }
-        applySort()
+    }
+
+    private func applyLoadedAlbums(
+        _ loaded: [AlbumGroup],
+        sortedBy loadSort: LibraryAlbumSortOption,
+        animatingDifferences: Bool?,
+    ) {
+        let previousAlbumsByID = albumsByID
+        albums = loaded
+        if loadSort != sortOption {
+            applySort()
+        }
         albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
         // Album IDs stay the same when an album's details change (a new
         // album artist, title or track count), so those rows are reconfigured.

@@ -61,7 +61,7 @@ extension PlaybackController {
     }
 
     func resolvePlayableItems(for tracks: [PlaybackTrack]) -> [ResolvedPlaybackItem] {
-        let localDownloadPaths = completedDownloadPathsByTrackID()
+        let localDownloadPaths = completedDownloadPathsByTrackID(for: tracks.map(\.id))
         let resolved: [ResolvedPlaybackItem] = tracks.enumerated().compactMap { index, track in
             guard let templateItem = resolveTemplateItem(for: track, localDownloadPath: localDownloadPaths[track.id]) else {
                 AppLog.error(
@@ -136,9 +136,13 @@ extension PlaybackController {
         return String(components[2])
     }
 
-    func completedDownloadPathsByTrackID() -> [String: String] {
+    /// Library paths for these track IDs, in one query.
+    func completedDownloadPathsByTrackID(for trackIDs: [String]) -> [String: String] {
+        guard !trackIDs.isEmpty else {
+            return [:]
+        }
         do {
-            return try database.allTrackRelativePaths()
+            return try database.relativePaths(forTrackIDs: trackIDs)
         } catch {
             AppLog.error("PlaybackController", "completedDownloadPathsByTrackID failed: \(error)")
             return [:]
@@ -175,8 +179,10 @@ extension PlaybackController {
             ?? orderedTracks.firstIndex(where: { $0.id == currentTrack.id })
             ?? 0
 
+        // One path query for the whole queue, not one per track.
+        let downloadPaths = completedDownloadPathsByTrackID(for: orderedTracks.map(\.id))
         return PersistedPlaybackSession(
-            queue: orderedTracks.map(makePersistedTrack),
+            queue: orderedTracks.map { makePersistedTrack(from: $0, downloadPaths: downloadPaths) },
             currentTrackID: currentTrack.id,
             currentIndex: currentIndex,
             currentTime: player.currentTime,
@@ -187,7 +193,7 @@ extension PlaybackController {
         )
     }
 
-    func makePersistedTrack(from track: PlaybackTrack) -> PersistedPlaybackTrack {
+    func makePersistedTrack(from track: PlaybackTrack, downloadPaths: [String: String]) -> PersistedPlaybackTrack {
         PersistedPlaybackTrack(
             id: track.id,
             title: track.title,
@@ -196,7 +202,7 @@ extension PlaybackController {
             albumID: track.albumID,
             artworkURL: persistedArtworkURLString(for: track),
             durationInSeconds: track.durationInSeconds,
-            localRelativePath: localRelativePath(for: track),
+            localRelativePath: localRelativePath(for: track, downloadPaths: downloadPaths),
         )
     }
 
@@ -287,13 +293,13 @@ extension PlaybackController {
         }
     }
 
-    func localRelativePath(for track: PlaybackTrack) -> String? {
+    func localRelativePath(for track: PlaybackTrack, downloadPaths: [String: String]) -> String? {
         if let localFileURL = track.localFileURL,
            let relativePath = relativeAudioPath(for: localFileURL)
         {
             return relativePath
         }
-        return completedDownloadPathsByTrackID()[track.id]
+        return downloadPaths[track.id]
     }
 
     func relativeAudioPath(for fileURL: URL) -> String? {

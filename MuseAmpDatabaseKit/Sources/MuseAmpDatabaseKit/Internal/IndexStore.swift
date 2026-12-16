@@ -8,6 +8,13 @@
 import Foundation
 @preconcurrency import WCDBSwift
 
+/// The columns needed to find a track's file and its size.
+struct TrackFileRow {
+    let trackID: String
+    let relativePath: String
+    let sizeBytes: Int64
+}
+
 struct IndexStore {
     private static let metaTableName = "index_meta"
 
@@ -67,24 +74,7 @@ struct IndexStore {
     func listAlbums(artworkFileExists: (String) -> Bool) throws -> [AlbumGroup] {
         let grouped = try Dictionary(grouping: allTracks(), by: \.albumID)
         return grouped.values.compactMap { tracks in
-            guard let first = tracks.first else {
-                return nil
-            }
-            // Prefer a track whose artwork cache actually exists on disk: after
-            // merging new songs into an album, a freshly imported cover must win
-            // over tracks that claim embedded artwork but have no usable file.
-            let artworkTrackID = tracks.first(where: { artworkFileExists($0.trackID) })?.trackID
-                ?? tracks.first(where: \.hasEmbeddedArtwork)?.trackID
-            return AlbumGroup(
-                albumID: first.albumID,
-                albumTitle: first.albumTitle,
-                artistName: AlbumArtistResolver.albumArtistName(for: tracks) ?? first.artistName,
-                albumArtistName: AlbumArtistResolver.taggedAlbumArtistName(for: tracks),
-                trackCount: tracks.count,
-                artworkTrackID: artworkTrackID,
-                totalDurationSeconds: tracks.reduce(0) { $0 + $1.durationSeconds },
-                latestModifiedAt: tracks.map(\.updatedAt).max(),
-            )
+            AlbumGroup.make(fromTracks: tracks, artworkFileExists: artworkFileExists)
         }
         .sorted {
             if $0.artistName == $1.artistName {
@@ -94,14 +84,92 @@ struct IndexStore {
         }
     }
 
-    func librarySummary() throws -> LibrarySummary {
-        let tracks = try allTracks()
-        return LibrarySummary(
-            trackCount: tracks.count,
-            albumCount: Set(tracks.map(\.albumID)).count,
-            totalSizeBytes: tracks.reduce(0) { $0 + $1.fileSizeBytes },
-            totalDurationSeconds: tracks.reduce(0) { $0 + $1.durationSeconds },
+    /// One album built from its tracks with the same rules as `listAlbums`,
+    /// or nil when the library holds no track of it.
+    func album(albumID: String, artworkFileExists: (String) -> Bool) throws -> AlbumGroup? {
+        let rows: [TrackRow] = try database.getObjects(
+            fromTable: TrackRow.tableName,
+            where: TrackRow.Properties.albumID == albumID,
+            orderBy: [TrackRow.Properties.artistName.order(.ascending), TrackRow.Properties.title.order(.ascending)],
         )
+        return AlbumGroup.make(fromTracks: rows.map { $0.toModel() }, artworkFileExists: artworkFileExists)
+    }
+
+    // MARK: - Narrow and batch reads
+
+    /// Rows for these track IDs, keyed by ID. IDs without a row are absent.
+    func tracks(byIDs trackIDs: some Collection<String>) throws -> [String: AudioTrackRecord] {
+        var result: [String: AudioTrackRecord] = [:]
+        result.reserveCapacity(trackIDs.count)
+        for chunk in QueryChunking.chunks(of: trackIDs) {
+            let rows: [TrackRow] = try database.getObjects(
+                fromTable: TrackRow.tableName,
+                where: TrackRow.Properties.trackID.in(chunk),
+            )
+            for row in rows {
+                result[row.trackID] = row.toModel()
+            }
+        }
+        return result
+    }
+
+    /// `relative_path` for these track IDs. IDs without a row are absent.
+    func relativePaths(forTrackIDs trackIDs: some Collection<String>) throws -> [String: String] {
+        var result: [String: String] = [:]
+        result.reserveCapacity(trackIDs.count)
+        for chunk in QueryChunking.chunks(of: trackIDs) {
+            let rows = try database.getRows(
+                on: [TrackRow.Properties.trackID, TrackRow.Properties.relativePath],
+                fromTable: TrackRow.tableName,
+                where: TrackRow.Properties.trackID.in(chunk),
+            )
+            for row in rows where row.count == 2 {
+                result[row[0].stringValue] = row[1].stringValue
+            }
+        }
+        return result
+    }
+
+    /// `track_id`, `relative_path` and `file_size_bytes` for these track IDs,
+    /// or for every track when `trackIDs` is nil.
+    func fileRows(forTrackIDs trackIDs: [String]?) throws -> [TrackFileRow] {
+        let columns: [any ResultColumnConvertible] = [
+            TrackRow.Properties.trackID,
+            TrackRow.Properties.relativePath,
+            TrackRow.Properties.fileSizeBytes,
+        ]
+        var rows: MultiRowsValue = []
+        if let trackIDs {
+            for chunk in QueryChunking.chunks(of: trackIDs) {
+                try rows += database.getRows(
+                    on: columns,
+                    fromTable: TrackRow.tableName,
+                    where: TrackRow.Properties.trackID.in(chunk),
+                )
+            }
+        } else {
+            rows = try database.getRows(on: columns, fromTable: TrackRow.tableName)
+        }
+        return rows.compactMap { row in
+            guard row.count == 3 else {
+                return nil
+            }
+            return TrackFileRow(trackID: row[0].stringValue, relativePath: row[1].stringValue, sizeBytes: row[2].int64Value)
+        }
+    }
+
+    func trackCount() throws -> Int {
+        try database.getValue(
+            on: TrackRow.Properties.trackID.count(),
+            fromTable: TrackRow.tableName,
+        ).intValue
+    }
+
+    func allTrackTitles() throws -> [String] {
+        try database.getColumn(
+            on: TrackRow.Properties.title,
+            fromTable: TrackRow.tableName,
+        ).map(\.stringValue)
     }
 
     func trackSnapshotByRelativePath() throws -> [String: AudioTrackRecord] {
@@ -109,11 +177,20 @@ struct IndexStore {
     }
 
     func trackIDs() throws -> Set<String> {
-        try Set(allTracks().map(\.trackID))
+        try Set(database.getColumn(on: TrackRow.Properties.trackID, fromTable: TrackRow.tableName).map(\.stringValue))
     }
 
     func allTrackRelativePaths() throws -> [String: String] {
-        try Dictionary(uniqueKeysWithValues: allTracks().map { ($0.trackID, $0.relativePath) })
+        let rows = try database.getRows(
+            on: [TrackRow.Properties.trackID, TrackRow.Properties.relativePath],
+            fromTable: TrackRow.tableName,
+        )
+        var result: [String: String] = [:]
+        result.reserveCapacity(rows.count)
+        for row in rows where row.count == 2 {
+            result[row[0].stringValue] = row[1].stringValue
+        }
+        return result
     }
 
     func upsertTracks(_ records: [AudioTrackRecord]) throws {
@@ -223,5 +300,22 @@ struct IndexStore {
             fromTable: TrackRow.tableName,
             where: TrackRow.Properties.trackID == trackID,
         )
+    }
+
+    /// Deletes these rows in one transaction.
+    func deleteTracks(trackIDs: some Collection<String>) throws {
+        let chunks = QueryChunking.chunks(of: trackIDs)
+        guard !chunks.isEmpty else {
+            return
+        }
+        try database.run(transaction: { _ in
+            for chunk in chunks {
+                try database.delete(
+                    fromTable: TrackRow.tableName,
+                    where: TrackRow.Properties.trackID.in(chunk),
+                )
+            }
+        })
+        logger.info("IndexStore", "deleteTracks(trackIDs:) count=\(trackIDs.count)")
     }
 }

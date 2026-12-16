@@ -71,25 +71,29 @@ final class AudioFileImporter: @unchecked Sendable {
         }
 
         let totalFiles = audioFiles.count
-        for (index, fileURL) in audioFiles.enumerated() {
-            progressCallback?(index + 1, totalFiles)
-            do {
-                let result = try await importSingleFile(
-                    fileURL: fileURL,
-                    existingTracks: &existingTracks,
-                )
-                switch result {
-                case let .success(importedTrack):
-                    succeeded += 1
-                    importedTracks.append(importedTrack)
-                case .duplicate:
-                    duplicates += 1
-                case .noMetadata:
-                    noMetadata += 1
+        // One library change for the whole import (at most one every 2 s),
+        // not one per file.
+        await database.databaseManager.withChangeBatch {
+            for (index, fileURL) in audioFiles.enumerated() {
+                progressCallback?(index + 1, totalFiles)
+                do {
+                    let result = try await importSingleFile(
+                        fileURL: fileURL,
+                        existingTracks: &existingTracks,
+                    )
+                    switch result {
+                    case let .success(importedTrack):
+                        succeeded += 1
+                        importedTracks.append(importedTrack)
+                    case .duplicate:
+                        duplicates += 1
+                    case .noMetadata:
+                        noMetadata += 1
+                    }
+                } catch {
+                    AppLog.error(self, "importFiles failed for '\(fileURL.lastPathComponent)': \(error)")
+                    errors += 1
                 }
-            } catch {
-                AppLog.error(self, "importFiles failed for '\(fileURL.lastPathComponent)': \(error)")
-                errors += 1
             }
         }
 

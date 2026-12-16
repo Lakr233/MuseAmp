@@ -405,6 +405,9 @@ class LibraryListViewController: UIViewController, UITableViewDelegate, UISearch
             view.addSubview(stateView)
             stateView.snp.makeConstraints { $0.center.equalTo(view.safeAreaLayoutGuide) }
         }
+        // Lists that load off the main thread must not flash "No Songs Yet"
+        // before their first snapshot; `applyListSnapshot` reveals it.
+        emptyStateView.isHidden = true
     }
 
     private func configureDataSource() {

@@ -206,6 +206,50 @@ struct PlaybackControllerTests {
     }
 
     @Test
+    func `PlaybackController persists library paths of tracks without a file URL`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
+        try locations.ensureDirectoriesExist()
+        let database = try sandbox.makeDatabase()
+        let playlistStore = PlaylistStore(database: database)
+        var ingested: [AudioTrackRecord] = []
+        for index in 0 ..< 3 {
+            let record = makeMockTrack(
+                trackID: "library-\(index)",
+                relativePath: "Artist/Album/Library \(index).m4a",
+                title: "Library \(index)",
+            )
+            try await ingested.append(sandbox.ingestTrack(record, into: database))
+        }
+
+        let sessionStore = PlaybackSessionStore(fileURL: locations.playbackStateURL)
+        let controller = PlaybackController(
+            database: database,
+            metadataReader: EmbeddedMetadataReader(),
+            paths: locations,
+            playlistStore: playlistStore,
+            player: makePlayer(),
+            sessionStore: sessionStore,
+        )
+        controller.setUIPublishingSuspended(false)
+
+        // No file URLs: playback and the saved session both find the files
+        // through the library's path lookup.
+        let tracks = ingested.map {
+            PlaybackTrack(id: $0.trackID, title: $0.title, artistName: $0.artistName, albumName: $0.albumTitle)
+        }
+        let started = await controller.play(tracks: tracks, startAt: 0, source: .library)
+        #expect(started == true)
+
+        controller.persistPlaybackState()
+
+        let data = try Data(contentsOf: locations.playbackStateURL)
+        let decoded = try JSONDecoder().decode(PersistedPlaybackSession.self, from: data)
+        #expect(decoded.queue.map(\.id) == ingested.map(\.trackID))
+        #expect(decoded.queue.map(\.localRelativePath) == ingested.map { Optional($0.relativePath) })
+    }
+
+    @Test
     func `PlaybackController persists relative paths and restores local queue`() async throws {
         let sandbox = TestLibrarySandbox()
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
