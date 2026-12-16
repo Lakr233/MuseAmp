@@ -132,12 +132,23 @@ normalize_log() {
         # Concurrent stderr on Mac Catalyst can truncate com.apple.linkd.autoShortcut right before the next log timestamp.
         # Strip only the truncated prefix so any trailing timestamped log entry is still checked for errors.
         s{^[^\n]*Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named com\.appl(?=[0-9]{4}-[0-9]{2}-[0-9]{2})}{}gm;
+        # When the Contacts store retries long enough, CoreData prints one block
+        # (addPersistentStoreWithType ... 4097, then userInfo, storeType, URL).
+        # The block is held and dropped only if it names contactsd or the
+        # AddressBook store; any other CoreData block prints as it was.
+        if (@held) {
+            if (m{CoreData: (?:error|warning|annotation): }) { push @held, $_; next; }
+            print @held unless join("", @held) =~ m{com\.apple\.contactsd|AddressBook};
+            @held = ();
+        }
+        if (m{CoreData: error: addPersistentStoreWithType:configuration:URL:options:error: returned error NSCocoaErrorDomain \(4097\)}) { push @held, $_; next; }
         next if m{Metal\.xctoolchain/usr/lib/swift/maccatalyst};
         next if m{CoreData: error: Failed to create NSXPCConnection};
         # The test host reaching for the Contacts store on a Mac where contactsd is unreachable (headless workers).
         next if m{CoreData: error: (?:Unable to create token NSXPCConnection|NSXPCStoreConnectionManager failed to initialize any connections).*(?:com\.apple\.contactsd|AddressBook)};
         next if m{connection to service named com\.apple\.linkd\.autoShortcut};
         print;
+        END { print @held unless join("", @held) =~ m{com\.apple\.contactsd|AddressBook}; }
     ' "$1" >"$2"
 }
 
