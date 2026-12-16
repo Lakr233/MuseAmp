@@ -30,7 +30,7 @@ struct NowPlayingArtworkBackgroundTests {
         let (firstView, firstCoordinator) = makeBackground()
         let idleColors = colors(of: firstView)
         firstCoordinator.update(using: .artwork(url: artworkURL))
-        try await waitUntil(timeout: 15, colors(of: firstView) != idleColors)
+        try await waitUntil(colors(of: firstView) != idleColors)
 
         let (rebuiltView, rebuiltCoordinator) = makeBackground()
         #expect(colors(of: rebuiltView) == idleColors)
