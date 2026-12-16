@@ -36,8 +36,6 @@ struct ArtistMergeTests {
             ownAlbums: own,
             appearsOn: appearsOn,
             songs: songs,
-            credits: [:],
-            generation: 1,
         )
     }
 
@@ -153,7 +151,7 @@ struct ArtistMergeTests {
 
     @Test
     func `not found only when every server ID is gone`() {
-        let gone = ArtistServerEntry.notFound(artistID: "ar-1", name: "周杰伦", requestedAt: Date())
+        let gone = ArtistServerEntry(artistID: "ar-1", name: "周杰伦", state: .notFound, fetchedAt: Date())
         let present = ArtistServerEntry(artistID: "ar-2", name: "周杰伦")
         #expect(resolve(library: nil, server: [gone]).serverState == .notFound)
         #expect(resolve(library: nil, server: [gone, present]).serverState == .present)

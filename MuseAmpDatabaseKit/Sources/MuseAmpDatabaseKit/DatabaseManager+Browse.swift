@@ -20,18 +20,16 @@ public extension DatabaseManager {
     // MARK: - Lists
 
     func songs(order: LibrarySongOrder, scope: LibrarySongScope = .all) throws -> LibraryList<LibrarySongRow> {
-        let generation = changeGeneration
         let store = try requireIndexStore()
         guard isBrowseReady(store) else {
             let rows = try BrowseFallback.songs(store.tracks(in: scope), order: order)
-            return LibraryList(rows: rows, sections: [], generation: generation, isComplete: false)
+            return LibraryList(rows: rows, sections: [], isComplete: false)
         }
         let result = try store.songRows(order: order, scope: scope)
-        return LibraryList(rows: result.rows, sections: result.sections, generation: generation, isComplete: true)
+        return LibraryList(rows: result.rows, sections: result.sections, isComplete: true)
     }
 
     func albums(order: LibraryAlbumOrder, scope: LibraryAlbumScope = .all) throws -> LibraryList<AlbumGroup> {
-        let generation = changeGeneration
         let store = try requireIndexStore()
         guard isBrowseReady(store) else {
             let albums: [AlbumGroup] = switch scope {
@@ -43,29 +41,26 @@ public extension DatabaseManager {
             return LibraryList(
                 rows: BrowseFallback.albums(albums, order: order),
                 sections: [],
-                generation: generation,
                 isComplete: false,
             )
         }
         let result = try store.albumRows(order: order, scope: scope)
-        return LibraryList(rows: result.albums, sections: result.sections, generation: generation, isComplete: true)
+        return LibraryList(rows: result.albums, sections: result.sections, isComplete: true)
     }
 
     /// Listed artists by name (performers that own an album or are a main
     /// credit, and the unknown artist last). `includeUnlisted` adds
     /// guests-only artists and compilation labels.
     func artists(includeUnlisted: Bool = false) throws -> LibraryList<LibraryArtist> {
-        let generation = changeGeneration
         let store = try requireIndexStore()
         guard store.browseEnabled else {
-            return LibraryList(rows: [], sections: [], generation: generation, isComplete: false)
+            return LibraryList(rows: [], sections: [], isComplete: false)
         }
         let ready = browseStatus.isReady
         let result = try store.artistRows(includeUnlisted: includeUnlisted)
         return LibraryList(
             rows: result.artists,
             sections: ready ? result.sections : [],
-            generation: generation,
             isComplete: ready,
         )
     }
@@ -90,39 +85,25 @@ public extension DatabaseManager {
     }
 
     /// The local artist page in one read: own albums and albums appeared
-    /// on (newest first, at most `albumLimit` each), songs that name the
-    /// artist in title order (at most `songLimit`), and their credits. Nil
-    /// when the library has nothing by this artist.
-    func artistPage(key: String, albumLimit: Int? = nil, songLimit: Int? = nil) throws -> LibraryArtistPage? {
-        let generation = changeGeneration
+    /// on (newest first), and songs that name the artist in title order (at
+    /// most `songLimit`). Nil when the library has nothing by this artist.
+    func artistPage(key: String, songLimit: Int? = nil) throws -> LibraryArtistPage? {
         let store = try requireIndexStore()
         guard store.browseEnabled, let artist = try store.artistRow(key: key) else {
             return nil
         }
         func newestFirst(_ albums: [AlbumGroup]) -> [AlbumGroup] {
-            let sorted = albums.sorted {
+            albums.sorted {
                 BrowseDerivation.isNewer(
                     ($0.year, $0.latestAddedAt ?? .distantPast, $0.albumID),
                     ($1.year, $1.latestAddedAt ?? .distantPast, $1.albumID),
                 )
             }
-            guard let albumLimit else {
-                return sorted
-            }
-            return Array(sorted.prefix(albumLimit))
         }
         let own = try store.albumRows(order: .title, scope: .ownedBy(artistKey: key)).albums
         let appearsOn = try store.albumRows(order: .title, scope: .appearsOn(artistKey: key)).albums
-        let songs = try store.songRows(order: .title, scope: .artist(key: key, roles: .pageSongs), limit: songLimit).rows
-        let credits = try store.credits(forTrackIDs: songs.map(\.trackID))
-        return LibraryArtistPage(
-            artist: artist,
-            ownAlbums: newestFirst(own),
-            appearsOn: newestFirst(appearsOn),
-            songs: songs,
-            credits: credits,
-            generation: generation,
-        )
+        let songs = try store.songRows(order: .title, scope: .artist(key: key), limit: songLimit).rows
+        return LibraryArtistPage(artist: artist, ownAlbums: newestFirst(own), appearsOn: newestFirst(appearsOn), songs: songs)
     }
 
     /// What Play and Shuffle on an artist (page, search result, menu) play:

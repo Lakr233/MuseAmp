@@ -75,11 +75,11 @@ extension IndexStore {
             return nil
         case let .album(id):
             return TrackRow.Properties.albumID == id
-        case let .artist(key, roles):
+        case let .artist(key):
             let credited = StatementSelect()
                 .select(TrackArtistRow.Properties.trackID)
                 .from(TrackArtistRow.tableName)
-                .where(TrackArtistRow.Properties.artistKey == key && TrackArtistRow.Properties.role.in(roles.roleValues))
+                .where(TrackArtistRow.Properties.artistKey == key)
             return TrackRow.Properties.trackID.in(credited)
         }
     }
@@ -404,14 +404,14 @@ extension IndexStore {
             return try allTracks()
         case let .album(id):
             return try tracks(inAlbumID: id)
-        case let .artist(key, roles):
+        case let .artist(key):
             guard browseEnabled else {
                 return []
             }
             let ids = try database.getColumn(
                 on: TrackArtistRow.Properties.trackID,
                 fromTable: TrackArtistRow.tableName,
-                where: TrackArtistRow.Properties.artistKey == key && TrackArtistRow.Properties.role.in(roles.roleValues),
+                where: TrackArtistRow.Properties.artistKey == key,
             ).map(\.stringValue)
             return try Array(tracks(byIDs: ids).values)
         }

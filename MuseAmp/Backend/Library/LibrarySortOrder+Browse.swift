@@ -72,6 +72,6 @@ nonisolated extension LibrarySortOrder {
 private nonisolated extension LibraryList {
     /// The same read in an order of the app's own, which has no letters.
     func reordered(_ reorder: ([Row]) -> [Row]) -> LibraryList {
-        LibraryList(rows: reorder(rows), sections: [], generation: generation, isComplete: isComplete)
+        LibraryList(rows: reorder(rows), sections: [], isComplete: isComplete)
     }
 }

@@ -135,9 +135,7 @@ struct BrowseQueryTests {
         let page = try #require(try manager.artistPage(key: jayKey))
         #expect(page.ownAlbums.map(\.albumID) == ["alb-jay2", "alb-jay"])
         #expect(page.songs.count == 7)
-        #expect(Set(page.credits.keys) == Set(page.songs.map(\.trackID)))
-        let limited = try #require(try manager.artistPage(key: jayKey, albumLimit: 1, songLimit: 2))
-        #expect(limited.ownAlbums.count == 1)
+        let limited = try #require(try manager.artistPage(key: jayKey, songLimit: 2))
         #expect(limited.songs.count == 2)
 
         // Newest album first, each in track order.

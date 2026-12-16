@@ -26,43 +26,11 @@ public enum LibraryAlbumOrder: String, Sendable, CaseIterable {
     case duration
 }
 
-/// Which credits of a track count when songs are scoped to an artist.
-public struct ArtistCreditRoles: OptionSet, Sendable, Hashable {
-    public let rawValue: Int
-
-    public init(rawValue: Int) {
-        self.rawValue = rawValue
-    }
-
-    public static let main = ArtistCreditRoles(rawValue: 1 << 0)
-    public static let guest = ArtistCreditRoles(rawValue: 1 << 1)
-    public static let alsoOn = ArtistCreditRoles(rawValue: 1 << 2)
-    /// Every song that names the artist, guests included.
-    public static let pageSongs: ArtistCreditRoles = [.main, .alsoOn, .guest]
-
-    var roles: [ArtistCreditRole] {
-        var result: [ArtistCreditRole] = []
-        if contains(.main) {
-            result.append(.main)
-        }
-        if contains(.guest) {
-            result.append(.guest)
-        }
-        if contains(.alsoOn) {
-            result.append(.alsoOn)
-        }
-        return result
-    }
-
-    var roleValues: [Int] {
-        roles.map(\.rawValue)
-    }
-}
-
 public enum LibrarySongScope: Sendable, Hashable {
     case all
     case album(id: String)
-    case artist(key: String, roles: ArtistCreditRoles = .pageSongs)
+    /// Every song that names the artist, guests included.
+    case artist(key: String)
 }
 
 public enum LibraryAlbumScope: Sendable, Hashable {
@@ -92,18 +60,14 @@ public struct LibraryList<Row: Sendable & Hashable>: Sendable {
     /// Contiguous, one per letter, in row order. Empty for orders without
     /// letters, and while the browse index is building.
     public let sections: [LibraryIndexSection]
-    /// ``DatabaseManager/changeGeneration`` read before the query. Drop a
-    /// result older than a change already applied.
-    public let generation: UInt64
     /// False while the browse index is building after an upgrade or a
     /// repair: rows then come from the slower path, sorted by text, without
     /// sections (songs and albums), or are partial (artists).
     public let isComplete: Bool
 
-    public init(rows: [Row], sections: [LibraryIndexSection], generation: UInt64, isComplete: Bool) {
+    public init(rows: [Row], sections: [LibraryIndexSection], isComplete: Bool) {
         self.rows = rows
         self.sections = sections
-        self.generation = generation
         self.isComplete = isComplete
     }
 }
@@ -212,31 +176,18 @@ public struct LibraryArtist: Sendable, Hashable, Identifiable {
 public struct LibraryArtistPage: Sendable, Hashable {
     public let artist: LibraryArtist
     /// Year descending (unknown year last), then latest added descending.
-    /// At most `albumLimit`; the total is `artist.albumCount`.
     public let ownAlbums: [AlbumGroup]
-    /// Same order. At most `albumLimit`; the total is `artist.appearsOnCount`.
+    /// Same order.
     public let appearsOn: [AlbumGroup]
     /// Songs that name the artist (main, also-on and guest) in title order.
     /// At most `songLimit`; the total is `songCount + guestSongCount`.
     public let songs: [LibrarySongRow]
-    /// Credits of the songs above, by track ID.
-    public let credits: [String: [ArtistCredit]]
-    public let generation: UInt64
 
-    public init(
-        artist: LibraryArtist,
-        ownAlbums: [AlbumGroup],
-        appearsOn: [AlbumGroup],
-        songs: [LibrarySongRow],
-        credits: [String: [ArtistCredit]],
-        generation: UInt64,
-    ) {
+    public init(artist: LibraryArtist, ownAlbums: [AlbumGroup], appearsOn: [AlbumGroup], songs: [LibrarySongRow]) {
         self.artist = artist
         self.ownAlbums = ownAlbums
         self.appearsOn = appearsOn
         self.songs = songs
-        self.credits = credits
-        self.generation = generation
     }
 }
 
