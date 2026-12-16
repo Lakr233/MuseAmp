@@ -32,7 +32,7 @@ nonisolated enum ArtistItem: Hashable {
 /// `ArtistPageModel`, so an artist known on the device opens at once and
 /// without a network; server albums merge in when they arrive.
 @MainActor
-final class ArtistDetailViewController: MediaDetailViewController {
+final class ArtistDetailViewController: CatalogPageViewController {
     let reference: ArtistReference
     let environment: AppEnvironment
     let model: ArtistPageModel
@@ -50,12 +50,6 @@ final class ArtistDetailViewController: MediaDetailViewController {
     private var hasAppliedInitialData = false
     private var cancellables: Set<AnyCancellable> = []
 
-    private lazy var pullToRefresh: UIRefreshControl = {
-        let control = UIRefreshControl()
-        control.addAction(UIAction { [weak self] _ in self?.model.refresh() }, for: .valueChanged)
-        return control
-    }()
-
     init(reference: ArtistReference, environment: AppEnvironment) {
         self.reference = reference
         self.environment = environment
@@ -65,12 +59,7 @@ final class ArtistDetailViewController: MediaDetailViewController {
             monitor: environment.serverAvailability,
         )
         artist = model.state.artist
-        super.init(tableStyle: .plain)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
+        super.init(pageModel: model, heldCellTypes: [AmSongCell.self, AlbumShelfCell.self], tableStyle: .plain)
     }
 
     override func viewDidLoad() {
@@ -95,25 +84,6 @@ final class ArtistDetailViewController: MediaDetailViewController {
         }
         apply(model.state)
         model.start()
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleLibraryDidSync(_:)),
-            name: .libraryDidSync,
-            object: nil,
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDidBecomeActive),
-            name: UIApplication.didBecomeActiveNotification,
-            object: nil,
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleAccessibilityFocus(_:)),
-            name: UIAccessibility.elementFocusedNotification,
-            object: nil,
-        )
         LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
             self?.reconfigureSongCells()
         }
@@ -125,49 +95,8 @@ final class ArtistDetailViewController: MediaDetailViewController {
         }
     }
 
-    @MainActor deinit {
-        NotificationCenter.default.removeObserver(self, name: .libraryDidSync, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIAccessibility.elementFocusedNotification, object: nil)
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        model.setVisible(true)
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        model.setVisible(false)
-    }
-
-    @objc private func handleLibraryDidSync(_ notification: Notification) {
-        model.libraryDidChange(notification.userInfo?[AppNotificationUserInfoKey.libraryChange] as? LibraryChange)
+    override func libraryDidSync() {
         refreshPlaybackRows()
-    }
-
-    @objc private func handleDidBecomeActive() {
-        model.appDidBecomeActive()
-    }
-
-    /// VoiceOver inside the shelves or songs holds updates, so the focused
-    /// element does not move under the listener (UI 8, rule 3).
-    @objc private func handleAccessibilityFocus(_ notification: Notification) {
-        let focused = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? UIView
-        var current: UIView? = focused
-        var isInContent = false
-        while let candidate = current, candidate !== tableView {
-            if candidate is AmSongCell || candidate is AlbumShelfCell {
-                isInContent = true
-                break
-            }
-            current = candidate.superview
-        }
-        if isInContent {
-            model.beginHolding(.accessibilityFocus)
-        } else {
-            model.endHolding(.accessibilityFocus)
-        }
     }
 
     // MARK: - State
@@ -178,7 +107,12 @@ final class ArtistDetailViewController: MediaDetailViewController {
         songsByID = Dictionary(state.artist.songs.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
         title = artist.displayName
         navigationItem.rightBarButtonItem?.menu = buildNavigationMenu()
-        updatePullToRefresh(state)
+        // While a server could know the artist.
+        updatePullToRefresh(
+            canRefresh: state.artist.kind == .artist
+                && !state.artist.reference.key.isEmpty
+                && state.artist.availability != .notConfigured,
+        )
         if previous.songCount != artist.songCount || previous.isInLibrary != artist.isInLibrary || playbackRowsToken == 0 {
             refreshPlaybackRows()
         }
@@ -274,19 +208,6 @@ final class ArtistDetailViewController: MediaDetailViewController {
         else { return }
         snapshot.reconfigureItems([.header])
         dataSource.apply(snapshot, animatingDifferences: false)
-    }
-
-    /// Pull to refresh exists while a server could know the artist (UI 8,
-    /// rule 8).
-    private func updatePullToRefresh(_ state: ArtistPageModel.State) {
-        let canRefresh = state.artist.kind == .artist
-            && !state.artist.reference.key.isEmpty
-            && state.artist.availability != .notConfigured
-        if canRefresh, tableView.refreshControl == nil {
-            tableView.refreshControl = pullToRefresh
-        } else if !canRefresh, tableView.refreshControl != nil, !pullToRefresh.isRefreshing {
-            tableView.refreshControl = nil
-        }
     }
 
     // MARK: - Header
