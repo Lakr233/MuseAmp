@@ -31,14 +31,20 @@ struct DownloadManagerQueueTests {
     @Test
     func `a download the network holds back does not delay the ones after it`() throws {
         let (manager, _) = try makeManager()
-        let trackIDs = (0 ..< 3).map { "held-\($0)" }
+        // Enough tasks that a pick in dictionary order cannot pass by chance.
+        let trackIDs = (0 ..< 40).map { "held-\($0)" }
         for trackID in trackIDs {
             manager.tasks[trackID] = manager.makeTask(from: makeJob(trackID: trackID), artworkURL: nil, state: .waiting)
         }
         allowOnCellular(Array(trackIDs.dropFirst()), in: manager)
 
         #expect(manager.tasks[trackIDs[0]]?.state == .waitingForNetwork)
-        #expect(manager.nextStartableTaskID == trackIDs[1])
+        var started: [String] = []
+        while let next = manager.nextStartableTaskID {
+            started.append(next)
+            manager.tasks[next]?.state = .resolving
+        }
+        #expect(started == Array(trackIDs.dropFirst()))
     }
 
     @Test
