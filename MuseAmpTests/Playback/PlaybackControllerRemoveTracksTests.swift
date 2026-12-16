@@ -158,6 +158,35 @@ struct PlaybackControllerRemoveTracksTests {
         #expect(controller.latestSnapshot.state == .idle)
     }
 
+    @Test
+    func `a song removed from the library leaves the queue without the screen asking`() async throws {
+        let harness = try PlaybackHarness()
+        let controller = harness.controller
+        controller.setUIPublishingSuspended(false)
+        var records: [AudioTrackRecord] = []
+        for index in 0 ..< 3 {
+            let record = makeMockTrack(
+                trackID: "library-\(index)",
+                relativePath: "Artist/Album/library-\(index).m4a",
+                title: "Library \(index)",
+            )
+            try await records.append(harness.sandbox.ingestTrack(record, into: controller.database))
+        }
+        let tracks = records.map { $0.playbackTrack(paths: controller.paths) }
+        let started = await controller.play(tracks: tracks, source: .library)
+        try #require(started)
+        controller.next()
+        #expect(controller.latestSnapshot.history.map(\.id) == [tracks[0].id])
+
+        // As the skipped-songs list does: it removes the song from the
+        // library and never calls the playback controller.
+        controller.database.removeTrack(trackID: tracks[0].id)
+
+        try await waitUntil(controller.latestSnapshot.history.isEmpty)
+        #expect(controller.latestSnapshot.queue.map(\.id) == [tracks[1].id, tracks[2].id])
+        #expect(controller.latestSnapshot.currentTrack?.id == tracks[1].id)
+    }
+
     // MARK: - Helpers
 
     private func makeControllerPlaying(

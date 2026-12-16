@@ -71,6 +71,7 @@ final class PlaybackController {
     nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
     nonisolated(unsafe) var playbackStatusLogTimer: Timer?
     nonisolated(unsafe) var routeChangeObserver: NSObjectProtocol?
+    private var cancellables: Set<AnyCancellable> = []
     /// Interfaces currently showing playback. Snapshots and time updates
     /// are published only while at least one of them is visible. It starts
     /// empty because the process can launch for CarPlay alone, with no app
@@ -130,6 +131,16 @@ final class PlaybackController {
                 self?.handleRouteChange(reason: reason)
             }
         }
+        // Deleting a song from the library deletes its file, so a queue row
+        // left behind plays another song. Every way of deleting reaches the
+        // queue here, including screens that never call this controller.
+        database.databaseManager.events
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in
+                guard case let .tracksChanged(_, _, deleted) = event, !deleted.isEmpty else { return }
+                self?.removeTracksFromQueue(trackIDs: Set(deleted))
+            }
+            .store(in: &cancellables)
         refreshSnapshot()
     }
 
