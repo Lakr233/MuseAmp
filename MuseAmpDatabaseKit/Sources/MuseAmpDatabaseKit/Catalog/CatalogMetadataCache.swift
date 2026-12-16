@@ -118,17 +118,55 @@ public actor CatalogMetadataCache {
     }
 
     /// The album with the stored songs of its track list, in one read.
+    ///
+    /// An album known only from search answers or song pages has no track
+    /// list; the stored songs that name it stand in for one, in disc and
+    /// track order, and fill an empty title, artist and cover. So such an
+    /// album still opens offline with rows and its artist.
     public func storedAlbum(id: String, server: CatalogServerKey) -> CatalogStoredAlbum? {
         withDatabase("storedAlbum", fallback: nil) { db in
             let rows: [CatalogAlbumRow] = try fetch(db, ids: [id], column: CatalogAlbumRow.Properties.albumID.asProperty(), server: server)
-            guard let album = try cachedAlbums(rows, db: db, server: server).first else {
-                return nil
+            let album = try cachedAlbums(rows, db: db, server: server).first
+            let usesOwnList = album.map { !$0.trackIDs.isEmpty || $0.state == .notFound } ?? false
+            let songRows: [CatalogSongRow] = if let album, usesOwnList {
+                try fetch(db, ids: album.trackIDs, column: CatalogSongRow.Properties.songID.asProperty(), server: server)
+            } else {
+                try db.getObjects(
+                    fromTable: CatalogSongRow.tableName,
+                    where: CatalogSongRow.Properties.serverKey == server.rawValue
+                        && CatalogSongRow.Properties.albumID == id
+                        && CatalogSongRow.Properties.state == CatalogEntityState.present.rawValue,
+                )
             }
-            let songRows: [CatalogSongRow] = try fetch(db, ids: album.trackIDs, column: CatalogSongRow.Properties.songID.asProperty(), server: server)
             try touch(db, rows: rows, server: server)
             try touch(db, rows: songRows, server: server)
             let songs = songRows.compactMap(cachedSong).reduce(into: [String: CatalogCachedSong]()) { $0[$1.record.songID] = $1 }
-            return CatalogStoredAlbum(album: album, songs: songs)
+            if let album, usesOwnList {
+                return CatalogStoredAlbum(album: album, songs: songs)
+            }
+            guard album != nil || !songs.isEmpty else {
+                return nil
+            }
+            let ordered = songs.values.map(\.record).sorted {
+                ($0.discNumber ?? 1, $0.trackNumber ?? .max, $0.songID) < ($1.discNumber ?? 1, $1.trackNumber ?? .max, $1.songID)
+            }
+            var record = album?.record ?? CatalogAlbumRecord(albumID: id, title: "", artistName: "")
+            if record.title.isEmpty {
+                record.title = ordered.lazy.compactMap { $0.albumTitle?.nilIfEmpty }.first ?? ""
+            }
+            if record.artistName.isEmpty {
+                record.artistName = AlbumArtistResolver.albumArtistName(albumArtistNames: [], artistNames: ordered.map(\.artistName)) ?? ""
+            }
+            record.coverArtID = record.coverArtID ?? ordered.lazy.compactMap(\.coverArtID).first
+            let standIn = CatalogCachedAlbum(
+                record: record,
+                artistKey: ArtistIdentity.key(for: record.artistName),
+                trackIDs: ordered.map(\.songID),
+                completeness: album?.completeness ?? .stub,
+                state: album?.state ?? .present,
+                fetchedAt: album?.fetchedAt,
+            )
+            return CatalogStoredAlbum(album: standIn, songs: songs)
         }
     }
 
