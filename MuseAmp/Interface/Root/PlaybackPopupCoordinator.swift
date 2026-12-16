@@ -126,6 +126,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
                 lhs.currentTrack == rhs.currentTrack
                     && lhs.state == rhs.state
                     && lhs.upcoming == rhs.upcoming
+                    && lhs.repeatMode == rhs.repeatMode
             }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] snapshot in
@@ -278,7 +279,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
             }
             playPauseItem.image = UIImage(systemName: snapshot.state == .playing ? "pause.fill" : "play.fill")
             playPauseItem.isEnabled = true
-            nextItem.isEnabled = !snapshot.upcoming.isEmpty || snapshot.repeatMode != .off
+            nextItem.isEnabled = NowPlayingContentMapper.isNextAvailable(for: snapshot)
             popupItem.accessibilityProgressLabel = String(localized: "Playback Progress")
             applyProgress(from: snapshot, to: popupItem)
             popupItem.userInfo = [

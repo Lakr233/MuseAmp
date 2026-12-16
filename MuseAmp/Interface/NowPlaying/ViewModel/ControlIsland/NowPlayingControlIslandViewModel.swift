@@ -68,6 +68,13 @@ enum NowPlayingContentMapper {
             || (snapshot.repeatMode == .queue && !snapshot.queue.isEmpty)
     }
 
+    /// Next on the last song with repeat off ends the queue and clears it, so
+    /// every Next button is disabled there. `RemoteCommandManager` applies the
+    /// same rule to the lock screen.
+    nonisolated static func isNextAvailable(for snapshot: PlaybackSnapshot) -> Bool {
+        snapshot.currentTrack != nil && (!snapshot.upcoming.isEmpty || snapshot.repeatMode != .off)
+    }
+
     nonisolated static func routeName(for outputDevice: PlaybackOutputDevice?) -> String {
         outputDevice?.name ?? String(localized: "iPhone")
     }

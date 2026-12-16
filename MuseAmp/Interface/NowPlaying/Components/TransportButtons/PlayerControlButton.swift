@@ -52,6 +52,11 @@ class PlayerControlButton: UIButton {
             pointSize: pointSize,
             weight: .regular,
         )
+        // UIKit draws a disabled symbol in the dark tertiary label color, which
+        // disappears on the artwork background. `setAvailable` dims instead.
+        configuration.imageColorTransformer = UIConfigurationColorTransformer { [weak button] color in
+            button?.isEnabled == false ? .white : color
+        }
         button.configuration = configuration
         button.tintColor = .white
         button.setImage(UIImage(systemName: systemName), for: .normal)
@@ -96,7 +101,7 @@ final class NextPlayerControlButton: PlayerControlButton {
 
     override func bindState() {
         playbackController.$snapshot
-            .map { $0.currentTrack != nil }
+            .map(NowPlayingContentMapper.isNextAvailable(for:))
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] isAvailable in
@@ -119,10 +124,11 @@ final class PlayPausePlayerControlButton: PlayerControlButton {
 
     override func bindState() {
         playbackController.$snapshot
-            .map { NowPlayingContentMapper.isPlaying(for: $0.state) }
-            .removeDuplicates()
+            .map { ($0.currentTrack != nil, NowPlayingContentMapper.isPlaying(for: $0.state)) }
+            .removeDuplicates { $0 == $1 }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] isPlaying in
+            .sink { [weak self] hasTrack, isPlaying in
+                self?.setAvailable(hasTrack)
                 self?.setImage(UIImage(systemName: isPlaying ? "pause.fill" : "play.fill"), for: .normal)
             }
             .store(in: &controlCancellables)

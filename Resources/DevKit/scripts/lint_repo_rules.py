@@ -2036,6 +2036,19 @@ def rule_no_dictionary_order_pick(ctx: RepoContext) -> list[Violation]:
     )
 
 
+def rule_next_availability_single_source(ctx: RepoContext) -> list[Violation]:
+    # Next on the last song with repeat off clears the queue, so every Next
+    # button has to ask the same question (one once ignored repeat modes).
+    mapper = "MuseAmp/Interface/NowPlaying/ViewModel/ControlIsland/NowPlayingControlIslandViewModel.swift"
+    return check_regex_on_swift(
+        ctx,
+        "next-availability-single-source",
+        [p for p in ctx.swift_files(*UI_TARGETS) if p != mapper],
+        re.compile(r"\bupcoming\s*\.\s*isEmpty\b"),
+        "Decide whether Next is available with `NowPlayingContentMapper.isNextAvailable(for:)`, not from `upcoming.isEmpty`.",
+    )
+
+
 RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-swiftui", rule_no_swiftui),
     ("no-carplay-in-backend", rule_no_carplay_in_backend),
@@ -2091,6 +2104,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-legacy-agent-dumps", rule_no_legacy_agent_dumps),
     ("playerkit-single-start-site", rule_playerkit_single_start_site),
     ("no-dictionary-order-pick", rule_no_dictionary_order_pick),
+    ("next-availability-single-source", rule_next_availability_single_source),
 )
 
 RULE_MAP = dict(RULES)
@@ -2485,6 +2499,16 @@ def run_self_test() -> int:
         "dictionary-pick-min-ok",
         "no-dictionary-order-pick",
         {"MuseAmp/A.swift": "let t = tasks.values.min { $0.order < $1.order }\nlet a = items.first\n"},
+        False,
+    )
+    check("next-availability-bad", "next-availability-single-source", {"MuseAmp/Interface/A.swift": "b.isEnabled = !snapshot.upcoming.isEmpty\n"}, True)
+    check(
+        "next-availability-ok",
+        "next-availability-single-source",
+        {
+            "MuseAmp/Interface/A.swift": "let canShuffle = snapshot.upcoming.count > 1\n",
+            "MuseAmp/Interface/NowPlaying/ViewModel/ControlIsland/NowPlayingControlIslandViewModel.swift": "!snapshot.upcoming.isEmpty\n",
+        },
         False,
     )
     check("date-ge-bad", "no-date-ge-le", {"MuseAmpTV/A.swift": "let ok = Date() >= userInteractionDeadline\n"}, True)
