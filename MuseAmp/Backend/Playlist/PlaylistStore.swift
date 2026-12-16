@@ -50,10 +50,10 @@ final class PlaylistStore {
 
     @discardableResult
     func createPlaylist(id: UUID = UUID(), name: String, coverImageData: Data? = nil) -> Playlist {
-        reload()
         // importLegacyPlaylists is a destructive upsert that would wipe the
         // entries of an existing playlist with the same ID; creating must
         // never do that.
+        reload(ids: [id])
         if let existing = playlist(for: id) {
             return existing
         }
@@ -73,100 +73,110 @@ final class PlaylistStore {
             coverImageData: coverImageData,
             entries: entries,
         )
-        performMutation(action: "importPlaylist id=\(id.uuidString)") {
+        performMutation(action: "importPlaylist id=\(id.uuidString)", playlistIDs: [id]) {
             _ = try send(.importLegacyPlaylists([candidate]))
         }
         return playlist(for: id) ?? candidate
     }
 
     func deletePlaylist(id: UUID) {
-        performMutation(action: "deletePlaylist id=\(id.uuidString)") {
-            _ = try send(.deletePlaylist(id: id))
-        }
+        deletePlaylists(ids: [id])
     }
 
+    /// Deletes the playlists in one transaction.
     func deletePlaylists(ids: [UUID]) {
-        performMutation(action: "deletePlaylists count=\(ids.count)") {
-            for id in ids {
-                _ = try send(.deletePlaylist(id: id))
-            }
+        guard !ids.isEmpty else {
+            return
+        }
+        performMutation(action: "deletePlaylists count=\(ids.count)", playlistIDs: Set(ids)) {
+            _ = try send(.deletePlaylists(ids: Set(ids)))
         }
     }
 
     func renamePlaylist(id: UUID, name: String) {
-        performMutation(action: "renamePlaylist id=\(id.uuidString)") {
+        performMutation(action: "renamePlaylist id=\(id.uuidString)", playlistIDs: [id]) {
             _ = try send(.renamePlaylist(id: id, name: name))
         }
     }
 
     func updateCover(id: UUID, imageData: Data?) {
-        performMutation(action: "updateCover id=\(id.uuidString)") {
+        performMutation(action: "updateCover id=\(id.uuidString)", playlistIDs: [id]) {
             _ = try send(.updatePlaylistCover(id: id, imageData: imageData))
         }
     }
 
     @discardableResult
     func addSong(_ song: PlaylistEntry, to playlistID: UUID) -> Bool {
-        let previousPlaylists = playlists
-        performMutation(action: "addSong trackID=\(song.trackID) playlistID=\(playlistID.uuidString)") {
-            _ = try send(.addPlaylistEntry(song.withFreshEntryID(), playlistID: playlistID))
-        }
-        return playlists != previousPlaylists
+        addSongs([song], to: playlistID)
     }
 
-    func updateLyrics(_ lyrics: String, trackID: String, playlistID: UUID) {
-        performMutation(action: "updateLyrics trackID=\(trackID) playlistID=\(playlistID.uuidString)") {
-            _ = try send(.updateEntryLyrics(lyrics: lyrics, trackID: trackID, playlistID: playlistID))
+    /// Appends the songs in one transaction, each under a new entry ID.
+    /// Returns whether the playlist changed.
+    @discardableResult
+    func addSongs(_ songs: [PlaylistEntry], to playlistID: UUID) -> Bool {
+        guard !songs.isEmpty else {
+            return false
         }
+        let previousPlaylists = playlists
+        performMutation(
+            action: "addSongs count=\(songs.count) playlistID=\(playlistID.uuidString)",
+            playlistIDs: [playlistID],
+        ) {
+            _ = try send(.addPlaylistEntries(songs.map { $0.withFreshEntryID() }, playlistID: playlistID))
+        }
+        return playlists != previousPlaylists
     }
 
     func removeSong(at songIndex: Int, from playlistID: UUID) {
         performMutation(
             action: "removeSong index=\(songIndex) playlistID=\(playlistID.uuidString)",
+            playlistIDs: [playlistID],
             pruneLikedPlaylistIfNeededFor: playlistID,
         ) {
             _ = try send(.removePlaylistEntry(index: songIndex, playlistID: playlistID))
         }
     }
 
-    func refreshSongs(in playlistID: UUID, using apiClient: APIClient) async -> Int {
-        reload()
+    /// Removes one entry by its ID, so a stale index cannot remove the wrong
+    /// song.
+    func removeSong(entryID: String, from playlistID: UUID) {
+        performMutation(
+            action: "removeSong entryID=\(entryID) playlistID=\(playlistID.uuidString)",
+            playlistIDs: [playlistID],
+            pruneLikedPlaylistIfNeededFor: playlistID,
+        ) {
+            _ = try send(.removePlaylistEntries(entryIDs: [entryID], playlistID: playlistID))
+        }
+    }
+
+    /// Refreshes the playlist's songs from `fetchSongs`, which answers fresh
+    /// server songs by ID (the library resolver: bounded, shared requests,
+    /// answers recorded). Songs without an answer keep their entry.
+    func refreshSongs(
+        in playlistID: UUID,
+        fetchSongs: ([String]) async -> [String: CatalogSong],
+    ) async -> Int {
+        reload(ids: [playlistID])
         guard let currentPlaylist = playlist(for: playlistID), !currentPlaylist.songs.isEmpty else {
             return 0
         }
 
-        let songs = currentPlaylist.songs
-        let fetched: [String: PlaylistEntry] = await withTaskGroup(of: (String, PlaylistEntry?).self) { group in
-            for entry in songs {
-                group.addTask {
-                    guard let catalogSong = try? await apiClient.song(id: entry.trackID) else {
-                        return (entry.trackID, nil)
-                    }
-                    let refreshed = PlaylistEntry(
-                        trackID: catalogSong.id,
-                        title: catalogSong.attributes.name,
-                        artistName: catalogSong.attributes.artistName,
-                        albumID: catalogSong.relationships?.albums?.data.first?.id,
-                        albumTitle: catalogSong.attributes.albumName,
-                        artworkURL: catalogSong.attributes.artwork?.url,
-                        durationMillis: catalogSong.attributes.durationInMillis,
-                        trackNumber: catalogSong.attributes.trackNumber,
-                    )
-                    return (entry.trackID, refreshed)
-                }
-            }
-
-            var results: [String: PlaylistEntry] = [:]
-            for await (trackID, refreshed) in group {
-                if let refreshed {
-                    results[trackID] = refreshed
-                }
-            }
-            return results
+        let answers = await fetchSongs(currentPlaylist.songs.map(\.trackID))
+        let fetched: [String: PlaylistEntry] = answers.mapValues { catalogSong in
+            PlaylistEntry(
+                trackID: catalogSong.id,
+                title: catalogSong.attributes.name,
+                artistName: catalogSong.attributes.artistName,
+                albumID: catalogSong.relationships?.albums?.data.first?.id,
+                albumTitle: catalogSong.attributes.albumName,
+                artworkURL: catalogSong.attributes.artwork?.url,
+                durationMillis: catalogSong.attributes.durationInMillis,
+                trackNumber: catalogSong.attributes.trackNumber,
+            )
         }
 
         var updatedCount = 0
-        reload()
+        reload(ids: [playlistID])
         guard var latestPlaylist = playlist(for: playlistID) else {
             return 0
         }
@@ -174,28 +184,20 @@ final class PlaylistStore {
             guard let refreshed = fetched[existing.trackID] else {
                 continue
             }
-            let merged = PlaylistEntry(
-                entryID: existing.entryID,
-                trackID: existing.trackID,
-                title: refreshed.title,
-                artistName: refreshed.artistName,
-                albumID: refreshed.albumID ?? existing.albumID,
-                albumTitle: refreshed.albumTitle ?? existing.albumTitle,
-                artworkURL: refreshed.artworkURL,
-                durationMillis: refreshed.durationMillis ?? existing.durationMillis,
-                trackNumber: refreshed.trackNumber ?? existing.trackNumber,
-                lyrics: existing.lyrics,
-            )
+            let merged = Self.mergeRefreshedEntry(existing: existing, refreshed: refreshed)
             guard merged != existing else { continue }
             latestPlaylist.songs[index] = merged
             updatedCount += 1
         }
 
         if updatedCount > 0 {
-            let saved = performMutation(action: "refreshSongs playlistID=\(playlistID.uuidString)") {
-                // Single transactional replace: clear + per-entry re-add would
-                // permanently drop the tail of the playlist on a mid-loop failure.
-                _ = try send(.importLegacyPlaylists([latestPlaylist]))
+            let saved = performMutation(
+                action: "refreshSongs playlistID=\(playlistID.uuidString)",
+                playlistIDs: [playlistID],
+            ) {
+                // One transaction that updates only the changed rows; entries
+                // added or removed meanwhile are kept as the list says.
+                _ = try send(.replacePlaylistEntries(latestPlaylist.songs, playlistID: playlistID))
             }
             guard saved else { return 0 }
         }
@@ -210,8 +212,19 @@ final class PlaylistStore {
     func moveSong(in playlistID: UUID, from source: Int, to destination: Int) {
         performMutation(
             action: "moveSong playlistID=\(playlistID.uuidString) source=\(source) destination=\(destination)",
+            playlistIDs: [playlistID],
         ) {
             _ = try send(.movePlaylistEntry(playlistID: playlistID, from: source, to: destination))
+        }
+    }
+
+    /// Moves one entry, found by its ID, to `destination`.
+    func moveSong(entryID: String, in playlistID: UUID, to destination: Int) {
+        performMutation(
+            action: "moveSong playlistID=\(playlistID.uuidString) entryID=\(entryID) destination=\(destination)",
+            playlistIDs: [playlistID],
+        ) {
+            _ = try send(.movePlaylistEntryByID(entryID: entryID, toIndex: destination, playlistID: playlistID))
         }
     }
 
@@ -236,6 +249,7 @@ final class PlaylistStore {
         }
         performMutation(
             action: "clearSongs playlistID=\(playlistID.uuidString)",
+            playlistIDs: [playlistID],
             pruneLikedPlaylistIfNeededFor: playlistID,
         ) {
             _ = try send(.clearPlaylistEntries(playlistID: playlistID))
@@ -246,9 +260,7 @@ final class PlaylistStore {
         guard let source = playlist(for: sourceID), !source.songs.isEmpty else {
             return
         }
-        for song in source.songs {
-            _ = addSong(song, to: targetID)
-        }
+        addSongs(source.songs, to: targetID)
     }
 
     /// Appends `songs` to the target playlist in a single transactional write,
@@ -258,8 +270,8 @@ final class PlaylistStore {
         _ songs: [PlaylistEntry],
         into playlistID: UUID,
     ) -> (added: Int, skippedDuplicates: Int) {
-        reload()
-        guard var playlist = playlist(for: playlistID) else { return (0, 0) }
+        reload(ids: [playlistID])
+        guard let playlist = playlist(for: playlistID) else { return (0, 0) }
 
         var seen = Set(playlist.songs.map(\.trackID))
         let appended = songs.compactMap { song -> PlaylistEntry? in
@@ -268,11 +280,13 @@ final class PlaylistStore {
         let skipped = songs.count - appended.count
         guard !appended.isEmpty else { return (0, skipped) }
 
-        playlist.songs += appended
-        let saved = performMutation(action: "mergeSongsSkippingDuplicates playlistID=\(playlistID.uuidString)") {
-            // Single transactional replace: per-entry adds would leave the
-            // target partially merged on a mid-loop failure.
-            _ = try send(.importLegacyPlaylists([playlist]))
+        let saved = performMutation(
+            action: "mergeSongsSkippingDuplicates playlistID=\(playlistID.uuidString)",
+            playlistIDs: [playlistID],
+        ) {
+            // One transactional append: per-entry adds would leave the target
+            // partially merged on a mid-loop failure.
+            _ = try send(.addPlaylistEntries(appended, playlistID: playlistID))
         }
         guard saved else { return (0, skipped) }
         AppLog.info(self, "mergeSongsSkippingDuplicates playlistID=\(playlistID.uuidString) added=\(appended.count) skipped=\(skipped)")
@@ -287,19 +301,21 @@ final class PlaylistStore {
 
     @discardableResult
     func removeDuplicateSongs(in playlistID: UUID) -> Int {
-        reload()
-        guard var playlist = playlist(for: playlistID) else { return 0 }
+        reload(ids: [playlistID])
+        guard let playlist = playlist(for: playlistID) else { return 0 }
 
         var seen: Set<String> = []
-        let dedupedSongs = playlist.songs.filter { seen.insert($0.trackID).inserted }
-        let removedCount = playlist.songs.count - dedupedSongs.count
+        let duplicateEntryIDs = Set(playlist.songs.filter { !seen.insert($0.trackID).inserted }.map(\.entryID))
+        let removedCount = duplicateEntryIDs.count
         guard removedCount > 0 else { return 0 }
 
-        playlist.songs = dedupedSongs
-        let saved = performMutation(action: "removeDuplicateSongs playlistID=\(playlistID.uuidString)") {
-            // Single transactional replace: removing entries one by one would
-            // leave the playlist partially deduplicated on a mid-loop failure.
-            _ = try send(.importLegacyPlaylists([playlist]))
+        let saved = performMutation(
+            action: "removeDuplicateSongs playlistID=\(playlistID.uuidString)",
+            playlistIDs: [playlistID],
+        ) {
+            // One transaction: removing entries one by one would leave the
+            // playlist partially deduplicated on a mid-loop failure.
+            _ = try send(.removePlaylistEntries(entryIDs: duplicateEntryIDs, playlistID: playlistID))
         }
         guard saved else { return 0 }
         AppLog.info(self, "removeDuplicateSongs playlistID=\(playlistID.uuidString) removed=\(removedCount)")
@@ -339,12 +355,57 @@ final class PlaylistStore {
         }
     }
 
+    /// Re-reads only these playlists and keeps the list ordered like
+    /// `fetchPlaylists()` (most recently updated first). A playlist that no
+    /// longer exists is dropped.
+    func reload(ids: Set<UUID>) {
+        guard !ids.isEmpty else {
+            return
+        }
+        var updated = playlists.filter { !ids.contains($0.id) }
+        do {
+            for id in ids {
+                if let playlist = try databaseManager.fetchPlaylist(id: id) {
+                    updated.append(playlist)
+                }
+            }
+        } catch {
+            AppLog.error(self, "reload(ids:) failed count=\(ids.count): \(error)")
+            return
+        }
+        playlists = updated.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
     func removeSong(trackID: String, from playlistID: UUID) {
-        guard let songIndex = playlist(for: playlistID)?.songs.firstIndex(where: { $0.trackID == trackID })
+        guard let entryID = playlist(for: playlistID)?.songs.first(where: { $0.trackID == trackID })?.entryID
         else {
             return
         }
-        removeSong(at: songIndex, from: playlistID)
+        removeSong(entryID: entryID, from: playlistID)
+    }
+
+    /// The refreshed catalog data for an entry. A field the catalog left empty
+    /// keeps the stored value, so a partial answer never blanks a title,
+    /// artist or artwork.
+    nonisolated static func mergeRefreshedEntry(existing: PlaylistEntry, refreshed: PlaylistEntry) -> PlaylistEntry {
+        PlaylistEntry(
+            entryID: existing.entryID,
+            trackID: existing.trackID,
+            title: refreshed.title.nonEmpty ?? existing.title,
+            artistName: refreshed.artistName.nonEmpty ?? existing.artistName,
+            albumID: refreshed.albumID?.nonEmpty ?? existing.albumID,
+            albumTitle: refreshed.albumTitle?.nonEmpty ?? existing.albumTitle,
+            artworkURL: refreshed.artworkURL?.nonEmpty ?? existing.artworkURL,
+            durationMillis: refreshed.durationMillis ?? existing.durationMillis,
+            trackNumber: refreshed.trackNumber ?? existing.trackNumber,
+            lyrics: existing.lyrics,
+        )
+    }
+}
+
+private nonisolated extension String {
+    var nonEmpty: String? {
+        trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self
     }
 }
 

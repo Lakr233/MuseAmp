@@ -32,9 +32,8 @@ struct SearchIntegrationTests {
             relationships: nil,
         )
         let vc = AlbumDetailViewController(
-            album: album,
+            reference: AlbumReference(album: album, highlightSongIDs: ["song-5"]),
             environment: sandbox.makeEnvironment(),
-            highlightSongs: ["song-5"],
         )
         vc.loadViewIfNeeded()
 
@@ -57,7 +56,7 @@ struct SearchIntegrationTests {
             ),
             relationships: nil,
         )
-        let vc = AlbumDetailViewController(album: album, environment: sandbox.makeEnvironment())
+        let vc = AlbumDetailViewController(reference: AlbumReference(album: album), environment: sandbox.makeEnvironment())
         vc.loadViewIfNeeded()
 
         #expect(vc.view.accessibilityIdentifier == "detail.album")
@@ -80,7 +79,7 @@ struct SearchIntegrationTests {
             ),
             relationships: nil,
         )
-        let vc = AlbumDetailViewController(album: album, environment: sandbox.makeEnvironment())
+        let vc = AlbumDetailViewController(reference: AlbumReference(album: album), environment: sandbox.makeEnvironment())
         vc.loadViewIfNeeded()
 
         #expect(vc.view.accessibilityIdentifier == "detail.album")

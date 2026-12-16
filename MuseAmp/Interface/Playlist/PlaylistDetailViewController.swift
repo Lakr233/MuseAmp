@@ -416,14 +416,17 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
     }
 
     override func tableView(_: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
-        guard let sourceItem = itemIdentifier(for: sourceIndexPath), case .song = sourceItem else { return }
+        guard let sourceItem = itemIdentifier(for: sourceIndexPath),
+              case let .song(entryID, _) = sourceItem
+        else { return }
         let tracksSnapshot = snapshot().itemIdentifiers(inSection: .tracks)
         guard let sourceTrackIndex = tracksSnapshot.firstIndex(of: sourceItem) else { return }
 
         let destTrackIndex = itemIdentifier(for: destinationIndexPath).flatMap { tracksSnapshot.firstIndex(of: $0) }
             ?? max(tracksSnapshot.count - 1, 0)
         AppLog.info("PlaylistDetailViewController", "moveSong from=\(sourceTrackIndex) to=\(destTrackIndex) playlistID=\(playlistID)")
-        store.moveSong(in: playlistID, from: sourceTrackIndex, to: destTrackIndex)
+        // By entry ID: a stale row index can never move the wrong song.
+        store.moveSong(entryID: entryID, in: playlistID, to: destTrackIndex)
     }
 
     override func tableView(

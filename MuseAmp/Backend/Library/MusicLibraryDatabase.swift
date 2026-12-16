@@ -49,8 +49,9 @@ final nonisolated class MusicLibraryDatabase: @unchecked Sendable {
         }
     }
 
-    func allTrackRelativePaths() throws -> [String: String] {
-        try databaseManager.allTrackRelativePaths()
+    /// `relative_path` for these track IDs; IDs without a row are absent.
+    func relativePaths(forTrackIDs trackIDs: some Collection<String>) throws -> [String: String] {
+        try databaseManager.relativePaths(forTrackIDs: trackIDs)
     }
 
     func searchTracks(query: String) throws -> [AudioTrackRecord] {
@@ -94,13 +95,21 @@ final nonisolated class MusicLibraryDatabase: @unchecked Sendable {
     }
 
     func removeTracks(_ tracks: [AudioTrackRecord]) {
-        guard !tracks.isEmpty else {
+        removeTracks(trackIDs: tracks.map(\.trackID))
+    }
+
+    /// Removes the tracks in one command: one transaction for the rows and
+    /// one library change for the whole selection.
+    func removeTracks(trackIDs: [String]) {
+        guard !trackIDs.isEmpty else {
             return
         }
 
-        AppLog.info(self, "removeTracks count=\(tracks.count)")
-        for track in tracks {
-            removeTrack(trackID: track.trackID)
+        AppLog.info(self, "removeTracks count=\(trackIDs.count)")
+        do {
+            _ = try databaseManager.sendSynchronously(.removeTracks(trackIDs: trackIDs))
+        } catch {
+            AppLog.error(self, "removeTracks failed count=\(trackIDs.count) error=\(error)")
         }
     }
 
@@ -131,8 +140,7 @@ final nonisolated class MusicLibraryDatabase: @unchecked Sendable {
     }
 
     func removeAllStoredSongs() async throws {
-        for track in try allTracks() {
-            _ = try databaseManager.sendSynchronously(.removeTrack(trackID: track.trackID))
-        }
+        let trackIDs = try Array(databaseManager.allTrackRelativePaths().keys)
+        _ = try databaseManager.sendSynchronously(.removeTracks(trackIDs: trackIDs))
     }
 }

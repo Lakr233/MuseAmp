@@ -236,7 +236,7 @@ final class CarPlayLibraryProvider {
 
     private func album(id: String) -> AlbumGroup? {
         readLibrary("album lookup albumID=\(id)", fallback: nil) {
-            try environment.libraryDatabase.allAlbums().first { $0.albumID == id }
+            try environment.databaseManager.album(albumID: id)
         }
     }
 

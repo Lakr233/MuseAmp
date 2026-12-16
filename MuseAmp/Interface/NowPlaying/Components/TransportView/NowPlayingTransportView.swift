@@ -177,25 +177,25 @@ class NowPlayingTransportView: UIView {
             return
         }
 
-        ownerViewController.popupPresentationContainer?.closePopup(animated: true)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        // Push once the popup has closed, instead of after a fixed delay.
+        let pushAlbum = { [weak mainController] in
+            guard let mainController else { return }
             let navigationController: UINavigationController? = if mainController.currentLayoutMode == .compact {
                 mainController.compactTabBarController.selectedViewController as? UINavigationController
             } else {
                 mainController.activeContentNavigationController
             }
             guard let navigationController else { return }
-            let helper = AlbumNavigationHelper(
+            LibraryNavigator.open(
+                .album(AlbumReference(playbackTrack: track)),
+                in: navigationController,
                 environment: mainController.environment,
-                viewController: navigationController.topViewController,
-            )
-            helper.pushAlbumDetail(
-                songID: track.id,
-                albumID: track.albumID,
-                albumName: track.albumName ?? "",
-                artistName: track.artistName,
             )
         }
+        guard let container = ownerViewController.popupPresentationContainer else {
+            pushAlbum()
+            return
+        }
+        container.closePopup(animated: true, completion: pushAlbum)
     }
 }

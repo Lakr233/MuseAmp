@@ -62,7 +62,7 @@ extension SongsViewController {
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
                 showInAlbum: { [weak self] in
-                    self?.menus.albumNavigation.pushAlbumDetail(songID: track.trackID, albumID: track.albumID)
+                    self?.menus.navigator.open(.album(AlbumReference(track: track)))
                 },
                 exportItems: { [weak self] in
                     guard let self else { return [] }

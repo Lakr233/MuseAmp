@@ -12,19 +12,19 @@ import MuseAmpDatabaseKit
 import UIKit
 
 extension PlaylistStore {
+    /// Follows playlist writes made elsewhere (sync, import, another
+    /// store): one re-read of the touched playlists per coalesced batch. The
+    /// store's own writes were already re-read, so they post nothing twice.
     func bindDatabaseEvents() {
-        databaseManager.events
+        databaseManager.changes
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] event in
-                guard case .playlistsChanged = event else {
-                    return
-                }
-                guard let self else {
+            .sink { [weak self] change in
+                guard let self, !change.playlistIDs.isEmpty else {
                     return
                 }
                 let previousPlaylists = playlists
-                reload()
-                notifyIfNeeded(previousPlaylists: previousPlaylists)
+                reload(ids: change.playlistIDs)
+                notifyIfNeeded(previousPlaylists: previousPlaylists, playlistIDs: change.playlistIDs)
             }
             .store(in: &cancellables)
     }
@@ -98,20 +98,26 @@ extension PlaylistStore {
                 )
             }
         }
-        reload()
-        notifyIfNeeded(previousPlaylists: previousPlaylists)
+        reload(ids: [playlist.id])
+        notifyIfNeeded(previousPlaylists: previousPlaylists, playlistIDs: [playlist.id])
     }
 
-    func notifyIfNeeded(previousPlaylists: [Playlist]) {
+    /// Posts `playlistsDidChange` only when the list differs; `playlistIDs`
+    /// (when known) travel in the user info.
+    func notifyIfNeeded(previousPlaylists: [Playlist], playlistIDs: Set<UUID>? = nil) {
         guard playlists != previousPlaylists else {
             return
         }
-        NotificationCenter.default.post(name: .playlistsDidChange, object: self)
+        let userInfo = playlistIDs.map { [AppNotificationUserInfoKey.playlistIDs: Array($0)] }
+        NotificationCenter.default.post(name: .playlistsDidChange, object: self, userInfo: userInfo)
     }
 
+    /// Runs one write, then re-reads the playlists it touched (`playlistIDs`;
+    /// nil re-reads every playlist) and posts at most one notification.
     @discardableResult
     func performMutation(
         action: String,
+        playlistIDs: Set<UUID>? = nil,
         pruneLikedPlaylistIfNeededFor playlistID: UUID? = nil,
         operation: () throws -> Void,
     ) -> Bool {
@@ -123,20 +129,24 @@ extension PlaylistStore {
         } catch {
             AppLog.error(self, "\(action) failed error=\(error)")
         }
-        reload()
+        if let playlistIDs {
+            reload(ids: playlistIDs)
+        } else {
+            reload()
+        }
 
         if playlistID == Playlist.likedSongsPlaylistID,
            likedSongsPlaylist()?.songs.isEmpty == true
         {
             do {
-                _ = try send(.deletePlaylist(id: Playlist.likedSongsPlaylistID))
+                _ = try send(.deletePlaylists(ids: [Playlist.likedSongsPlaylistID]))
             } catch {
                 AppLog.error(self, "performMutation prune liked playlist failed error=\(error)")
             }
-            reload()
+            reload(ids: [Playlist.likedSongsPlaylistID])
         }
 
-        notifyIfNeeded(previousPlaylists: previousPlaylists)
+        notifyIfNeeded(previousPlaylists: previousPlaylists, playlistIDs: playlistIDs)
         return succeeded
     }
 

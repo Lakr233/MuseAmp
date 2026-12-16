@@ -134,7 +134,12 @@ normalize_log() {
         s{^[^\n]*Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named com\.appl(?=[0-9]{4}-[0-9]{2}-[0-9]{2})}{}gm;
         next if m{Metal\.xctoolchain/usr/lib/swift/maccatalyst};
         next if m{CoreData: error: Failed to create NSXPCConnection};
+        # The test host reaching for the Contacts store on a Mac where contactsd is unreachable (headless workers).
+        next if m{CoreData: error: (?:Unable to create token NSXPCConnection|NSXPCStoreConnectionManager failed to initialize any connections).*(?:com\.apple\.contactsd|AddressBook)};
         next if m{connection to service named com\.apple\.linkd\.autoShortcut};
+        # SwiftPM falls back to a direct fetch when two fetches race on its shared repository cache
+        # (for example "commit-graph-chain.lock" vanishing mid-copy). A real failure still prints its own error line.
+        next if m{^skipping cache due to an error: };
         print;
     ' "$1" >"$2"
 }

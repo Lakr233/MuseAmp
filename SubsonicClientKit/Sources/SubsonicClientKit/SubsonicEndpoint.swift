@@ -41,6 +41,7 @@ enum SubsonicEndpoint: Sendable {
     case ping
     case search(query: String, type: SearchType, limit: Int, offset: Int)
     case album(id: String)
+    case artist(id: String)
     case song(id: String)
     case lyrics(id: String)
     case stream(id: String)
@@ -57,6 +58,8 @@ enum SubsonicEndpoint: Sendable {
             "search:\(type.rawValue):\(query):\(limit):\(offset)"
         case let .album(id):
             "album:\(id)"
+        case let .artist(id):
+            "artist:\(id)"
         case let .song(id):
             "song:\(id)"
         case let .lyrics(id):
@@ -98,6 +101,8 @@ private extension SubsonicEndpoint {
             "search3"
         case .album:
             "getAlbum"
+        case .artist:
+            "getArtist"
         case .song:
             "getSong"
         case .lyrics:
@@ -137,7 +142,7 @@ private extension SubsonicEndpoint {
             ] + [SearchType.song, .album, .artist]
                 .filter { $0 != type }
                 .map { URLQueryItem(name: "\($0.rawValue)Count", value: "0") }
-        case let .album(id), let .song(id), let .lyrics(id), let .stream(id), let .coverArt(id):
+        case let .album(id), let .artist(id), let .song(id), let .lyrics(id), let .stream(id), let .coverArt(id):
             [URLQueryItem(name: "id", value: id)]
         }
     }

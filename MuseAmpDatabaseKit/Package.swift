@@ -39,6 +39,7 @@ let package = Package(
             name: "MuseAmpDatabaseKitTests",
             dependencies: [
                 "MuseAmpDatabaseKit",
+                .product(name: "WCDBSwift", package: "wcdb-spm-prebuilt"),
             ],
         ),
     ],

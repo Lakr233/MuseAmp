@@ -55,7 +55,7 @@ struct SidebarNavigationTests {
         mainController.selectDestination(.albums)
         let albums = mainController.contentNavigationController(for: .albums)
         albums.pushViewController(
-            AlbumDetailViewController(album: makeAlbum(id: "al-1"), environment: environment),
+            makeAlbumPage(id: "al-1", environment: environment),
             animated: false,
         )
 
@@ -73,7 +73,7 @@ struct SidebarNavigationTests {
         mainController.selectDestination(.albums)
         let albums = mainController.contentNavigationController(for: .albums)
         albums.pushViewController(
-            AlbumDetailViewController(album: makeAlbum(id: "al-1"), environment: environment),
+            makeAlbumPage(id: "al-1", environment: environment),
             animated: false,
         )
 
@@ -124,6 +124,11 @@ private func makeAlbum(id: String) -> CatalogAlbum {
         attributes: CatalogAlbumAttributes(artistName: "Artist", name: "Album \(id)"),
         relationships: nil,
     )
+}
+
+@MainActor
+private func makeAlbumPage(id: String, environment: AppEnvironment) -> AlbumDetailViewController {
+    AlbumDetailViewController(reference: AlbumReference(album: makeAlbum(id: id)), environment: environment)
 }
 
 private func makePlaylist(name: String, updatedAt: Date) -> MuseAmpDatabaseKit.Playlist {

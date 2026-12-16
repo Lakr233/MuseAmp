@@ -17,6 +17,10 @@ final class AppEnvironment {
     let metadataReader: EmbeddedMetadataReader
     let lyricsCacheStore: LyricsCacheStore
     let networkMonitor: NetworkMonitor
+    /// Offline versus unreachable, shared by album pages and search.
+    let serverAvailability: ServerAvailabilityMonitor
+    /// Every album page reads through it: library, stored data, server.
+    let libraryResolver: LibraryResolver
     let playlistStore: PlaylistStore
     let downloadStore: DownloadStore
     let downloadManager: DownloadManager
@@ -31,6 +35,8 @@ final class AppEnvironment {
     let screenAwakeCoordinator: ScreenAwakeCoordinator
 
     private var cancellables: Set<AnyCancellable> = []
+    /// Serial, so title refreshes for consecutive batches never overlap.
+    private let titleRefreshQueue = DispatchQueue(label: "wiki.qaq.MuseAmp.title-sanitizer-refresh", qos: .utility)
 
     convenience init(
         apiBaseURL: URL = AppPreferences.defaultAPIBaseURL,
@@ -63,6 +69,18 @@ final class AppEnvironment {
         playlistStore = PlaylistStore(database: libraryDatabase)
         downloadStore = DownloadStore(database: libraryDatabase, paths: paths)
         networkMonitor = NetworkMonitor()
+        let catalogClient = apiClient
+        let serverAvailability = ServerAvailabilityMonitor(
+            network: networkMonitor,
+            hasConfiguredServer: { catalogClient.hasConfiguredServer },
+        )
+        self.serverAvailability = serverAvailability
+        libraryResolver = LibraryResolver(
+            database: databaseManager,
+            catalog: databaseManager.catalogCache,
+            apiClient: catalogClient,
+            availability: serverAvailability,
+        )
         let screenAwakeCoordinator = ScreenAwakeCoordinator()
         self.screenAwakeCoordinator = screenAwakeCoordinator
         downloadManager = DownloadManager(
@@ -108,7 +126,7 @@ final class AppEnvironment {
         )
 
         refreshTrackTitleSanitizer()
-        observeDatabaseEvents()
+        observeLibraryChanges()
     }
 
     func makeSyncTransferSession() -> SyncTransferSession {
@@ -121,36 +139,54 @@ final class AppEnvironment {
         )
     }
 
+    /// Refreshes the title sanitizer from every stored title, synchronously.
+    /// Runs once at launch; later refreshes follow library changes off the
+    /// main thread.
     func refreshTrackTitleSanitizer() {
+        Self.refreshTrackTitleSanitizer(using: databaseManager)
+    }
+
+    private nonisolated static func refreshTrackTitleSanitizer(using databaseManager: DatabaseManager) {
         do {
-            try TrackTitleSanitizer.refresh(titles: libraryDatabase.allTracks().map(\.title))
+            try TrackTitleSanitizer.refresh(titles: databaseManager.allTrackTitles())
         } catch {
-            AppLog.error(self, "refreshTrackTitleSanitizer failed error=\(error)")
+            AppLog.error("AppEnvironment", "refreshTrackTitleSanitizer failed error=\(error)")
         }
     }
 
-    private func observeDatabaseEvents() {
-        databaseManager.events
+    /// One notification per coalesced batch instead of one per write.
+    private func observeLibraryChanges() {
+        databaseManager.changes
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] event in
-                self?.handleDatabaseEvent(event)
+            .sink { [weak self] change in
+                self?.handleLibraryChange(change)
             }
             .store(in: &cancellables)
     }
 
-    private func handleDatabaseEvent(_ event: LibraryEvent) {
-        switch event {
-        case .indexRebuildFinished, .tracksChanged:
-            refreshTrackTitleSanitizer()
-            NotificationCenter.default.post(name: .libraryDidSync, object: nil)
-        case let .artworkCacheChanged(trackIDs):
+    private func handleLibraryChange(_ change: LibraryChange) {
+        if !change.artworkTrackIDs.isEmpty {
             NotificationCenter.default.post(
                 name: .artworkDidUpdate,
                 object: nil,
-                userInfo: [AppNotificationUserInfoKey.trackIDs: Array(trackIDs)],
+                userInfo: [AppNotificationUserInfoKey.trackIDs: Array(change.artworkTrackIDs)],
             )
-        default:
-            break
+        }
+        guard change.touchesTracks || change.isFullReload else {
+            return
+        }
+        // Titles are refreshed before screens hear about the change, so a
+        // reload already sanitizes new titles.
+        let databaseManager = databaseManager
+        titleRefreshQueue.async {
+            Self.refreshTrackTitleSanitizer(using: databaseManager)
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .libraryDidSync,
+                    object: nil,
+                    userInfo: [AppNotificationUserInfoKey.libraryChange: change],
+                )
+            }
         }
     }
 }

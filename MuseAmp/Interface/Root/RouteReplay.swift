@@ -80,6 +80,15 @@ enum RouteReplay {
     }
 }
 
+/// A page whose rows arrive after its first layout, such as an album page
+/// reading the library. Its scroll position is restored only once it is
+/// ready: before that, a position below the header would be clamped to the
+/// short content and lost.
+@MainActor
+protocol ScrollRestoreReadiness: AnyObject {
+    var isReadyForScrollRestore: Bool { get }
+}
+
 /// Reads how far a page is scrolled, and scrolls a page back there once it
 /// is on screen and its rows are loaded.
 @MainActor
@@ -204,7 +213,7 @@ final class ScrollRestoreProbe: UIView {
             finish()
             return
         }
-        // Not laid out yet, or its rows have not arrived.
+        // Not laid out yet.
         guard let scrollView = owner.primaryScrollView else {
             scheduleAttempt(after: Self.retryInterval)
             return
@@ -213,7 +222,11 @@ final class ScrollRestoreProbe: UIView {
             finish()
             return
         }
-        guard let target = ScrollPositionKeeper.targetOffset(for: position, in: scrollView) else {
+        // The page is still loading, or the rows the position needs are
+        // not there yet.
+        guard (owner as? ScrollRestoreReadiness)?.isReadyForScrollRestore ?? true,
+              let target = ScrollPositionKeeper.targetOffset(for: position, in: scrollView)
+        else {
             scheduleAttempt(after: Self.retryInterval)
             return
         }

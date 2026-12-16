@@ -5,7 +5,7 @@
 //  Created by @Lakr233 on 2026/12/16.
 //
 
-import SubsonicClientKit
+import MuseAmpDatabaseKit
 import UIKit
 
 /// The two halves of every `LibraryRoute` case: reading the value off a
@@ -17,7 +17,7 @@ enum LibraryRoutePages {
     static func route(of page: UIViewController) -> LibraryRoute? {
         switch page {
         case let albumPage as AlbumDetailViewController:
-            albumRoute(of: albumPage).map(LibraryRoute.album)
+            albumReference(of: albumPage).map(LibraryRoute.album)
         case let playlistPage as PlaylistDetailViewController:
             .playlist(playlistPage.playlistID)
         case is DownloadsViewController:
@@ -29,22 +29,8 @@ enum LibraryRoutePages {
 
     static func makePage(for route: LibraryRoute, environment: AppEnvironment) -> UIViewController {
         switch route {
-        case let .album(album):
-            if let songID = album.songID {
-                AlbumDetailViewController(
-                    songID: songID,
-                    albumID: nil,
-                    albumName: album.shown.attributes.name,
-                    artistName: album.shown.attributes.artistName,
-                    environment: environment,
-                )
-            } else {
-                AlbumDetailViewController(
-                    album: album.shown,
-                    environment: environment,
-                    highlightSongs: album.highlightSongIDs,
-                )
-            }
+        case let .album(reference):
+            AlbumDetailViewController(reference: reference, environment: environment)
         case let .playlist(playlistID):
             PlaylistDetailViewController(playlistID: playlistID, environment: environment)
         case .downloads:
@@ -52,23 +38,19 @@ enum LibraryRoutePages {
         }
     }
 
-    private static func albumRoute(of page: AlbumDetailViewController) -> AlbumRoute? {
-        let albumID = page.album.id
-        if albumID.isKnownAlbumID {
-            return AlbumRoute(
-                albumID: albumID,
-                songID: nil,
-                highlightSongIDs: page.highlightSongIDs.sorted(),
-                shown: page.album,
-            )
-        }
-        // Opened from a song whose album has not resolved yet.
-        guard let songID = page.pendingSongID else { return nil }
-        return AlbumRoute(
-            albumID: "",
-            songID: songID,
-            highlightSongIDs: [songID],
-            shown: page.album,
+    /// The page's reference with the album ID the page found and what it
+    /// shows now, so the rebuilt page opens on the same header at once.
+    private static func albumReference(of page: AlbumDetailViewController) -> AlbumReference? {
+        let reference = page.reference.resolving(albumID: page.model.resolvedAlbumID)
+        guard reference.isOpenable else { return nil }
+        let shown = page.model.state.album
+        return AlbumReference(
+            albumID: reference.albumID,
+            songID: reference.songID,
+            title: shown.title.nilIfEmpty ?? reference.title,
+            artistName: shown.artistLine.nilIfEmpty ?? reference.artistName,
+            artwork: shown.artwork ?? reference.artwork,
+            highlightSongIDs: page.highlightSongIDs.sorted(),
         )
     }
 }

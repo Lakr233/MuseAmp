@@ -83,8 +83,8 @@ struct RouteReplayTests {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let root = UIViewController()
-        let first = AlbumDetailViewController(album: makeAlbum(id: "al-1"), environment: environment)
-        let second = AlbumDetailViewController(album: makeAlbum(id: "al-2"), environment: environment)
+        let first = makeAlbumPage(id: "al-1", environment: environment)
+        let second = makeAlbumPage(id: "al-2", environment: environment)
         let navigationController = UINavigationController(rootViewController: root)
         navigationController.setViewControllers([root, first, second], animated: false)
 
@@ -110,9 +110,9 @@ struct RouteReplayTests {
         let navigationController = UINavigationController(rootViewController: UIViewController())
         navigationController.setViewControllers([
             UIViewController(),
-            AlbumDetailViewController(album: makeAlbum(id: "al-1"), environment: environment),
+            makeAlbumPage(id: "al-1", environment: environment),
             UIViewController(),
-            AlbumDetailViewController(album: makeAlbum(id: "al-2"), environment: environment),
+            makeAlbumPage(id: "al-2", environment: environment),
         ], animated: false)
 
         let state = RouteReplay.capture(navigationController)
@@ -124,24 +124,41 @@ struct RouteReplayTests {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let page = AlbumDetailViewController(
-            songID: "so-1",
-            albumID: nil,
-            albumName: "Paper Lanterns",
-            artistName: "Artist",
+            reference: AlbumReference(albumID: nil, songID: "so-1", title: "Paper Lanterns", artistName: "Artist"),
             environment: environment,
         )
         let route = try #require(LibraryRoutePages.route(of: page))
-        guard case let .album(albumRoute) = route else {
+        guard case let .album(reference) = route else {
             Issue.record("expected an album route")
             return
         }
-        #expect(albumRoute.songID == "so-1")
+        #expect(reference.albumID == nil)
+        #expect(reference.songID == "so-1")
 
         let rebuilt = try #require(
             LibraryRoutePages.makePage(for: route, environment: environment) as? AlbumDetailViewController,
         )
-        #expect(rebuilt.pendingSongID == "so-1")
+        #expect(rebuilt.reference.songID == "so-1")
         #expect(rebuilt.album.attributes.name == "Paper Lanterns")
+    }
+
+    @Test
+    func `A rebuilt album page keeps the songs it highlighted and the header it showed`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let page = AlbumDetailViewController(
+            reference: AlbumReference(album: makeAlbum(id: "al-4"), highlightSongIDs: ["so-2", "so-1"]),
+            environment: environment,
+        )
+        let route = try #require(LibraryRoutePages.route(of: page))
+
+        let rebuilt = try #require(
+            LibraryRoutePages.makePage(for: route, environment: environment) as? AlbumDetailViewController,
+        )
+        #expect(rebuilt.reference.albumID == "al-4")
+        #expect(rebuilt.highlightSongIDs == ["so-1", "so-2"])
+        #expect(rebuilt.album.attributes.name == "Album al-4")
+        #expect(rebuilt.album.attributes.artistName == "Artist")
     }
 
     @Test
@@ -180,6 +197,39 @@ struct RouteReplayTests {
     }
 
     @Test
+    func `A page still loading its rows gets its position once they arrive`() async throws {
+        let page = RowsViewController(rowHeight: 300, rowCount: 1)
+        page.isReadyForScrollRestore = false
+        let navigationController = UINavigationController(rootViewController: page)
+        try await withWindow(showing: navigationController, size: CGSize(width: 400, height: 700)) { _ in
+            let tableView = page.tableView
+            // Half way into the first row, as read off a page that had all
+            // its rows. The one row there now is too short to scroll.
+            ScrollPositionKeeper.restore(.row(IndexPath(row: 0, section: 0), scrolledPast: 150), in: page)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(tableView.contentOffset.y == -tableView.adjustedContentInset.top)
+
+            page.rowCount = 20
+            tableView.reloadData()
+            page.isReadyForScrollRestore = true
+            await waitUntil("the position is applied once the rows are there") {
+                tableView.contentOffset.y == 150 - tableView.adjustedContentInset.top
+            }
+        }
+    }
+
+    @Test
+    func `An album page is ready for its scroll position once it shows its result`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let page = makeAlbumPage(id: "al-5", environment: sandbox.makeEnvironment())
+        page.loadViewIfNeeded()
+        #expect(!page.isReadyForScrollRestore)
+        try await withWindow(showing: UINavigationController(rootViewController: page)) { _ in
+            await waitUntil("the page shows its rows or a message") { page.isReadyForScrollRestore }
+        }
+    }
+
+    @Test
     func `A page still waiting for its position reports that position`() {
         let page = RowsViewController(rowHeight: 44, rowCount: 100)
         let navigationController = UINavigationController(rootViewController: page)
@@ -207,7 +257,7 @@ struct RootSwapNavigationTests {
         mainController.transitionToMode(.relaxed)
         mainController.selectDestination(.songs)
         let sidebarSongs = mainController.contentNavigationController(for: .songs)
-        let albumPage = AlbumDetailViewController(album: makeAlbum(id: "al-1"), environment: environment)
+        let albumPage = makeAlbumPage(id: "al-1", environment: environment)
         sidebarSongs.pushViewController(albumPage, animated: false)
 
         mainController.transitionToMode(.compact)
@@ -237,7 +287,7 @@ struct RootSwapNavigationTests {
         tabBar.selectRootDestination(.albums)
         let tabAlbums = try #require(tabBar.navigationController(for: .albums, creating: true))
         tabAlbums.pushViewController(
-            AlbumDetailViewController(album: makeAlbum(id: "al-9"), environment: environment),
+            makeAlbumPage(id: "al-9", environment: environment),
             animated: false,
         )
 
@@ -310,10 +360,13 @@ struct RootSwapNavigationTests {
 
 // MARK: - Helpers
 
-private final class RowsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+private final class RowsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate,
+    ScrollRestoreReadiness
+{
     let tableView = UITableView(frame: .zero, style: .plain)
     var rowHeight: CGFloat
-    let rowCount: Int
+    var rowCount: Int
+    var isReadyForScrollRestore = true
 
     init(rowHeight: CGFloat, rowCount: Int) {
         self.rowHeight = rowHeight
@@ -359,6 +412,11 @@ private func makeAlbum(id: String) -> CatalogAlbum {
     )
 }
 
-private func makeAlbumRoute(id: String) -> AlbumRoute {
-    AlbumRoute(albumID: id, songID: nil, highlightSongIDs: [], shown: makeAlbum(id: id))
+@MainActor
+private func makeAlbumPage(id: String, environment: AppEnvironment) -> AlbumDetailViewController {
+    AlbumDetailViewController(reference: AlbumReference(album: makeAlbum(id: id)), environment: environment)
+}
+
+private func makeAlbumRoute(id: String) -> AlbumReference {
+    AlbumReference(album: makeAlbum(id: id))
 }

@@ -410,6 +410,6 @@ extension DownloadsViewController: UITableViewDelegate {
     }
 
     private func openAlbum(for task: ActiveDownloadTask) {
-        menus.albumNavigation.pushAlbumDetail(songID: task.trackID, albumID: task.albumID, albumName: task.albumName ?? "", artistName: task.artistName)
+        menus.navigator.open(.album(AlbumReference(downloadTask: task)))
     }
 }

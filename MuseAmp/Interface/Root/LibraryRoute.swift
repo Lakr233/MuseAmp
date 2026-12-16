@@ -7,7 +7,6 @@
 
 import CoreGraphics
 import Foundation
-import SubsonicClientKit
 
 /// A page pushed above a section's root list, described by value so either
 /// root layout can rebuild it. A fold or a size-class change rebuilds the
@@ -18,24 +17,15 @@ import SubsonicClientKit
 /// the value off a page in `route(of:)`, and building the page in
 /// `makePage(for:environment:)`.
 nonisolated enum LibraryRoute: Equatable, Sendable {
-    case album(AlbumRoute)
+    /// An album page, by the album ID, or by the song it was opened from
+    /// while the album is still unknown. The reference carries what the
+    /// page showed (title, artist, cover) as hints, so the rebuilt page has
+    /// a header at once; its model reads the library and the catalog cache,
+    /// so it needs no network. Two references to the same album are equal
+    /// whatever their hints.
+    case album(AlbumReference)
     case playlist(UUID)
     case downloads
-}
-
-/// An album page, identified by its album ID, or by the song it was opened
-/// from while the album is still unknown. `shown` is what the page
-/// displayed, so the rebuilt page needs neither the library nor the
-/// network; it is not part of the identity.
-nonisolated struct AlbumRoute: Equatable, Sendable {
-    let albumID: String
-    let songID: String?
-    let highlightSongIDs: [String]
-    let shown: CatalogAlbum
-
-    static func == (lhs: AlbumRoute, rhs: AlbumRoute) -> Bool {
-        lhs.albumID == rhs.albumID && lhs.songID == rhs.songID
-    }
 }
 
 /// How far a page was scrolled: the first row at the top of the visible

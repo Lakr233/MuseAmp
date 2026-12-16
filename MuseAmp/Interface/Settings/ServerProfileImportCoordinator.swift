@@ -131,7 +131,7 @@ final class ServerProfileImportCoordinator: NSObject {
     }
 
     func clearServerProfile() {
-        AppPreferences.clearSubsonicConfiguration()
+        environment.clearServerProfileAndCatalogMetadata()
         onConfigurationChanged()
         presentServerProfileAlert(
             title: String(localized: "Configuration Cleared"),

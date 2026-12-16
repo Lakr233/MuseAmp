@@ -5,7 +5,9 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
+import CryptoKit
 import Foundation
+import MuseAmpDatabaseKit
 import SubsonicClientKit
 
 final class APIClient: @unchecked Sendable {
@@ -15,6 +17,8 @@ final class APIClient: @unchecked Sendable {
 
     private nonisolated(unsafe) var configuration: SubsonicConfiguration
     private nonisolated(unsafe) var service: SubsonicMusicService
+    /// Set only by tests: a server that does not follow the preferences.
+    private let pinnedConfiguration: SubsonicConfiguration?
 
     nonisolated var baseURL: URL {
         synchronizedState().baseURL
@@ -32,10 +36,52 @@ final class APIClient: @unchecked Sendable {
     ) {
         defaultBaseURL = baseURL
         self.session = session
+        pinnedConfiguration = nil
 
         let configuration = Self.resolveConfiguration(defaultBaseURL: baseURL)
         self.configuration = configuration
         service = Self.makeService(for: configuration, session: session)
+    }
+
+    /// A client for one fixed server and account, ignoring the preferences.
+    nonisolated init(pinnedConfiguration: SubsonicConfiguration, session: URLSession) {
+        defaultBaseURL = pinnedConfiguration.baseURL
+        self.session = session
+        self.pinnedConfiguration = pinnedConfiguration
+        configuration = pinnedConfiguration
+        service = Self.makeService(for: pinnedConfiguration, session: session)
+    }
+
+    /// Identity of the configured server and account for stored metadata,
+    /// or nil while no server is configured. A password change keeps it.
+    nonisolated var catalogServerKey: CatalogServerKey? {
+        guard hasConfiguredServer else {
+            return nil
+        }
+        let configuration = synchronizedConfiguration()
+        return Self.catalogServerKey(baseURL: configuration.baseURL, username: configuration.username)
+    }
+
+    /// Lowercase hex SHA-256 of `v1|scheme://host[:port]/path|username`,
+    /// with the host lowercased, a default port dropped and no trailing
+    /// slash. The hash keeps the host and user name out of the cache file.
+    nonisolated static func catalogServerKey(baseURL: URL, username: String) -> CatalogServerKey? {
+        guard let components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased(),
+              !host.isEmpty
+        else {
+            return nil
+        }
+        let defaultPort = scheme == "https" ? 443 : (scheme == "http" ? 80 : nil)
+        let port = components.port.flatMap { $0 == defaultPort ? nil : ":\($0)" } ?? ""
+        var path = components.path
+        while path.hasSuffix("/") {
+            path.removeLast()
+        }
+        let identity = "v1|\(scheme)://\(host)\(port)\(path)|\(username)"
+        let digest = SHA256.hash(data: Data(identity.utf8))
+        return CatalogServerKey(rawValue: digest.map { String(format: "%02x", $0) }.joined())
     }
 
     nonisolated func performRequest(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -60,26 +106,62 @@ final class APIClient: @unchecked Sendable {
         }
     }
 
-    nonisolated func album(id: String) async throws -> CatalogAlbum? {
-        try await performLogged(
-            "album",
-            details: "id=\(id)",
-            errorDetails: "id=\(id)",
-            success: { "id=\(id) found=\($0 != nil)" },
-        ) {
-            try await synchronizedState().service.album(id: id).firstAlbum
+    nonisolated func searchArtists(query: String, limit: Int, offset: Int) async throws -> [CatalogArtist] {
+        try await search("searchArtists", type: .artist, query: query, limit: limit, offset: offset) {
+            $0.results.artists?.data ?? []
         }
     }
 
-    nonisolated func song(id: String) async throws -> CatalogSong? {
+    /// Pass `bypassCache` to refresh past this session's cached answer; a
+    /// request already in flight is still shared.
+    nonisolated func album(id: String, bypassCache: Bool = false) async throws -> CatalogAlbum? {
         try await performLogged(
-            "song",
-            details: "id=\(id)",
+            "album",
+            details: "id=\(id) bypassCache=\(bypassCache)",
             errorDetails: "id=\(id)",
             success: { "id=\(id) found=\($0 != nil)" },
         ) {
-            try await synchronizedState().service.song(id: id).firstSong
+            try await synchronizedState().service.album(id: id, bypassCache: bypassCache).firstAlbum
         }
+    }
+
+    nonisolated func song(id: String, bypassCache: Bool = false) async throws -> CatalogSong? {
+        try await performLogged(
+            "song",
+            details: "id=\(id) bypassCache=\(bypassCache)",
+            errorDetails: "id=\(id)",
+            success: { "id=\(id) found=\($0 != nil)" },
+        ) {
+            try await synchronizedState().service.song(id: id, bypassCache: bypassCache).firstSong
+        }
+    }
+
+    /// `getArtist`: the artist with its albums in `relationships.albums`.
+    nonisolated func artist(id: String, bypassCache: Bool = false) async throws -> CatalogArtist? {
+        try await performLogged(
+            "artist",
+            details: "id=\(id) bypassCache=\(bypassCache)",
+            errorDetails: "id=\(id)",
+            success: { "id=\(id) found=\($0 != nil) albums=\($0?.relationships?.albums?.data.count ?? 0)" },
+        ) {
+            try await synchronizedState().service.artist(id: id, bypassCache: bypassCache).firstArtist
+        }
+    }
+
+    /// The cover for a stored cover art ID, signed for this session. Build
+    /// it when it is shown; never store it (it carries the user name and a
+    /// token). Nil while no server is configured.
+    nonisolated func artworkURL(coverArtID: String, width: Int, height: Int) -> URL? {
+        guard hasConfiguredServer, !coverArtID.isEmpty else {
+            return nil
+        }
+        let state = synchronizedState()
+        return Self.resolveMediaURL(
+            state.service.artworkURL(coverArtID: coverArtID),
+            width: width,
+            height: height,
+            baseURL: state.baseURL,
+        )
     }
 
     /// Pass `bypassCache` to ask the server again instead of returning the
@@ -184,6 +266,13 @@ private extension APIClient {
         }
     }
 
+    nonisolated func synchronizedConfiguration() -> SubsonicConfiguration {
+        stateLock.withLock {
+            refreshConfigurationIfNeededLocked()
+            return configuration
+        }
+    }
+
     nonisolated func synchronizedState() -> (baseURL: URL, service: SubsonicMusicService) {
         stateLock.withLock {
             refreshConfigurationIfNeededLocked()
@@ -192,6 +281,9 @@ private extension APIClient {
     }
 
     nonisolated func refreshConfigurationIfNeededLocked() {
+        guard pinnedConfiguration == nil else {
+            return
+        }
         let latestConfiguration = Self.resolveConfiguration(defaultBaseURL: defaultBaseURL)
         guard latestConfiguration != configuration else {
             return

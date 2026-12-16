@@ -40,8 +40,10 @@ extension PlaylistDetailViewController {
             on: self,
             title: String(localized: "Refreshing"),
             message: String(localized: "Fetching latest song data..."),
-            action: { [store, playlistID, apiClient = environment.apiClient] in
-                await store.refreshSongs(in: playlistID, using: apiClient)
+            action: { [store, playlistID, resolver = environment.libraryResolver] in
+                await store.refreshSongs(in: playlistID) { ids in
+                    await resolver.refreshSongs(ids: ids)
+                }
             },
             onSuccess: { [weak self] updated in
                 guard let self else { return }
@@ -174,9 +176,9 @@ extension PlaylistDetailViewController {
     }
 
     func removeSongFromPlaylist(_ song: PlaylistEntry) {
-        guard let currentIndex = playlist?.songs.firstIndex(where: { $0.entryID == song.entryID }) else { return }
+        guard playlist?.songs.contains(where: { $0.entryID == song.entryID }) == true else { return }
         // The store's change notification updates the rows and the cover.
-        store.removeSong(at: currentIndex, from: playlistID)
+        store.removeSong(entryID: song.entryID, from: playlistID)
     }
 
     func exportItem(for entry: PlaylistEntry) -> SongExportItem? {
@@ -190,15 +192,9 @@ extension PlaylistDetailViewController {
         )
     }
 
+    /// The resolver prefers the library's album for a downloaded song.
     func openAlbum(for entry: PlaylistEntry) {
-        let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID)
-        let albumID = localTrack.flatMap { $0.albumID.isKnownAlbumID ? $0.albumID : nil } ?? entry.albumID
-        menus.albumNavigation.pushAlbumDetail(
-            songID: entry.trackID,
-            albumID: albumID,
-            albumName: localTrack?.albumTitle.nilIfEmpty ?? entry.albumTitle ?? "",
-            artistName: localTrack?.artistName.nilIfEmpty ?? entry.artistName,
-        )
+        menus.navigator.open(.album(AlbumReference(entry: entry)))
     }
 
     func resolvedAlbumID(for entry: PlaylistEntry, apiClient: APIClient) async -> String? {

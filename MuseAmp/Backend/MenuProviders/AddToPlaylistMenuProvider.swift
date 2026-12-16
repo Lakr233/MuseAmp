@@ -61,11 +61,7 @@ final class AddToPlaylistMenuProvider {
     }
 
     private func addSongs(_ songs: [PlaylistEntry], to playlistID: UUID, onAdd: ((UUID) -> Void)?) {
-        var didAddAny = false
-        for song in songs where playlistStore.addSong(song, to: playlistID) {
-            didAddAny = true
-        }
-        if didAddAny {
+        if playlistStore.addSongs(songs, to: playlistID) {
             onAdd?(playlistID)
         }
     }

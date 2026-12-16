@@ -236,3 +236,98 @@ struct PlaylistEntryRow: Codable, TableCodable {
         case createdAt = "created_at"
     }
 }
+
+/// A `playlist_entries` row without the `lyrics` column. Every read and
+/// in-place update goes through it, so stored lyrics are neither loaded nor
+/// rewritten. Read-only mapping: never pass it to `create(table:of:)`.
+struct PlaylistEntryListRow: Codable, TableCodable, Equatable {
+    var entryID: String
+    var playlistID: String
+    var trackID: String
+    var title: String
+    var artistName: String
+    var albumID: String?
+    var albumTitle: String?
+    var artworkURL: String?
+    var durationMillis: Int?
+    var trackNumber: Int?
+    var position: Int
+    var createdAt: Date
+
+    init(entry: PlaylistEntry, playlistID: String, position: Int, createdAt: Date) {
+        entryID = entry.entryID
+        self.playlistID = playlistID
+        trackID = entry.trackID
+        title = entry.title
+        artistName = entry.artistName
+        albumID = entry.albumID
+        albumTitle = entry.albumTitle
+        artworkURL = entry.artworkURL
+        durationMillis = entry.durationMillis
+        trackNumber = entry.trackNumber
+        self.position = position
+        self.createdAt = createdAt
+    }
+
+    func toModel() -> PlaylistEntry {
+        PlaylistEntry(
+            entryID: entryID,
+            trackID: trackID,
+            title: title,
+            artistName: artistName,
+            albumID: albumID,
+            albumTitle: albumTitle,
+            artworkURL: artworkURL,
+            durationMillis: durationMillis,
+            trackNumber: trackNumber,
+        )
+    }
+
+    /// The columns an in-place update writes, and their values.
+    static let updatableProperties: [Properties] = [
+        .trackID, .title, .artistName, .albumID, .albumTitle, .artworkURL, .durationMillis, .trackNumber, .position,
+    ]
+
+    var updatableValues: [(any ColumnEncodable)?] {
+        [trackID, title, artistName, albumID, albumTitle, artworkURL, durationMillis, trackNumber, position]
+    }
+
+    enum CodingKeys: String, CodingTableKey {
+        typealias Root = PlaylistEntryListRow
+
+        static let objectRelationalMapping = TableBinding(CodingKeys.self)
+
+        case entryID = "entry_id"
+        case playlistID = "playlist_id"
+        case trackID = "track_id"
+        case title
+        case artistName = "artist_name"
+        case albumID = "album_id"
+        case albumTitle = "album_title"
+        case artworkURL = "artwork_url"
+        case durationMillis = "duration_millis"
+        case trackNumber = "track_number"
+        case position
+        case createdAt = "created_at"
+    }
+}
+
+extension PlaylistEntry {
+    func withEntryID(_ entryID: String) -> PlaylistEntry {
+        guard entryID != self.entryID else {
+            return self
+        }
+        return PlaylistEntry(
+            entryID: entryID,
+            trackID: trackID,
+            title: title,
+            artistName: artistName,
+            albumID: albumID,
+            albumTitle: albumTitle,
+            artworkURL: artworkURL,
+            durationMillis: durationMillis,
+            trackNumber: trackNumber,
+            lyrics: lyrics,
+        )
+    }
+}

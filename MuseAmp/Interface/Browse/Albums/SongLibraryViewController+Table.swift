@@ -99,24 +99,13 @@ extension SongLibraryViewController {
     }
 
     func openAlbum(_ album: AlbumGroup) {
-        menus.albumNavigation.pushAlbumDetail(
-            albumID: album.albumID,
-            albumName: album.albumTitle,
-            artistName: album.artistName,
-        )
+        menus.navigator.open(.album(AlbumReference(album: album)))
     }
 
     func openAlbumForTrack(_ track: AudioTrackRecord) {
-        guard let album = albumsByID[track.albumID] else {
-            AppLog.warning(self, "openAlbumForTrack: no album found for trackID=\(track.trackID)")
-            return
-        }
-        menus.albumNavigation.pushAlbumDetail(
-            albumID: album.albumID,
-            albumName: album.albumTitle,
-            artistName: album.artistName,
-            highlightSongs: [track.trackID],
-        )
+        let reference = albumsByID[track.albumID].map { AlbumReference(album: $0, highlightSongIDs: [track.trackID]) }
+            ?? AlbumReference(track: track)
+        menus.navigator.open(.album(reference))
     }
 
     func playbackTracksForVisibleList() -> [PlaybackTrack] {
