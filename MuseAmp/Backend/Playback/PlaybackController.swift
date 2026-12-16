@@ -145,10 +145,20 @@ final class PlaybackController {
             return false
         }
 
-        let orderedItems = resolvedItems.map(\.item)
         // nil start = no user-chosen track: shuffle must randomize the first
         // song too, so the player must not receive a pinned index.
-        let preferredStart = startIndex.map { preferredStartIndex(for: resolvedItems, requestedIndex: $0) }
+        var preferredStart: Int?
+        if let startIndex {
+            // A chosen track that cannot play must not start another song.
+            guard let playableStart = preferredStartIndex(for: resolvedItems, requestedIndex: startIndex) else {
+                let trackID = tracks.indices.contains(startIndex) ? tracks[startIndex].id : "nil"
+                AppLog.warning(self, "play ignored because the chosen track is not playable index=\(startIndex) trackID=\(trackID)")
+                return false
+            }
+            preferredStart = playableStart
+        }
+
+        let orderedItems = resolvedItems.map(\.item)
 
         queueState.currentSource = source
         queueState.trackLookup = Dictionary(uniqueKeysWithValues: resolvedItems.map { ($0.item.id, $0.track) })
@@ -163,10 +173,11 @@ final class PlaybackController {
         source: PlaybackSource,
         shuffle: Bool = false,
     ) async -> Bool {
-        let trackIDs = tracks.map(\.id)
-        let startIndex = trackIDs.firstIndex(of: track.id) ?? 0
-        let queueTracks = tracks.isEmpty ? [track] : tracks
-        return await play(tracks: queueTracks, startAt: startIndex, source: source, shuffle: shuffle)
+        // A track missing from the list plays on its own, never the list's first song.
+        guard let startIndex = tracks.firstIndex(where: { $0.id == track.id }) else {
+            return await play(tracks: [track], startAt: 0, source: source, shuffle: shuffle)
+        }
+        return await play(tracks: tracks, startAt: startIndex, source: source, shuffle: shuffle)
     }
 
     @discardableResult
