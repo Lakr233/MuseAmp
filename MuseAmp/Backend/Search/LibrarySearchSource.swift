@@ -63,7 +63,7 @@ nonisolated struct DatabaseLibrarySearchSource: LibrarySearchSource {
     }
 
     func artists() throws -> [LibraryArtist] {
-        try databaseManager.artists(order: .name, includeUnlisted: true).rows
+        try databaseManager.artists(includeUnlisted: true).rows
     }
 
     func trackIDsWithLyrics(among trackIDs: [String]) -> Set<String> {

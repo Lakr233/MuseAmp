@@ -26,13 +26,6 @@ public enum LibraryAlbumOrder: String, Sendable, CaseIterable {
     case duration
 }
 
-/// Orders of the Artists list. Name comes with letter sections.
-public enum LibraryArtistOrder: String, Sendable, CaseIterable {
-    case name
-    case recentlyAdded
-    case songCount
-}
-
 /// Which credits of a track count when songs are scoped to an artist.
 public struct ArtistCreditRoles: OptionSet, Sendable, Hashable {
     public let rawValue: Int

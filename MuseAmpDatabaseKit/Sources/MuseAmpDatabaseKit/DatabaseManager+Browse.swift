@@ -51,17 +51,17 @@ public extension DatabaseManager {
         return LibraryList(rows: result.albums, sections: result.sections, generation: generation, isComplete: true)
     }
 
-    /// Listed artists (performers that own an album or are a main credit,
-    /// and the unknown artist last). `includeUnlisted` adds guests-only
-    /// artists and compilation labels.
-    func artists(order: LibraryArtistOrder, includeUnlisted: Bool = false) throws -> LibraryList<LibraryArtist> {
+    /// Listed artists by name (performers that own an album or are a main
+    /// credit, and the unknown artist last). `includeUnlisted` adds
+    /// guests-only artists and compilation labels.
+    func artists(includeUnlisted: Bool = false) throws -> LibraryList<LibraryArtist> {
         let generation = changeGeneration
         let store = try requireIndexStore()
         guard store.browseEnabled else {
             return LibraryList(rows: [], sections: [], generation: generation, isComplete: false)
         }
         let ready = browseStatus.isReady
-        let result = try store.artistRows(order: order, includeUnlisted: includeUnlisted)
+        let result = try store.artistRows(includeUnlisted: includeUnlisted)
         return LibraryList(
             rows: result.artists,
             sections: ready ? result.sections : [],

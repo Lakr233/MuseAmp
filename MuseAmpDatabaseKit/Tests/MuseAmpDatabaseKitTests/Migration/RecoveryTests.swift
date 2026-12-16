@@ -123,7 +123,7 @@ struct RecoveryTests {
         #expect(songs.isComplete == false)
         #expect(songs.rows.count == rows.count)
         #expect(try manager.albums(order: .title).rows.isEmpty == false)
-        #expect(try manager.artists(order: .name).rows.isEmpty)
+        #expect(try manager.artists().rows.isEmpty)
         try await manager.maintainBrowseIndexIfNeeded()
 
         let store = try manager.testIndexStore

@@ -154,13 +154,14 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         }
 
         navigationItem.leftBarButtonItem = leadingRootItem
+        let menu = makePrimaryMenu()
         let menuButton = UIBarButtonItem(
             image: UIImage(systemName: "ellipsis.circle"),
-            menu: makePrimaryMenu(),
+            menu: menu,
         ).then {
             $0.accessibilityLabel = configuration.menuAccessibilityLabel
         }
-        navigationItem.rightBarButtonItems = [menuButton] + trailingNavigationBarButtons()
+        navigationItem.rightBarButtonItems = (menu.children.isEmpty ? [] : [menuButton]) + trailingNavigationBarButtons()
     }
 
     func makeSelectAction() -> UIAction {

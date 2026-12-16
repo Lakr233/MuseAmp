@@ -9,17 +9,11 @@ import MuseAmpDatabaseKit
 import UIKit
 
 /// The Artists list (UI 3): album artists and main performers in the
-/// library, by name with a letter index, by date added or by song count.
-/// Guests and compilation labels get no row; Search and Go to Artist reach
-/// them.
+/// library, by name with a letter index. Guests and compilation labels get
+/// no row; Search and Go to Artist reach them.
 final class ArtistsViewController: LibraryListViewController {
-    typealias SortOption = LibraryArtistSortOption
-
     private(set) var artists: [LibraryArtist] = []
     private(set) var artistsByKey: [String: LibraryArtist] = [:]
-    private var letterSections: [LibraryIndexSection] = []
-    var sortOption: SortOption = LibrarySortOrder.storedArtistSortOption
-    private var shownSortOption: SortOption?
     private var loadToken = 0
     private var needsReload = true
 
@@ -43,7 +37,6 @@ final class ArtistsViewController: LibraryListViewController {
                 emptyTitle: String(localized: "No Artists Yet"),
                 emptySubtitle: String(localized: "Artists appear here when you add music to your library."),
                 estimatedRowHeight: 60,
-                menuAccessibilityLabel: String(localized: "Library Actions"),
                 observesLibraryNotifications: true,
                 allowsEditingRows: false,
             ),
@@ -82,10 +75,9 @@ final class ArtistsViewController: LibraryListViewController {
         reloadArtists(animatingDifferences: animatingDifferences)
     }
 
+    /// No sort options: the base list leaves out an empty menu.
     override func makePrimaryMenu() -> UIMenu {
-        LibraryUI.makeSortMenu(selected: sortOption) { [weak self] option in
-            self?.sort(by: option)
-        }
+        UIMenu(children: [])
     }
 
     override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
@@ -125,45 +117,30 @@ final class ArtistsViewController: LibraryListViewController {
         menus.navigator.open(.artist(ArtistRowContent(artist: artist).reference))
     }
 
-    func sort(by option: SortOption) {
-        sortOption = option
-        AppPreferences.setStoredSortOption(option, forKey: AppPreferences.artistsSortOptionKey)
-        reloadArtists()
-        updateNavigationItems()
-    }
-
     /// Reads the artists off the main thread. A failed read keeps the list
     /// on screen instead of showing an empty library.
     func reloadArtists(animatingDifferences: Bool? = nil) {
         needsReload = false
         loadToken += 1
         let token = loadToken
-        let loadSort = sortOption
         let databaseManager = environment.databaseManager
         Task { [weak self] in
             let loaded: LibraryList<LibraryArtist>
             do {
-                loaded = try await databaseManager.read { try $0.artists(order: loadSort.browseOrder) }
+                loaded = try await databaseManager.read { try $0.artists() }
             } catch {
                 AppLog.error("ArtistsViewController", "reloadArtists failed, keeping the current list: \(error)")
                 self?.needsReload = true
                 return
             }
             guard let self, token == loadToken else { return }
-            apply(loaded, sortedBy: loadSort, animatingDifferences: animatingDifferences)
+            apply(loaded, animatingDifferences: animatingDifferences)
         }
     }
 
-    private func apply(_ loaded: LibraryList<LibraryArtist>, sortedBy loadSort: SortOption, animatingDifferences: Bool?) {
-        guard loadSort == sortOption else {
-            reloadArtists(animatingDifferences: animatingDifferences)
-            return
-        }
-        let isNewOrder = shownSortOption != nil && shownSortOption != loadSort
-        shownSortOption = loadSort
+    private func apply(_ loaded: LibraryList<LibraryArtist>, animatingDifferences: Bool?) {
         let previous = artistsByKey
         artists = loaded.rows
-        letterSections = loaded.sections
         artistsByKey = Dictionary(artists.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let changed = artists.compactMap { artist -> LibraryListItem? in
             guard let old = previous[artist.key], old != artist else { return nil }
@@ -171,28 +148,9 @@ final class ArtistsViewController: LibraryListViewController {
         }
         applyListSnapshot(
             items: artists.map { .primary($0.key) },
-            letterSections: letterSections,
-            isNewOrder: isNewOrder,
+            letterSections: loaded.sections,
             reconfiguring: changed,
             animatingDifferences: animatingDifferences,
         )
-    }
-}
-
-nonisolated extension LibraryArtistSortOption: LibrarySortOptionDisplayable {
-    var title: String {
-        switch self {
-        case .name: String(localized: "Sort by Name")
-        case .recentlyAdded: String(localized: "Sort by Recently Added")
-        case .songCount: String(localized: "Sort by Song Count")
-        }
-    }
-
-    var imageName: String {
-        switch self {
-        case .name: "textformat"
-        case .recentlyAdded: "clock"
-        case .songCount: "number"
-        }
     }
 }

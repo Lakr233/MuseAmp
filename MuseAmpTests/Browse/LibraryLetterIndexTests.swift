@@ -57,14 +57,6 @@ struct LibraryLetterIndexTests {
         #expect(LibraryLetterIndex.visibleSections(empty, rowCount: 40).isEmpty)
     }
 
-    @Test
-    func `artist sort options map to the kit's orders`() {
-        #expect(LibraryArtistSortOption.name.browseOrder == .name)
-        #expect(LibraryArtistSortOption.recentlyAdded.browseOrder == .recentlyAdded)
-        #expect(LibraryArtistSortOption.songCount.browseOrder == .songCount)
-        #expect(LibraryArtistSortOption(rawValue: "bogus") == nil)
-    }
-
     @Test @MainActor
     func `letter headers are headings for the VoiceOver rotor`() throws {
         let header = LibraryLetterHeaderView(reuseIdentifier: LibraryLetterHeaderView.reuseID)

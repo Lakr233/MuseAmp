@@ -7731,22 +7731,6 @@
         }
       }
     },
-    "Sort by Song Count" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sort by Song Count"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按歌曲数量排序"
-          }
-        }
-      }
-    },
     "Sort by Title" : {
       "localizations" : {
         "en" : {

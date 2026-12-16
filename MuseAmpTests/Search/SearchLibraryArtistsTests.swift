@@ -66,7 +66,7 @@ struct SearchLibraryArtistsTests {
         await engine.prepare()
         await waitUntil(engine, is: .ready)
 
-        let listed = try manager.artists(order: .name).rows
+        let listed = try manager.artists().rows
         let alphaRow = try #require(listed.first { $0.name == "Alpha" })
         let alpha = try #require(try await artistHits(engine.search(searchQuery("alpha"), scope: .artists)).first)
         #expect(alpha.artist.key == alphaRow.key)

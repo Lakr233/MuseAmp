@@ -24,7 +24,6 @@ enum AppPreferences {
     nonisolated static let cleanSongTitleKey = "wiki.qaq.museamp.settings.clean-song-title"
     nonisolated static let maxConcurrentDownloadsKey = "wiki.qaq.museamp.settings.max-concurrent-downloads"
     nonisolated static let libraryAlbumSortOptionKey = "wiki.qaq.museamp.sort.library-albums"
-    nonisolated static let artistsSortOptionKey = "wiki.qaq.museamp.sort.artists"
     nonisolated static let songsSortOptionKey = "wiki.qaq.museamp.sort.songs"
     nonisolated static let playlistsSortOptionKey = "wiki.qaq.museamp.sort.playlists"
     nonisolated static let defaultAPIBaseURL = URL(string: "https://example.com/rest")!

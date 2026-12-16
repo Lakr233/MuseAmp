@@ -36,17 +36,7 @@ nonisolated extension LibraryAlbumSortOption {
     }
 }
 
-nonisolated extension LibraryArtistSortOption {
-    var browseOrder: LibraryArtistOrder {
-        switch self {
-        case .name: .name
-        case .recentlyAdded: .recentlyAdded
-        case .songCount: .songCount
-        }
-    }
-}
-
-/// Loads the Songs, Albums and Artists lists in the order of a preference,
+/// Loads the Songs and Albums lists in the order of a preference,
 /// with the letter sections the order has, from the kit's browse queries.
 /// Call through `DatabaseManager.read`.
 nonisolated extension LibrarySortOrder {

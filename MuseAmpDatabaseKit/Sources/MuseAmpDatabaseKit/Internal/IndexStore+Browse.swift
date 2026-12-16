@@ -244,37 +244,17 @@ extension IndexStore {
 
     // MARK: - Artists
 
-    func artistRows(order: LibraryArtistOrder, includeUnlisted: Bool) throws -> (artists: [LibraryArtist], sections: [LibraryIndexSection]) {
-        let ordering: [any OrderingTermConvertible] = switch order {
-        case .name:
-            [ArtistRow.Properties.sortKey.order(.ascending), ArtistRow.Properties.artistKey.order(.ascending)]
-        case .recentlyAdded:
-            [
-                ArtistRow.Properties.latestAddedAt.order(.descending),
-                ArtistRow.Properties.sortKey.order(.ascending),
-                ArtistRow.Properties.artistKey.order(.ascending),
-            ]
-        case .songCount:
-            [
-                ArtistRow.Properties.songCount.order(.descending),
-                ArtistRow.Properties.sortKey.order(.ascending),
-                ArtistRow.Properties.artistKey.order(.ascending),
-            ]
-        }
+    /// By name; the unknown artist sorts last.
+    func artistRows(includeUnlisted: Bool) throws -> (artists: [LibraryArtist], sections: [LibraryIndexSection]) {
         // Not `includeUnlisted ? nil : expr`: the nil literal would become
         // SQL NULL and match no row.
         let listedOnly: WCDBSwift.Expression? = includeUnlisted ? Optional.none : ArtistRow.Properties.isListed == true
-        var rows: [ArtistRow] = try database.getObjects(
+        let rows: [ArtistRow] = try database.getObjects(
             fromTable: ArtistRow.tableName,
             where: listedOnly,
-            orderBy: ordering,
+            orderBy: [ArtistRow.Properties.sortKey.order(.ascending), ArtistRow.Properties.artistKey.order(.ascending)],
         )
-        // The unknown artist is always the last row.
-        if order != .name, let index = rows.firstIndex(where: { $0.kind == ArtistKind.unknown.rawValue }) {
-            rows.append(rows.remove(at: index))
-        }
-        let sections = order == .name ? Self.sections(letters: rows.map(\.section)) : []
-        return (rows.map { $0.toModel() }, sections)
+        return (rows.map { $0.toModel() }, Self.sections(letters: rows.map(\.section)))
     }
 
     func artistRow(key: String) throws -> LibraryArtist? {

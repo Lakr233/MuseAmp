@@ -106,7 +106,7 @@ struct BrowseQueryTests {
         let (fixture, manager) = try await readyManager()
         defer { try? fixture.cleanup() }
 
-        let listed = try manager.artists(order: .name)
+        let listed = try manager.artists()
         #expect(listed.isComplete)
         expectSections(listed.sections, cover: listed.rows.count)
         #expect(listed.rows.last?.kind == .unknown)
@@ -122,15 +122,9 @@ struct BrowseQueryTests {
         #expect(guest.isListed == false)
         #expect(guest.guestSongCount == 1)
         #expect(listed.rows.contains { $0.key == guest.key } == false)
-        let all = try manager.artists(order: .name, includeUnlisted: true)
+        let all = try manager.artists(includeUnlisted: true)
         #expect(all.rows.contains { $0.key == guest.key })
         #expect(all.rows.count > listed.rows.count)
-
-        for order in [LibraryArtistOrder.recentlyAdded, .songCount] {
-            let list = try manager.artists(order: order)
-            #expect(list.rows.last?.kind == .unknown)
-            #expect(list.sections.isEmpty)
-        }
     }
 
     @Test
