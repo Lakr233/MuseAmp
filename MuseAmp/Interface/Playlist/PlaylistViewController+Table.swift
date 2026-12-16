@@ -44,20 +44,10 @@ extension PlaylistViewController {
 
 extension PlaylistViewController {
     func playlistSubtitle(for playlist: Playlist) -> String {
-        var parts: [String] = []
-
-        if let artistSummary = playlistArtistSummary(from: uniqueArtistNames(for: playlist)) {
-            parts.append(artistSummary)
-        }
-
-        let songCount = playlist.songs.count
-        parts.append(songCount == 1 ? String(localized: "1 song") : String(localized: "\(songCount) songs"))
-
-        if let durationSummary = playlistDurationSummary(for: playlist) {
-            parts.append(durationSummary)
-        }
-
-        return parts.joinedForDisplay
+        [
+            playlistArtistSummary(from: uniqueArtistNames(for: playlist)) ?? "",
+            LibrarySummaryText.songsAndDuration(of: playlist.songs),
+        ].joinedForDisplay
     }
 
     private func uniqueArtistNames(for playlist: Playlist) -> [String] {
@@ -82,21 +72,5 @@ extension PlaylistViewController {
         default:
             String(localized: "\(artists.prefix(2).joined(separator: ", ")) + \(artists.count - 2) artists")
         }
-    }
-
-    private func playlistDurationSummary(for playlist: Playlist) -> String? {
-        let totalSeconds = playlist.songs.compactMap(\.durationMillis).reduce(0, +) / 1000
-        guard totalSeconds > 0 else { return nil }
-
-        let hours = totalSeconds / 3600
-        let minutes = (totalSeconds % 3600) / 60
-
-        if hours > 0, minutes > 0 {
-            return String(localized: "\(hours) hr \(minutes) min")
-        }
-        if hours > 0 {
-            return String(localized: "\(hours) hr")
-        }
-        return String(localized: "\(max(minutes, 1)) min")
     }
 }
