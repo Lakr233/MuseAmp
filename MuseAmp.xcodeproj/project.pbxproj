@@ -815,7 +815,7 @@
 			repositoryURL = "https://github.com/nicklockwood/LRUCache";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.2.1;
+				minimumVersion = 1.3.0;
 			};
 		};
 		50A72F022F8566ED008A8D84 /* XCRemoteSwiftPackageReference "ColorfulX" */ = {
@@ -823,14 +823,14 @@
 			repositoryURL = "https://github.com/Lakr233/ColorfulX";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 6.1.0;
+				minimumVersion = 7.0.0;
 			};
 		};
 		50A72F052F8566FE008A8D84 /* XCRemoteSwiftPackageReference "DominantColors" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/DenDmitriev/DominantColors";
 			requirement = {
-				kind = upToNextMajorVersion;
+				kind = upToNextMinorVersion;
 				minimumVersion = 1.2.2;
 			};
 		};
@@ -855,7 +855,7 @@
 			repositoryURL = "https://github.com/SnapKit/SnapKit.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 5.7.1;
+				minimumVersion = 6.0.0;
 			};
 		};
 		50CC00132F88000400CC0013 /* XCRemoteSwiftPackageReference "Then" */ = {
@@ -871,7 +871,7 @@
 			repositoryURL = "https://github.com/Lakr233/ConfigurableKit";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 4.2.0;
+				minimumVersion = 4.2.2;
 			};
 		};
 		50D000082F90000100D00008 /* XCRemoteSwiftPackageReference "Dog" */ = {
@@ -879,7 +879,7 @@
 			repositoryURL = "https://github.com/Lakr233/Dog";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.1.1;
+				minimumVersion = 0.1.2;
 			};
 		};
 		50D000092F90000100D00009 /* XCRemoteSwiftPackageReference "wcdb-spm-prebuilt" */ = {
@@ -887,7 +887,7 @@
 			repositoryURL = "https://github.com/Lakr233/wcdb-spm-prebuilt";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.1.15;
+				minimumVersion = 2.1.26102501;
 			};
 		};
 		50E100032FA4000100E10003 /* XCRemoteSwiftPackageReference "Digger" */ = {
@@ -903,7 +903,7 @@
 			repositoryURL = "https://github.com/onevcat/Kingfisher.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 8.8.1;
+				minimumVersion = 8.17.1;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

@@ -1,5 +1,4 @@
 import ColorfulX
-import ColorVector
 import Foundation
 @testable import MuseAmp
 import Testing

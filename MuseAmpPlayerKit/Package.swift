@@ -21,7 +21,7 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/onevcat/Kingfisher.git", from: "8.0.0"),
+        .package(url: "https://github.com/onevcat/Kingfisher.git", from: "8.17.1"),
     ],
     targets: [
         .target(

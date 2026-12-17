@@ -23,7 +23,7 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/Lakr233/wcdb-spm-prebuilt", from: "2.1.10"),
+        .package(url: "https://github.com/Lakr233/wcdb-spm-prebuilt", from: "2.1.26102501"),
     ],
     targets: [
         .target(
