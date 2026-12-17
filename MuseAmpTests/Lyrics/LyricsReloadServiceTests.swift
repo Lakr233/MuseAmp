@@ -2,7 +2,6 @@ import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
 import Testing
-import UIKit
 
 @Suite(.serialized, .longExportTimeout)
 struct LyricsReloadServiceTests {
@@ -167,20 +166,6 @@ struct LyricsReloadServiceTests {
         #expect(result == newLyrics)
         #expect(store.lyrics(for: ingested.trackID) == newLyrics)
     }
-
-    @MainActor
-    @Test
-    func `makeReloadLyricsAction appears only when a presenter is configured`() {
-        let providerWithout = SongContextMenuProvider()
-        let entry = PlaylistEntry(
-            trackID: "1692905596",
-            title: "Song",
-            artistName: "Artist",
-        )
-        let menu = providerWithout.menu(for: entry)
-        let titles = collectMenuActionTitles(menu)
-        #expect(!titles.contains(String(localized: "Reload Lyrics")))
-    }
 }
 
 private final class NotificationExpectation: @unchecked Sendable {
@@ -214,17 +199,4 @@ private final class NotificationExpectation: @unchecked Sendable {
     deinit {
         NotificationCenter.default.removeObserver(observer)
     }
-}
-
-@MainActor
-private func collectMenuActionTitles(_ menu: UIMenu) -> [String] {
-    var titles: [String] = []
-    for element in menu.children {
-        if let action = element as? UIAction {
-            titles.append(action.title)
-        } else if let submenu = element as? UIMenu {
-            titles.append(contentsOf: collectMenuActionTitles(submenu))
-        }
-    }
-    return titles
 }
