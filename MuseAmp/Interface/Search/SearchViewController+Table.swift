@@ -24,6 +24,9 @@ extension SearchViewController {
         guard let row = rowsByID[id] else { return nil }
         let cell = tableView.dequeueReusableCell(withIdentifier: row.cellReuseID, for: indexPath)
         configure(cell, with: row)
+        if let subject = menuSubject(for: row) {
+            menus.applyAccessibilityActions(to: cell, for: subject, playContext: playContext(for: row))
+        }
         if case let .results(kind) = resultsDataSource.sectionIdentifier(for: indexPath.section) {
             cell.accessibilityIdentifier = "search.result.\(kind.rawValue).\(indexPath.row)"
         }
@@ -86,11 +89,9 @@ extension SearchViewController {
                 artworkURL: environment.paths.cachedArtworkURL(for: hit.track.trackID),
                 lineWidth: lyricsLineWidth,
             )
-            cell.accessibilityCustomActions = accessibilityActions(track: hit.track, passage: hit.best)
 
-        case let (.lyricsPassage(track, passage), cell as SearchLyricsPassageCell):
+        case let (.lyricsPassage(_, passage), cell as SearchLyricsPassageCell):
             cell.configure(passage: passage, lineWidth: lyricsLineWidth)
-            cell.accessibilityCustomActions = accessibilityActions(track: track, passage: passage)
 
         case let (.moreLyrics(_, count), cell as SearchMoreLyricsCell):
             cell.configure(count: count)
@@ -324,6 +325,11 @@ extension SearchViewController: UITableViewDelegate {
         guard case let .row(id) = resultsDataSource.itemIdentifier(for: indexPath), let row = rowsByID[id],
               hasContextMenu(for: row)
         else { return nil }
+        // Songs, lyric rows and server songs: the host's menu, named by
+        // the row. Albums, artists and playlists keep theirs (phase 3).
+        if let subject = menuSubject(for: row) {
+            return menus.contextMenu(subject, rowKey: id.menuKey, playContext: playContext(for: row))
+        }
         return UIContextMenuConfiguration(identifier: identifier, previewProvider: nil) { [weak self] _ in
             self?.contextMenu(for: row)
         }
@@ -333,14 +339,42 @@ extension SearchViewController: UITableViewDelegate {
         _ tableView: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        MenuPreview.targetedPreview(for: configuration, in: tableView)
+        menuPreview(for: configuration, in: tableView)
     }
 
     func tableView(
         _ tableView: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        MenuPreview.targetedPreview(for: configuration, in: tableView)
+        menuPreview(for: configuration, in: tableView)
+    }
+
+    func tableView(
+        _ tableView: UITableView,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator _: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        guard tableView === resultsTableView else { return }
+        menus.contextMenuWillDisplay(configuration)
+    }
+
+    func tableView(
+        _ tableView: UITableView,
+        willEndContextMenuInteraction _: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        guard tableView === resultsTableView else { return }
+        menus.contextMenuWillEnd(animator: animator)
+    }
+
+    /// A song menu names its row, which may have moved since it opened.
+    private func menuPreview(for configuration: UIContextMenuConfiguration, in tableView: UITableView) -> UITargetedPreview? {
+        MenuPreview.targetedPreview(for: configuration, in: tableView) { [weak self] itemID in
+            guard let self, tableView === resultsTableView, let key = itemID.rowKey,
+                  let row = presented.sections.lazy.flatMap(\.rows).first(where: { $0.id.menuKey == key })
+            else { return nil }
+            return resultsDataSource.indexPath(for: .row(row.id))
+        }
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -456,6 +490,20 @@ extension SearchViewController {
         .search(query: presented.query?.text)
     }
 
+    /// The songs of one section, for the menus' Play.
+    func shownSongs(in kind: SearchSectionKind) -> [SongRef] {
+        presented.sections
+            .filter { $0.kind == kind }
+            .flatMap(\.rows)
+            .compactMap { row in
+                switch row {
+                case let .song(hit): SongRef(hit.track)
+                case let .lyrics(hit): SongRef(hit.track)
+                default: nil
+                }
+            }
+    }
+
     func visibleSongs() -> [PlaybackTrack] {
         playbackTracks(in: .songs) { row in
             guard case let .song(hit) = row else { return nil }
@@ -479,5 +527,23 @@ extension SearchViewController {
             .flatMap(\.rows)
             .compactMap(track)
             .map { $0.playbackTrack(paths: environment.paths) }
+    }
+}
+
+extension SearchRowID {
+    /// The row's key in a menu's identifier.
+    var menuKey: String {
+        switch self {
+        case let .song(id): "song:\(id)"
+        case let .album(id): "album:\(id)"
+        case let .artist(key): "artist:\(key)"
+        case let .playlist(id): "playlist:\(id.uuidString)"
+        case let .lyrics(id): "lyrics:\(id)"
+        case let .lyricsPassage(id, index): "lyricsPassage:\(index):\(id)"
+        case let .moreLyrics(id): "moreLyrics:\(id)"
+        case let .serverSong(id): "serverSong:\(id)"
+        case let .serverAlbum(id): "serverAlbum:\(id)"
+        case let .serverArtist(id): "serverArtist:\(id)"
+        }
     }
 }
