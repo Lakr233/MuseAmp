@@ -111,6 +111,42 @@ struct IntentDownloadActionsTests {
         }
     }
 
+    @Test
+    func `an album the stored server list shows downloaded is said so offline`() async throws {
+        var stored = Self.album(songIDs: ["here"], refresh: .skipped)
+        stored.serverState = .present
+        // The server step would fail: it is never reached.
+        let setup = try await Setup(albums: FixedAlbumUpdates(
+            Self.album(songIDs: ["here", "remote-1"], refresh: .failed(.offline)),
+            stored: stored,
+        ))
+        setup.monitor.handlePathUpdate(.none)
+
+        await #expect(throws: IntentFailure.nothingToDownload) {
+            try await setup.actions.downloadAlbum(id: "al-1")
+        }
+    }
+
+    @Test
+    func `an album known only in part still needs the network`() async throws {
+        // The library has one song; the stored answer counts two.
+        var partial = Self.album(songIDs: ["here"], refresh: .skipped)
+        partial.serverState = .present
+        partial.serverTrackCount = 2
+        let setup = try await Setup(albums: FixedAlbumUpdates(nil, stored: partial))
+        setup.monitor.handlePathUpdate(.none)
+        await #expect(throws: IntentFailure.offline) {
+            try await setup.actions.downloadAlbum(id: "al-1")
+        }
+
+        // Library rows without a stored answer may not be the whole album.
+        let unknown = try await Setup(albums: FixedAlbumUpdates(nil, stored: Self.album(songIDs: ["here"], refresh: .skipped)))
+        unknown.monitor.handlePathUpdate(.none)
+        await #expect(throws: IntentFailure.offline) {
+            try await unknown.actions.downloadAlbum(id: "al-1")
+        }
+    }
+
     // MARK: - Helpers
 
     /// A library with one downloaded song, a server set up, and a network
@@ -195,12 +231,15 @@ struct IntentDownloadActionsTests {
     }
 }
 
-/// Gives one album, or nothing, and finishes.
+/// Gives one album, or nothing, and finishes; `stored` is what the
+/// library and the stored server answers give without asking the server.
 final nonisolated class FixedAlbumUpdates: AlbumUpdatesProviding {
     let album: ResolvedAlbum?
+    let stored: ResolvedAlbum?
 
-    init(_ album: ResolvedAlbum?) {
+    init(_ album: ResolvedAlbum?, stored: ResolvedAlbum? = nil) {
         self.album = album
+        self.stored = stored
     }
 
     func albumUpdates(for _: AlbumReference, refresh _: CatalogRefreshPolicy) -> AsyncStream<ResolvedAlbum> {
@@ -214,7 +253,7 @@ final nonisolated class FixedAlbumUpdates: AlbumUpdatesProviding {
     }
 
     func storedAlbum(for reference: AlbumReference) async -> ResolvedAlbum {
-        album ?? ResolvedAlbum(
+        stored ?? ResolvedAlbum(
             reference: reference,
             albumID: reference.albumID,
             title: "",

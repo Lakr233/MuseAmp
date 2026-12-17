@@ -86,11 +86,18 @@ struct IntentDownloadActions {
 
     /// The album's songs that are not downloaded or queued yet, like Save
     /// to Library on the album page. The server lists the album, so this
-    /// needs it even when the library has every song.
+    /// needs it, unless a stored server answer already shows every song
+    /// downloaded or downloading.
     func downloadAlbum(id: String) async throws -> Outcome {
+        let reference = AlbumReference(albumID: id)
+        // Said even offline, as for a playlist.
+        let stored = await albums.storedAlbum(for: reference)
+        if hasEverySong(of: stored) {
+            throw IntentFailure.nothingToDownload
+        }
         let connection = try await requireNetwork()
         var latest: ResolvedAlbum?
-        for await update in albums.albumUpdates(for: AlbumReference(albumID: id), refresh: .ifStale) {
+        for await update in albums.albumUpdates(for: reference, refresh: .ifStale) {
             latest = update
         }
         guard let album = latest, !album.tracks.isEmpty else {
@@ -106,6 +113,19 @@ struct IntentDownloadActions {
             throw IntentFailure.nothingToDownload
         }
         return try submit(requests, connection: connection, logContext: "albumID=\(id)")
+    }
+
+    /// The server's whole track list is known (a stored answer that lists
+    /// as many songs as it counts) and none of them would be queued. The
+    /// library's rows alone may not be the whole album.
+    private func hasEverySong(of album: ResolvedAlbum) -> Bool {
+        guard album.serverState == .present,
+              let count = album.serverTrackCount, count > 0,
+              album.tracks.count >= count
+        else {
+            return false
+        }
+        return album.tracks.allSatisfy { !downloadManager.wouldQueue(trackID: $0.songID) }
     }
 
     // MARK: - Network
