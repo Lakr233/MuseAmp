@@ -10,7 +10,7 @@ struct AdvancedSettingsTests {
     // MARK: - Pages
 
     @Test
-    func `the main page keeps the server, Transfer Songs, Downloads, the two title tweaks and Advanced`() {
+    func `the main page keeps the server, Transfer Songs, Downloads, Include Songs in Backups, the two title tweaks and Advanced`() {
         let sandbox = TestLibrarySandbox()
         let controller = SettingsViewController(environment: sandbox.makeEnvironment())
         controller.loadViewIfNeeded()
@@ -19,6 +19,7 @@ struct AdvancedSettingsTests {
             String(localized: "Server Profile"),
             String(localized: "Transfer Songs"),
             String(localized: "Downloads"),
+            String(localized: "Include Songs in Backups"),
             String(localized: "Auto-Convert Chinese Script"),
             String(localized: "Clean Song Titles"),
             String(localized: "Advanced"),
@@ -44,6 +45,34 @@ struct AdvancedSettingsTests {
         #expect(views(of: ConfigurableToggleView.self, in: controller.view).count == 2)
         #expect(controller.makePlayHistoryObject().key == environment.playHistoryStore.enabledKey)
         #expect(controller.makeSearchHistoryObject().key == SearchHistoryStore().enabledKey)
+    }
+
+    @Test
+    func `Include Songs in Backups is a switch on the store's preference, and its text gains the size once the songs are counted`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let store = environment.libraryBackupStore
+        let controller = SettingsViewController(environment: environment)
+        let object = controller.makeSongsInBackupObject()
+        #expect(object.key == store.enabledKey)
+        #expect(UIImage(systemName: object.icon) != nil)
+
+        try await withWindow(showing: UINavigationController(rootViewController: controller)) { window in
+            window.layoutIfNeeded()
+            let row = try #require(
+                views(of: ConfigurableToggleView.self, in: controller.view)
+                    .first { $0.titleLabel.text == String(localized: "Include Songs in Backups") },
+            )
+            #expect(!(row is ConfirmingToggleView))
+            #expect(row.switchView.isOn == store.includesSongs)
+            await waitUntil("the text shows the counted size") {
+                guard let size = store.includedSize else {
+                    return false
+                }
+                return row.descriptionLabel.text == String(localized: store.footer(includedSize: size))
+            }
+        }
+        withExtendedLifetime(sandbox) {}
     }
 
     // MARK: - Play History switch

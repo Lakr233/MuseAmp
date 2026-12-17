@@ -100,9 +100,18 @@ public final class DatabaseManager: @unchecked Sendable {
         browseStatus.state
     }
 
-    public convenience init(baseDirectory: URL? = nil, dependencies: RuntimeDependencies, logSink: LogSink? = nil) {
+    /// `includesSongsInBackup` is the app's Include Songs in Backups
+    /// setting; bootstrap applies it with the library folders (see
+    /// `LibraryPaths.applyBackupExclusion(includingSongs:)`).
+    public convenience init(
+        baseDirectory: URL? = nil,
+        includesSongsInBackup: Bool = false,
+        dependencies: RuntimeDependencies,
+        logSink: LogSink? = nil,
+    ) {
         self.init(
             baseDirectory: baseDirectory,
+            includesSongsInBackup: includesSongsInBackup,
             dependencies: dependencies,
             logSink: logSink,
             changeCoalescer: LibraryChangeCoalescer(),
@@ -111,11 +120,12 @@ public final class DatabaseManager: @unchecked Sendable {
 
     init(
         baseDirectory: URL?,
+        includesSongsInBackup: Bool = false,
         dependencies: RuntimeDependencies,
         logSink: LogSink?,
         changeCoalescer coalescer: LibraryChangeCoalescer,
     ) {
-        paths = LibraryPaths(baseDirectory: baseDirectory, logSink: logSink)
+        paths = LibraryPaths(baseDirectory: baseDirectory, includesSongsInBackup: includesSongsInBackup, logSink: logSink)
         let subject = PassthroughSubject<LibraryEvent, Never>()
         lyricsCacheStore = LyricsCacheStore(paths: paths, logSink: logSink) { trackIDs in
             subject.send(.lyricsCacheChanged(trackIDs: trackIDs))

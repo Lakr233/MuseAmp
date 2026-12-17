@@ -12,6 +12,12 @@ public struct LibraryPaths: Sendable {
     static let lyricsCacheFileExtension = "lrc"
 
     public let baseDirectory: URL
+    /// Whether `ensureDirectoriesExist()` lets the songs, with the library
+    /// database that lists them, into iCloud and computer backups (Time
+    /// Machine on a Mac). The app passes its Include Songs in Backups
+    /// setting at launch; `applyBackupExclusion(includingSongs:)` follows a
+    /// change while it runs.
+    public let includesSongsInBackup: Bool
     private let cacheRootDirectory: URL
     private let logger: DatabaseLogger
 
@@ -41,7 +47,7 @@ public struct LibraryPaths: Sendable {
 
     /// Stored server metadata (`CatalogMetadataCache`). Next to the library
     /// databases, not in Caches, which iOS may purge: offline pages depend on
-    /// it. Excluded from backup with the rest of `baseDirectory`.
+    /// it. Excluded from backup with the rest of the library databases.
     public var catalogCacheDatabaseURL: URL {
         databaseDirectory.appendingPathComponent("catalog_cache.sqlite", isDirectory: false)
     }
@@ -62,8 +68,17 @@ public struct LibraryPaths: Sendable {
         baseDirectory.appendingPathComponent("play-history.json", isDirectory: false)
     }
 
-    public init(baseDirectory: URL? = nil, logSink: LogSink? = nil) {
+    /// What goes into backups while songs are included: the songs, and the
+    /// databases that list them and hold the playlists. Nothing rebuilds the
+    /// library from the song files at launch (only a damaged index is
+    /// rebuilt), so songs restored without their databases would not show.
+    public var songBackupDirectories: [URL] {
+        [audioDirectory, databaseDirectory]
+    }
+
+    public init(baseDirectory: URL? = nil, includesSongsInBackup: Bool = false, logSink: LogSink? = nil) {
         logger = DatabaseLogger(sink: logSink)
+        self.includesSongsInBackup = includesSongsInBackup
         if let baseDirectory {
             self.baseDirectory = baseDirectory
             cacheRootDirectory = baseDirectory.appendingPathComponent("Caches", isDirectory: true)
@@ -138,17 +153,70 @@ public struct LibraryPaths: Sendable {
             }
         }
 
-        excludeFromBackup(baseDirectory)
+        applyBackupExclusion(includingSongs: includesSongsInBackup)
     }
 
-    private func excludeFromBackup(_ url: URL) {
+    /// Keeps the library out of backups, except the songs and their
+    /// databases (`songBackupDirectories`) when `includingSongs`.
+    ///
+    /// The flag sits on each item of the library folder, not on the folder:
+    /// a flag on a folder covers everything inside it. Builds before this
+    /// one flagged the folder. Every item that stays out is flagged before
+    /// that flag is cleared, so nothing that was kept out goes in, even for
+    /// a moment; when an item cannot be flagged, the folder keeps its flag
+    /// and the whole library stays out, as before.
+    ///
+    /// A file written into the library folder later flags itself: an atomic
+    /// write replaces the file, and the flag with it.
+    public func applyBackupExclusion(includingSongs: Bool) {
+        applyBackupExclusion(includingSongs: includingSongs) { _ in }
+    }
+
+    /// `afterEachChange` runs after each flag is written, with its item;
+    /// tests read the flags there.
+    func applyBackupExclusion(includingSongs: Bool, afterEachChange: (URL) -> Void) {
+        let items: [URL]
+        do {
+            items = try FileManager.default.contentsOfDirectory(at: baseDirectory, includingPropertiesForKeys: nil)
+        } catch {
+            logger.error("LibraryPaths", "applyBackupExclusion list failed path=\(baseDirectory.path) error=\(error.localizedDescription)")
+            return
+        }
+        let includedNames = includingSongs ? Set(songBackupDirectories.map(\.lastPathComponent)) : []
+        let included = items.filter { includedNames.contains($0.lastPathComponent) }
+        let excluded = items.filter { !includedNames.contains($0.lastPathComponent) }
+
+        var everyItemFlagged = true
+        for item in excluded {
+            everyItemFlagged = setExcludedFromBackup(true, at: item) && everyItemFlagged
+            afterEachChange(item)
+        }
+        guard everyItemFlagged else {
+            setExcludedFromBackup(true, at: baseDirectory)
+            afterEachChange(baseDirectory)
+            logger.error("LibraryPaths", "applyBackupExclusion kept the whole library out of backups, an item could not be flagged")
+            return
+        }
+        setExcludedFromBackup(false, at: baseDirectory)
+        afterEachChange(baseDirectory)
+        for item in included {
+            setExcludedFromBackup(false, at: item)
+            afterEachChange(item)
+        }
+        logger.info("LibraryPaths", "applyBackupExclusion includingSongs=\(includingSongs) excluded=\(excluded.count) included=\(included.count)")
+    }
+
+    @discardableResult
+    private func setExcludedFromBackup(_ isExcluded: Bool, at url: URL) -> Bool {
         var mutableURL = url
         do {
             var resourceValues = URLResourceValues()
-            resourceValues.isExcludedFromBackup = true
+            resourceValues.isExcludedFromBackup = isExcluded
             try mutableURL.setResourceValues(resourceValues)
+            return true
         } catch {
-            logger.error("LibraryPaths", "excludeFromBackup failed path=\(url.path) error=\(error.localizedDescription)")
+            logger.error("LibraryPaths", "setExcludedFromBackup failed path=\(url.path) excluded=\(isExcluded) error=\(error.localizedDescription)")
+            return false
         }
     }
 

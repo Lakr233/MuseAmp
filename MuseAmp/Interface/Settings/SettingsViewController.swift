@@ -24,6 +24,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
     let page: Page
     private var downloadsObject: ConfigurableObject?
     private var downloadsRowViews: [UIView] = []
+    private var songsInBackupObject: ConfigurableObject?
     private var cancellables: Set<AnyCancellable> = []
     private nonisolated(unsafe) var serverConfigurationObserver: (any NSObjectProtocol)?
     var serverProfileView: ConfigurableInfoView?
@@ -69,6 +70,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadsExplain()
+        refreshSongsInBackupExplain()
         refreshServerProfile()
     }
 
@@ -88,6 +90,10 @@ final class SettingsViewController: SafeAreaStackScrollController {
         downloadsObject = downloads
         downloadsRowViews = addRow(downloads.createView())
         updateDownloadsRowVisibility()
+
+        let songsInBackup = makeSongsInBackupObject()
+        songsInBackupObject = songsInBackup
+        _ = addRow(songsInBackup.createView())
 
         addSection(String(localized: "Tweaks"), rows: [
             makeLyricsAutoConvertChineseObject().createView(),
@@ -145,6 +151,19 @@ private extension SettingsViewController {
         downloadsObject?.explain = downloadsExplain()
     }
 
+    /// The store counts the songs off the main thread; the text shows the
+    /// size once it is known.
+    func refreshSongsInBackupExplain() {
+        guard songsInBackupObject != nil else {
+            return
+        }
+        let store = environment.libraryBackupStore
+        Task { [weak self] in
+            let size = await store.measureIncludedSize()
+            self?.songsInBackupObject?.explain = store.footer(includedSize: size)
+        }
+    }
+
     /// The Downloads row shows only while the download queue has tasks,
     /// matching the sidebar's Downloads item.
     func observeDownloadTasks() {
@@ -189,6 +208,23 @@ extension SettingsViewController {
             ephemeralAnnotation: .page { [environment] in
                 DownloadsViewController(environment: environment)
             },
+        )
+    }
+
+    func makeSongsInBackupObject() -> ConfigurableObject {
+        let store = environment.libraryBackupStore
+        #if targetEnvironment(macCatalyst)
+            let icon = "externaldrive.badge.timemachine"
+        #else
+            let icon = "externaldrive.badge.icloud"
+        #endif
+        return ConfigurableObject(
+            icon: icon,
+            title: "Include Songs in Backups",
+            explain: store.footer(includedSize: store.includedSize),
+            key: store.enabledKey,
+            defaultValue: false,
+            annotation: .toggle,
         )
     }
 
