@@ -3889,22 +3889,6 @@
         }
       }
     },
-    "Merge Into…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Merge Into…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合并到…"
-          }
-        }
-      }
-    },
     "Merge into Existing…" : {
       "localizations" : {
         "en" : {
@@ -4591,54 +4575,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅发送已存储在此 iPhone 本地的曲目。"
-          }
-        }
-      }
-    },
-    "Open" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开"
-          }
-        }
-      }
-    },
-    "Open Album" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Album"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开专辑"
-          }
-        }
-      }
-    },
-    "Open Artist" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Artist"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开艺人"
           }
         }
       }
@@ -6159,22 +6095,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "另存为歌单"
-          }
-        }
-      }
-    },
-    "Save to Playlist" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save to Playlist"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加到歌单"
           }
         }
       }

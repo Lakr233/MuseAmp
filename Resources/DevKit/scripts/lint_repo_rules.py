@@ -1214,7 +1214,7 @@ BAR_MENU_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
     "MuseAmp/Interface/Browse/ArtistDetail/ArtistDetailViewController.swift": (3, "artist page \u2026; phase 4"),
     "MuseAmp/Interface/Browse/Downloads/DownloadsViewController.swift": (1, "Downloads \u2026; phase 4"),
     "MuseAmp/Interface/Browse/Support/LibraryListViewController.swift": (2, "list and Select mode \u2026; phase 4"),
-    "MuseAmp/Interface/Common/MediaHeaderCell.swift": (1, "header artist links; phase 3"),
+    "MuseAmp/Interface/Common/MediaHeaderCell.swift": (1, "album page header artist links; phase 4"),
     "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Menu.swift": (1, "playlist page \u2026; phase 4"),
     "MuseAmp/Interface/Playlist/PlaylistViewController.swift": (1, "Playlists +; phase 4"),
     "MuseAmp/Interface/Settings/ConfigurableInfoView.swift": (1, "settings value copy, not a media menu"),
