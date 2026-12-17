@@ -18,7 +18,7 @@ extension MenuCatalogue {
             readsListSongs: true,
             availability: hasLocalFile,
             perform: { invocation in
-                invocation.performer.exportSongs(invocation.songs.filter(invocation.facts.isDownloaded))
+                invocation.performer.exportSongs(MenuAction.localSongs(invocation))
             },
         ),
         MenuAction(
@@ -30,7 +30,7 @@ extension MenuCatalogue {
             readsListSongs: true,
             availability: hasLocalFile,
             perform: { invocation in
-                invocation.performer.exportLyrics(invocation.songs.filter(invocation.facts.isDownloaded))
+                invocation.performer.exportLyrics(MenuAction.localSongs(invocation))
             },
         ),
         MenuAction(
@@ -60,8 +60,25 @@ extension MenuCatalogue {
             album.origin == .library ? .shown : .hidden
         case .artist, .playlist:
             .hidden
+        case .selection(.songs), .selection(.albums):
+            // Rows of the library: their files are on this device. Nothing
+            // is read per song until Export is picked.
+            request.subject.selection?.isEmpty == false ? .shown : .hidden
+        case .selection:
+            .hidden
         default:
             facts.songs(of: request.subject).contains(where: facts.isDownloaded) ? .shown : .hidden
         }
+    }
+}
+
+extension MenuAction {
+    /// The songs Export and Delete from Library act on: a selection's are
+    /// library rows, every one of them (a missing file still has a row to
+    /// remove); otherwise those with a file here.
+    static func localSongs(_ invocation: MenuInvocation) -> [SongRef] {
+        invocation.subject.selection != nil
+            ? invocation.songs
+            : invocation.songs.filter(invocation.facts.isDownloaded)
     }
 }

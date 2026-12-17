@@ -90,8 +90,10 @@ final class PlaylistStore {
         deletePlaylists(ids: [id])
     }
 
-    /// Deletes the playlists in one transaction.
+    /// Deletes the playlists in one transaction. Liked Songs is never
+    /// deleted, whatever a selection held (B6).
     func deletePlaylists(ids: [UUID]) {
+        let ids = ids.filter { $0 != Playlist.likedSongsPlaylistID }
         guard !ids.isEmpty else {
             return
         }

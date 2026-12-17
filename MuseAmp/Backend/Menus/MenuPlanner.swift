@@ -20,6 +20,8 @@ nonisolated struct MenuPlanItem: Hashable, Sendable {
     /// The action asks before it runs.
     var confirms: Bool
     var argument: MenuArgument
+    /// Ticked: the current sort, the current number of downloads.
+    var isSelected = false
 }
 
 /// A submenu: one level only.
@@ -111,6 +113,9 @@ nonisolated struct MenuPlan: Hashable, Sendable {
         if item.isDisabled {
             text += "⊘"
         }
+        if item.isSelected {
+            text += "✓"
+        }
         return text
     }
 }
@@ -119,9 +124,16 @@ nonisolated struct MenuPlan: Hashable, Sendable {
 /// UIKit, no stores; the facts are all it reads.
 enum MenuPlanner {
     static func plan(_ request: MenuRequest, facts: MenuFacts) -> MenuPlan {
-        let sections = MenuLayout.sections(for: request)
+        var sections = MenuLayout.sections(for: request)
             .map { ids in ids.compactMap { node(for: $0, request: request, facts: facts) } }
             .filter { !$0.isEmpty }
+        if sections.isEmpty, request.subject.selection != nil {
+            // Selected rows nothing applies to (Liked Songs alone, empty)
+            // offer what an empty selection does, not an empty menu.
+            sections = MenuLayout.emptySelection
+                .map { ids in ids.compactMap { node(for: $0, request: request, facts: facts) } }
+                .filter { !$0.isEmpty }
+        }
         return MenuPlan(header: header(for: request, facts: facts), sections: sections)
     }
 
@@ -165,8 +177,29 @@ enum MenuPlanner {
             return artist.menuName
         case let .playlist(id):
             return facts.playlist(id)?.name
-        case .selection, .page, .searchHistory:
+        case let .selection(selection):
+            return selection.isEmpty ? nil : selectionHeader(selection)
+        case .page, .searchHistory:
             return nil
+        }
+    }
+
+    /// "3 Songs", "2 Albums": what the selection's menu acts on.
+    static func selectionHeader(_ selection: MenuSelection) -> String {
+        let count = selection.count
+        guard count != 1 else {
+            return switch selection {
+            case .songs: String(localized: "1 Song")
+            case .albums: String(localized: "1 Album")
+            case .artists: String(localized: "1 Artist")
+            case .playlists: String(localized: "1 Playlist")
+            }
+        }
+        return switch selection {
+        case .songs: String(localized: "\(count) Songs")
+        case .albums: String(localized: "\(count) Albums")
+        case .artists: String(localized: "\(count) Artists")
+        case .playlists: String(localized: "\(count) Playlists")
         }
     }
 
@@ -240,6 +273,7 @@ enum MenuPlanner {
             isDisabled: parent.isDisabled || choice.isDisabled,
             confirms: action.confirmation != nil,
             argument: choice.argument,
+            isSelected: choice.isSelected,
         )
     }
 }

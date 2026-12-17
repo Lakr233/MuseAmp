@@ -13,9 +13,9 @@ import UIKit
 /// every surface from the catalogue through the planner and the renderer:
 /// long-press, the page's "…", button menus, swipes and VoiceOver actions.
 ///
-/// Every song, album, artist and playlist menu comes from here. The
-/// providers below stay until the page "…" and Select mode (phase 4) move
-/// too.
+/// Every song, album, artist, playlist, page and selection menu comes from
+/// here, and so does every action they run (design rule 5608): screens say
+/// what is on screen and carry out only their own state (`MenuPageHandling`).
 @MainActor
 final class MenuHost {
     let environment: AppEnvironment
@@ -46,7 +46,8 @@ final class MenuHost {
     var onDeleteFromLibrary: (([SongRef]) -> Void)?
     /// Called after songs left the library, so the screen reloads.
     var onLibraryChange: (() -> Void)?
-    /// The row a share sheet points at on iPad; the screen's view when nil.
+    /// The row a share sheet points at on iPad; the page's "…" or the
+    /// screen's view when nil.
     var shareAnchor: ((MenuSubject) -> UIView?)?
     /// Stands in for the host's drop verbs in tests (`MenuHost+Drag`).
     var dropPerformerOverride: (any MenuDropPerforming)?
@@ -55,6 +56,27 @@ final class MenuHost {
     /// given once the last file's import is done with. The host's own
     /// importer when nil.
     var onImportPlaylistFiles: (([URL], @escaping @MainActor () -> Void) -> Void)?
+    /// The screen behind the page's "…" and Select mode: its facts, its
+    /// songs and its own commands.
+    weak var pageHandler: MenuPageHandling? {
+        didSet {
+            (factsSource as? LiveMenuFactsSource)?.page = pageHandler
+        }
+    }
+
+    /// The bar button a share sheet from the page's "…" or the selection's
+    /// points at on iPad: the one on screen.
+    var barButtonAnchor: UIBarButtonItem? {
+        place.isSelecting ? selectionBarButton ?? pageBarButton : pageBarButton
+    }
+
+    private weak var pageBarButton: UIBarButtonItem?
+    private weak var selectionBarButton: UIBarButtonItem?
+
+    /// In Select mode a row's VoiceOver actions are the selection's when
+    /// the row is selected, and none when it is not, as its long-press
+    /// (plan §4.8). The screen tells which selection a row is part of.
+    var selectionForRow: (@MainActor (UIView) -> MenuSelection?)?
 
     /// True from the moment a long-press menu of this screen shows until
     /// its dismiss animation ended. Lists hold their updates meanwhile.
@@ -70,13 +92,8 @@ final class MenuHost {
     private let includesExport: Bool
     private let customPerformer: (any MenuPerforming)?
 
-    // MARK: - Providers kept for screens not moved yet
+    // MARK: - Presenters
 
-    lazy var playback = PlaybackMenuProvider(playbackController: playbackController)
-    lazy var playlist = AddToPlaylistMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: viewController,
-    )
     lazy var export = SongExportPresenter(
         viewController: viewController,
         lyricsStore: environment.lyricsCacheStore,
@@ -94,6 +111,10 @@ final class MenuHost {
         environment: environment,
         viewController: viewController,
     )
+
+    lazy var audioImport = viewController.map { viewController in
+        AudioImportPresenter(viewController: viewController, importer: environment.audioFileImporter)
+    }
 
     /// `performer` stands in for the host's own actions in tests, and
     /// `playbackController` for the app's player.
@@ -143,8 +164,12 @@ final class MenuHost {
     }
 
     /// The menu as values, with the facts as they are now.
-    func plan(_ subject: MenuSubject, surface: MenuSurface = .contextMenu) -> MenuPlan {
-        let request = makeRequest(subject, surface: surface)
+    func plan(
+        _ subject: MenuSubject,
+        surface: MenuSurface = .contextMenu,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
+    ) -> MenuPlan {
+        let request = makeRequest(subject, surface: surface, knownSongs: knownSongs)
         return MenuPlanner.plan(request, facts: factsSource.quickFacts(for: request))
     }
 
@@ -271,38 +296,19 @@ final class MenuHost {
     func buttonMenu(
         subject: @escaping @MainActor () -> MenuSubject?,
         playContext: (@MainActor () -> [SongRef])? = nil,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
     ) -> UIMenu {
         UIMenu(children: [deferredFactory { [weak self] completion in
             guard let self, let subject = subject() else {
                 completion([])
                 return
             }
-            let request = makeRequest(subject, surface: .pageButton, playContext: playContext)
+            let request = makeRequest(subject, surface: .pageButton, playContext: playContext, knownSongs: knownSongs)
             let facts = factsSource.quickFacts(for: request)
             let plan = MenuPlanner.plan(request, facts: facts)
             let sections = renderer(for: request, facts: facts).sections(for: plan)
             completion(Self.headed(sections, by: plan.header))
         }])
-    }
-
-    /// One action of the subject's menu inside a menu the host does not
-    /// build yet (the album page "…" until phase 4), planned when that
-    /// menu opens.
-    func deferredItem(
-        _ action: MenuActionID,
-        for subject: MenuSubject,
-        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
-    ) -> UIMenuElement {
-        deferredFactory { [weak self] completion in
-            guard let self else {
-                completion([])
-                return
-            }
-            let request = makeRequest(subject, surface: .pageButton, knownSongs: knownSongs)
-            let facts = factsSource.quickFacts(for: request)
-            let nodes = MenuPlanner.nodes(for: [action], request: request, facts: facts)
-            completion(renderer(for: request, facts: facts).elements(for: nodes))
-        }
     }
 
     /// A deferred element cannot title the menu it sits in, and UIKit does
@@ -315,6 +321,28 @@ final class MenuHost {
         return [UIMenu(title: header, options: first.options, children: first.children)] + sections.dropFirst()
     }
 
+    /// The album page header's artist links (plan §8.2): with several, one
+    /// entry each, opened by a tap; then Copy, the catalogue's, for a long
+    /// press. Each entry opens through `open`.
+    static func linksMenu(
+        _ links: [(title: String, open: () -> Void)],
+        copying text: String,
+    ) -> UIMenu {
+        let copyAction = UIAction(
+            title: String(localized: "Copy"),
+            image: UIImage(systemName: "square.on.square"),
+        ) { _ in
+            UIPasteboard.general.string = text
+        }
+        guard links.count > 1 else {
+            return UIMenu(children: [copyAction])
+        }
+        let entries = links.map { link in
+            UIAction(title: link.title, image: UIImage(systemName: ArtistMenuProvider.symbol)) { _ in link.open() }
+        }
+        return UIMenu(children: [UIMenu(options: .displayInline, children: entries), copyAction])
+    }
+
     /// Gives a button the menu the host made for it (Now Playing "…" and
     /// its title), kept in the order it was planned so the header and Like
     /// stay on top when the menu opens upward.
@@ -324,17 +352,75 @@ final class MenuHost {
     }
 
     /// The page's one top-right button: titled "More", created once and
-    /// never replaced.
-    func pageButton(_ page: MenuPage) -> UIBarButtonItem {
-        let title = String(localized: "More")
-        let item = UIBarButtonItem(
-            title: title,
-            image: UIImage(systemName: "ellipsis.circle"),
-            menu: buttonMenu(.page(page)),
+    /// never replaced; its menu is planned each time it opens (plan §5).
+    /// The album, artist and playlist pages show their subject's menu;
+    /// `knownSongs` are the songs the page shows already.
+    /// `subject` reads the page's subject when it changes after the button
+    /// was made (an album page learns its album).
+    func pageButton(
+        _ page: MenuPage,
+        subject: (@MainActor () -> MenuSubject?)? = nil,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
+    ) -> UIBarButtonItem {
+        let fixed = page.listSubject ?? .page(page)
+        let item = Self.barButton(
+            title: String(localized: "More"),
+            identifier: "\(page.identifierPrefix).more",
+            menu: buttonMenu(subject: subject ?? { fixed }, knownSongs: knownSongs),
         )
-        item.accessibilityLabel = title
-        item.accessibilityIdentifier = "\(page.identifierPrefix).more"
+        item.keepsOutOfOverflow()
+        pageBarButton = item
         return item
+    }
+
+    /// Select mode's trailing "…", titled "Selection Actions": the menu of
+    /// what is selected when it opens, or Select All with nothing selected
+    /// (plan §4.8).
+    func selectionButton(
+        _ page: MenuPage,
+        selection: @escaping @MainActor () -> MenuSelection?,
+    ) -> UIBarButtonItem {
+        let item = Self.barButton(
+            title: String(localized: "Selection Actions"),
+            identifier: "\(page.identifierPrefix).selectionActions",
+            menu: buttonMenu(subject: { selection().map(MenuSubject.selection) }),
+        )
+        item.keepsOutOfOverflow()
+        selectionBarButton = item
+        return item
+    }
+
+    /// Select mode's leading Done, in the system's done style; it ends
+    /// Select mode through the page (plan §5). Titled, with the checkmark
+    /// the system's Done shows, so VoiceOver and a vertical bar's overflow
+    /// name it (§9.2).
+    func doneButton(_ page: MenuPage) -> UIBarButtonItem {
+        let item = UIBarButtonItem(
+            title: String(localized: "Done"),
+            image: UIImage(systemName: "checkmark"),
+            primaryAction: UIAction { [weak self] _ in
+                self?.pageCommand(.endSelecting)
+            },
+        )
+        item.style = .done
+        item.accessibilityIdentifier = "\(page.identifierPrefix).done"
+        return item
+    }
+
+    /// Title and symbol: a Duo vertical bar shows the symbol, its overflow
+    /// both (plan §9.2).
+    private static func barButton(title: String, identifier: String, menu: UIMenu) -> UIBarButtonItem {
+        let item = UIBarButtonItem(title: title, image: UIImage(systemName: "ellipsis.circle"), menu: menu)
+        item.accessibilityLabel = title
+        item.accessibilityIdentifier = identifier
+        return item
+    }
+
+    /// The selection's menu on a long-press of a selected row in Select
+    /// mode; an unselected row shows none (plan §8.1). `rowKey` is the
+    /// pressed row, so the preview finds it.
+    func selectionContextMenu(_ selection: MenuSelection, rowKey: String) -> UIContextMenuConfiguration {
+        contextMenu(.selection(selection), rowKey: rowKey)
     }
 
     /// The subject's single red action, or nil.
@@ -365,7 +451,7 @@ final class MenuHost {
         playContext: (@MainActor () -> [SongRef])? = nil,
     ) {
         if #available(iOS 17.0, *) {
-            view.accessibilityCustomActionsBlock = accessibilityActionsBlock(for: subject, playContext: playContext)
+            view.accessibilityCustomActionsBlock = accessibilityActionsBlock(for: subject, in: view, playContext: playContext)
             return
         }
         guard let subject else {
@@ -377,8 +463,29 @@ final class MenuHost {
         accessibilityRows.setObject(row, forKey: view)
         observeVoiceOverIfNeeded()
         if UIAccessibility.isVoiceOverRunning {
-            view.accessibilityCustomActions = accessibilityActions(subject, playContext: playContext)
+            view.accessibilityCustomActions = rowAccessibilityActions(subject, in: view, playContext: playContext)
         }
+    }
+
+    /// A row's actions, or in Select mode the selection's (`selectionForRow`).
+    private func rowAccessibilityActions(
+        _ subject: MenuSubject,
+        in view: UIView?,
+        playContext: (@MainActor () -> [SongRef])?,
+    ) -> [UIAccessibilityCustomAction] {
+        guard place.isSelecting, let selectionForRow else {
+            return accessibilityActions(subject, playContext: playContext)
+        }
+        guard let view, let selection = selectionForRow(view) else {
+            return []
+        }
+        return accessibilityActions(.selection(selection))
+    }
+
+    /// Select mode began or ended, or the selection changed: iOS 16 rows
+    /// on screen get their actions again (later versions ask each time).
+    func selectionDidChange() {
+        refreshAccessibilityRows()
     }
 
     /// The block a row hands to accessibility: it plans the actions each
@@ -386,13 +493,14 @@ final class MenuHost {
     @available(iOS 17.0, *)
     func accessibilityActionsBlock(
         for subject: MenuSubject?,
+        in view: UIView? = nil,
         playContext: (@MainActor () -> [SongRef])? = nil,
     ) -> AXCustomActionsReturnBlock? {
         subject.map { subject in
-            { [weak self] in
+            { [weak self, weak view] in
                 // Accessibility asks on the main thread.
                 MainActor.assumeIsolated {
-                    self?.accessibilityActions(subject, playContext: playContext) ?? []
+                    self?.rowAccessibilityActions(subject, in: view, playContext: playContext) ?? []
                 }
             }
         }
@@ -424,7 +532,7 @@ final class MenuHost {
             guard let row = accessibilityRows.object(forKey: view) else {
                 continue
             }
-            view.accessibilityCustomActions = accessibilityActions(row.subject, playContext: row.playContext)
+            view.accessibilityCustomActions = rowAccessibilityActions(row.subject, in: view, playContext: row.playContext)
         }
     }
 
@@ -458,7 +566,7 @@ final class MenuHost {
     static func kindsToLoad(before id: MenuActionID, request: MenuRequest) -> Set<FactKind> {
         let action = MenuCatalogue.action(id)
         var kinds = action.needs(for: request.subject)
-        if action.readsListSongs, request.subject.isList {
+        if action.readsListSongs, request.subject.readsSongsAsFact {
             kinds.formUnion([.songs, .downloaded])
         }
         return kinds
@@ -544,19 +652,43 @@ final class MenuHost {
     /// its alert included. Downloads taps Retry Download or Allow Cellular
     /// Download this way, so the tap and the menu do the same (L3).
     @discardableResult
-    func performFirstOffered(_ actions: [MenuActionID], on subject: MenuSubject) -> Bool {
-        let request = makeRequest(subject)
+    func performFirstOffered(
+        _ actions: [MenuActionID],
+        on subject: MenuSubject,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
+    ) -> Bool {
+        let request = makeRequest(subject, knownSongs: knownSongs)
         let facts = factsSource.quickFacts(for: request)
         for id in actions {
-            guard case let .item(item)? = MenuPlanner.node(for: id, request: request, facts: facts),
-                  !item.isDisabled
-            else {
+            switch MenuPlanner.node(for: id, request: request, facts: facts) {
+            case let .item(item) where !item.isDisabled:
+                perform(item, request: request, facts: facts)
+                return true
+            case .pending:
+                // An artist's Play waits for its songs, as in its menu.
+                Task { @MainActor [weak self] in
+                    await self?.performWhenLoaded(id, request: request, facts: facts)
+                }
+                return true
+            default:
                 continue
             }
-            perform(item, request: request, facts: facts)
-            return true
         }
         return false
+    }
+
+    private func performWhenLoaded(_ id: MenuActionID, request: MenuRequest, facts: MenuFacts) async {
+        let kinds = MenuCatalogue.action(id).needs(for: request.subject).subtracting(facts.loaded)
+        guard let loaded = await loadFacts(kinds, for: request) else {
+            AppLog.warning(self, "perform \(id.rawValue) skipped: facts did not load in time")
+            return
+        }
+        let facts = facts.merging(loaded)
+        guard case let .item(item)? = MenuPlanner.node(for: id, request: request, facts: facts), !item.isDisabled else {
+            AppLog.info(self, "perform \(id.rawValue) skipped: not offered once loaded")
+            return
+        }
+        perform(item, request: request, facts: facts)
     }
 
     /// A queue row as a menu subject: the song the queue holds at that

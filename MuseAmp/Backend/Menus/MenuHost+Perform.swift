@@ -229,6 +229,8 @@ extension MenuHost: MenuPerforming {
             initialName: name,
             entries: songs.map(\.playlistEntry),
         ) { playlist in
+            // New Playlist… in the Playlists "…" makes an empty one.
+            guard !songs.isEmpty else { return }
             PlaylistFeedbackPresenter.presentAdded(songs, to: playlist.name)
         }
     }
@@ -330,13 +332,13 @@ extension MenuHost: MenuPerforming {
     func exportSongs(_ songs: [SongRef]) {
         let items = exportItems(for: songs)
         guard !items.isEmpty else { return }
-        export.present(items: items)
+        export.present(items: items, barButtonItem: barButtonAnchor)
     }
 
     func exportLyrics(_ songs: [SongRef]) {
         let items = exportItems(for: songs)
         guard !items.isEmpty else { return }
-        export.presentLyricsExport(items: items)
+        export.presentLyricsExport(items: items, barButtonItem: barButtonAnchor)
     }
 
     func reloadLyrics(_ song: SongRef) {
@@ -392,6 +394,10 @@ extension MenuHost: MenuPerforming {
         environment.libraryDatabase.removeTracks(trackIDs: trackIDs)
         playbackController.removeTracksFromQueue(trackIDs: Set(trackIDs))
         onLibraryChange?()
+        // Select mode ends once the selection is gone, as before.
+        if place.isSelecting {
+            pageCommand(.endSelecting)
+        }
     }
 }
 

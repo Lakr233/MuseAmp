@@ -95,6 +95,7 @@ struct MenuRenderer {
             subtitle: item.subtitle,
             image: UIImage(systemName: item.symbol),
             attributes: attributes,
+            state: item.isSelected ? .on : .off,
         ) { _ in
             perform(item)
         }

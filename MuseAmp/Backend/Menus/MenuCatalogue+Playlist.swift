@@ -48,8 +48,9 @@ extension MenuCatalogue {
         MenuAction(
             id: .removeDuplicates,
             // Tidies the playlist: after Share, Rename and Duplicate, in a
-            // section of its own (plan §4.7).
-            group: .share,
+            // section of its own (plan §4.7), and after the playlist page's
+            // Cover and Reorder Songs.
+            group: .manage,
             title: MenuAction.fixed(String(localized: "Remove Duplicates")),
             symbol: MenuAction.fixed("rectangle.stack.badge.minus"),
             needs: [.songs],
@@ -102,23 +103,60 @@ extension MenuCatalogue {
         MenuAction(
             id: .deletePlaylist,
             group: .remove,
-            title: MenuAction.fixed(String(localized: "Delete Playlist")),
+            title: { _, subject in
+                MenuAction.deletablePlaylists(in: subject).count > 1
+                    ? String(localized: "Delete Playlists")
+                    : String(localized: "Delete Playlist")
+            },
             shortTitle: String(localized: "Delete"),
             symbol: MenuAction.fixed("trash"),
             isDestructive: true,
-            availability: MenuAction.playlist(allowsLiked: false),
+            availability: { facts, request in
+                // A selection deletes all but Liked Songs; Liked Songs
+                // alone has nothing to delete (B6).
+                guard case .selection(.playlists) = request.subject else {
+                    return MenuAction.playlist(allowsLiked: false)(facts, request)
+                }
+                return MenuAction.deletablePlaylists(in: request.subject).isEmpty ? .hidden : .shown
+            },
             confirmation: { facts, subject in
-                let name = subject.playlistID.flatMap(facts.playlist)?.name ?? ""
-                return MenuConfirmation(
-                    title: String(localized: "Delete Playlist"),
-                    message: String(localized: "Delete \"\(name)\"? This cannot be undone."),
-                    confirmTitle: String(localized: "Delete Playlist"),
-                )
+                let ids = MenuAction.deletablePlaylists(in: subject)
+                let keepsLiked = subject.selection.map { $0.count > ids.count } ?? false
+                let title = ids.count > 1 ? String(localized: "Delete Playlists") : String(localized: "Delete Playlist")
+                let name = ids.first.flatMap(facts.playlist)?.name ?? ""
+                let message = switch (ids.count > 1, keepsLiked) {
+                case (false, false):
+                    String(localized: "Delete \"\(name)\"? This cannot be undone.")
+                case (false, true):
+                    String(localized: "Delete \"\(name)\"? Liked Songs stays. This cannot be undone.")
+                case (true, false):
+                    String(localized: "Delete \(ids.count) playlists? This cannot be undone.")
+                case (true, true):
+                    String(localized: "Delete \(ids.count) playlists? Liked Songs stays. This cannot be undone.")
+                }
+                return MenuConfirmation(title: title, message: message, confirmTitle: title)
             },
             perform: { invocation in
-                guard let id = invocation.subject.playlistID else { return }
-                invocation.performer.deletePlaylist(id)
+                let ids = MenuAction.deletablePlaylists(in: invocation.subject)
+                if case .selection = invocation.subject {
+                    invocation.performer.deletePlaylists(ids)
+                } else if let id = ids.first {
+                    invocation.performer.deletePlaylist(id)
+                }
             },
         ),
     ]
+}
+
+extension MenuAction {
+    /// The playlists Delete Playlist removes: the one the menu is about, or
+    /// every selected one, never Liked Songs (B6).
+    static func deletablePlaylists(in subject: MenuSubject) -> [UUID] {
+        let ids: [UUID] = switch subject {
+        case let .playlist(id): [id]
+        case let .selection(.playlists(ids)): ids
+        default: []
+        }
+        return ids.filter { $0 != Playlist.likedSongsPlaylistID }
+    }
 }

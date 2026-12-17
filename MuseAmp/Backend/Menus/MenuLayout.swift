@@ -82,6 +82,77 @@ enum MenuLayout {
         [.clearPlaylist, .deletePlaylist],
     ]
 
+    /// The playlist page's "…": the playlist's menu with its cover and its
+    /// Reorder mode after Share, Rename and Duplicate (plan §5).
+    static let playlistPage: [[MenuActionID]] = [
+        [.play, .shuffle, .playNext, .addToQueue],
+        [.addToPlaylist, .downloadAll],
+        [.sharePlaylist, .renamePlaylist, .duplicatePlaylist],
+        [.cover],
+        [.reorder, .refresh],
+        [.removeDuplicates],
+        [.copy],
+        [.clearPlaylist, .deletePlaylist],
+    ]
+
+    // MARK: Pages (plan §5)
+
+    /// Albums, Artists and Songs: what the old "+" did, then play every
+    /// row. Import, Sort By and Refresh show where they apply (Artists has
+    /// no order; one artist's songs import nothing and refresh nothing).
+    static let libraryPage: [[MenuActionID]] = [
+        [.importSongs],
+        [.play, .shuffle],
+        [.sort],
+        [.select, .refresh],
+    ]
+
+    static let playlistsPage: [[MenuActionID]] = [
+        [.newPlaylist, .newRandomPlaylist, .importPlaylist],
+        [.sort],
+        [.select],
+    ]
+
+    static let downloadsPage: [[MenuActionID]] = [
+        [.pauseAllDownloads],
+        [.allowCellularForAll, .retryFailedDownloads],
+        [.concurrentDownloads],
+        [.cancelAllDownloads],
+    ]
+
+    // MARK: Selections (plan §4.8)
+
+    static let songSelection: [[MenuActionID]] = [
+        [.play, .shuffle, .playNext, .addToQueue],
+        [.addToPlaylist],
+        [.export],
+        [.copy],
+        [.deleteFromLibrary],
+    ]
+
+    static let albumSelection = songSelection
+
+    static let artistSelection: [[MenuActionID]] = [
+        [.play, .shuffle, .playNext, .addToQueue],
+        [.addToPlaylist],
+        [.copy],
+    ]
+
+    static let playlistSelection: [[MenuActionID]] = [
+        [.play, .shuffle, .playNext, .addToQueue],
+        [.addToPlaylist],
+        [.deletePlaylist],
+    ]
+
+    /// Select mode with nothing selected.
+    static let emptySelection: [[MenuActionID]] = [[.selectAll]]
+
+    /// A recent search (plan §4.9).
+    static let searchHistory: [[MenuActionID]] = [[.removeSearch]]
+
+    /// The recent searches' Clear button.
+    static let searchPage: [[MenuActionID]] = [[.clearSearches]]
+
     /// The one red item a subject's swipe offers, when it is not simply
     /// the first: a playlist row swipes to Delete Playlist, never to Clear,
     /// so Liked Songs has no swipe (plan §8.5).
@@ -102,11 +173,25 @@ enum MenuLayout {
         ("album", album),
         ("artist", artist),
         ("playlist", playlist),
+        ("playlistPage", playlistPage),
+        ("libraryPage", libraryPage),
+        ("playlistsPage", playlistsPage),
+        ("downloadsPage", downloadsPage),
+        ("songSelection", songSelection),
+        ("albumSelection", albumSelection),
+        ("artistSelection", artistSelection),
+        ("playlistSelection", playlistSelection),
+        ("emptySelection", emptySelection),
+        ("searchHistory", searchHistory),
+        ("searchPage", searchPage),
     ]
 
-    /// Layouts with no red action: the playing song is playing, and an
-    /// artist has no Delete (plan §14).
-    static let withoutRedActions: Set<String> = ["playingSong", "artist"]
+    /// Layouts with no red action: the playing song is playing, an artist
+    /// has no Delete (plan §14), and the list pages delete from Select
+    /// mode. Clear asks first without being red.
+    static let withoutRedActions: Set<String> = [
+        "playingSong", "artist", "libraryPage", "playlistsPage", "artistSelection", "emptySelection", "searchPage",
+    ]
 
     static func sections(for request: MenuRequest) -> [[MenuActionID]] {
         switch request.subject {
@@ -124,10 +209,38 @@ enum MenuLayout {
         case .artist:
             artist
         case .playlist:
-            playlist
-        case .selection, .page, .searchHistory:
-            // Phase 4 adds these layouts.
-            []
+            MenuAction.isPlaylistPage(request) ? playlistPage : playlist
+        case let .selection(selection):
+            sections(for: selection)
+        case let .page(page):
+            sections(for: page)
+        case .searchHistory:
+            searchHistory
+        }
+    }
+
+    private static func sections(for selection: MenuSelection) -> [[MenuActionID]] {
+        guard !selection.isEmpty else {
+            return emptySelection
+        }
+        return switch selection {
+        case .songs: songSelection
+        case .albums: albumSelection
+        case .artists: artistSelection
+        case .playlists: playlistSelection
+        }
+    }
+
+    /// The album, artist and playlist pages show their subject's menu, so
+    /// `MenuHost.pageButton` never plans them as pages; Now Playing has
+    /// its own "…".
+    private static func sections(for page: MenuPage) -> [[MenuActionID]] {
+        switch page {
+        case .albums, .artists, .songs: libraryPage
+        case .playlists: playlistsPage
+        case .downloads: downloadsPage
+        case .search: searchPage
+        case .album, .artist, .playlist, .nowPlaying: []
         }
     }
 }

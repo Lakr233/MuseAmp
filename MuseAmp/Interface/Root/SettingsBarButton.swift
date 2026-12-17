@@ -12,13 +12,17 @@ import UIKit
 /// Settings tab used to carry.
 @MainActor
 enum SettingsBarButton {
+    /// Titled, so the system overflow of a vertical bar names it; the
+    /// first item to go there when the bar is short of room (plan §9.2).
     static func make(action: @escaping () -> Void) -> UIBarButtonItem {
         let item = UIBarButtonItem(
+            title: String(localized: "Settings"),
             image: UIImage(systemName: "gearshape"),
             primaryAction: UIAction { _ in action() },
         )
         item.accessibilityLabel = String(localized: "Settings")
         item.accessibilityIdentifier = "nav.settings"
+        item.yieldsToOverflow()
         return item
     }
 

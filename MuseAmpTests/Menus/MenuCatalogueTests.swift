@@ -64,8 +64,10 @@ struct MenuCatalogueTests {
     }
 
     @Test
-    func `a red action asks first unless it is one of the two that never do`() {
-        #expect(MenuCatalogue.unconfirmedDestructiveActions == [.removeFromQueue, .cancelDownload])
+    func `a red action asks first unless it is one of the three that never do`() {
+        // One recent search is typed again in a moment; Clear asks (§6.3).
+        #expect(MenuCatalogue.unconfirmedDestructiveActions == [.removeFromQueue, .cancelDownload, .removeSearch])
+        #expect(MenuCatalogue.confirmedPlainActions == [.removeDuplicates, .clearSearches])
         for action in MenuCatalogue.all {
             let exempt = MenuCatalogue.unconfirmedDestructiveActions.contains(action.id)
             if action.isDestructive {

@@ -28,19 +28,23 @@ extension MenuCatalogue {
                         return .shown
                     }
                     return facts.listSongs.isEmpty ? .hidden : .shown
-                case .playlist:
+                case _ where request.subject.readsSongsAsFact:
                     return MenuAction.songList(facts, request)
                 default:
                     return facts.songs(of: request.subject).isEmpty ? .hidden : .shown
                 }
             },
             choices: { facts, request in
-                // Every playlist but the one on screen (B3) and the one the
-                // menu is about (this replaces Merge Into…). A playlist that
-                // holds the song already takes another copy (owner's call:
-                // duplicates are allowed), so none is greyed out.
+                // Every playlist but the one on screen (B3) and the ones
+                // the menu is about (this replaces Merge Into…). A playlist
+                // that holds the song already takes another copy (owner's
+                // call: duplicates are allowed), so none is greyed out.
+                var excluded = Set([request.place.playlistID, request.subject.playlistID].compactMap(\.self))
+                if case let .selection(.playlists(ids)) = request.subject {
+                    excluded.formUnion(ids)
+                }
                 let playlists = facts.playlists
-                    .filter { $0.id != request.place.playlistID && $0.id != request.subject.playlistID }
+                    .filter { !excluded.contains($0.id) }
                     .map { playlist in
                         MenuChoice(
                             title: playlist.name,

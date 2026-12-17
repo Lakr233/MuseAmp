@@ -19,8 +19,9 @@ extension MenuHost {
         let tracks = playableTracks(for: songs)
         guard !tracks.isEmpty else {
             // Nothing downloaded: ask to download the list (decision 1). An
-            // artist has no Download All, and its play items hide then.
-            if songs.isEmpty || subject.songsDecideListItems {
+            // artist has no Download All, and its play items hide then; a
+            // library page or selection holds only songs with files.
+            if songs.isEmpty || !subject.downloadsAllBeforePlaying {
                 PlaybackFeedbackPresenter.presentFailure(title: Self.title(of: mode))
             } else {
                 askToDownloadAll(songs, subject: subject)
@@ -192,7 +193,12 @@ extension MenuHost {
             return
         }
         let anchor = shareAnchor?(.playlist(id))
-        playlistTransfer.share(playlist: playlist, sourceView: anchor, sourceRect: anchor?.bounds)
+        playlistTransfer.share(
+            playlist: playlist,
+            barButtonItem: anchor == nil ? barButtonAnchor : nil,
+            sourceView: anchor,
+            sourceRect: anchor?.bounds,
+        )
     }
 
     /// The alert shows on top of whatever is presented (B14).

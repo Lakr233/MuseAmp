@@ -101,12 +101,23 @@ extension MenuCatalogue {
                     return album.origin == .library ? .shown : .hidden
                 case .artist, .playlist:
                     return .hidden
+                case let .selection(selection):
+                    // Library rows: songs and albums, never artists or
+                    // playlists.
+                    switch selection {
+                    case let .songs(songs): return songs.isEmpty ? .hidden : .shown
+                    case let .albums(albums): return albums.isEmpty ? .hidden : .shown
+                    case .artists, .playlists: return .hidden
+                    }
                 default:
                     return MenuAction.songList(facts, request) == .shown
                         && facts.songs(of: request.subject).contains(where: facts.isDownloaded) ? .shown : .hidden
                 }
             },
             confirmation: { facts, subject in
+                if let selection = subject.selection {
+                    return MenuAction.deleteSelectionConfirmation(facts, selection)
+                }
                 if case let .album(album) = subject {
                     // The songs it deletes: every library row of the album,
                     // a file missing or not (review-p3 M5). Titled like its
@@ -135,14 +146,42 @@ extension MenuCatalogue {
 }
 
 extension MenuAction {
-    /// What Delete from Library removes: a library album's rows are all
-    /// library songs, so every one goes, even one whose file is missing,
-    /// and the album leaves the Albums tab. A song goes when it has a file.
+    /// What Delete from Library removes: selected rows and a library
+    /// album's rows are all library songs, so every one goes, even one
+    /// whose file is missing, and an album leaves the Albums tab. A song
+    /// goes when it has a file.
     static func songsToDelete(_ facts: MenuFacts, _ subject: MenuSubject) -> [SongRef] {
         let songs = facts.songs(of: subject)
+        if subject.selection != nil {
+            return songs
+        }
         if case let .album(album) = subject, album.origin == .library {
             return songs
         }
         return songs.filter(facts.isDownloaded)
+    }
+
+    /// The alert counts what goes: the selected songs, or every song of the
+    /// selected albums, read before it shows (the same songs Delete
+    /// removes).
+    static func deleteSelectionConfirmation(_ facts: MenuFacts, _ selection: MenuSelection) -> MenuConfirmation {
+        let songs = songsToDelete(facts, .selection(selection))
+        let message = switch selection {
+        case let .albums(albums) where albums.count == 1:
+            songs.count == 1
+                ? String(localized: "Delete \"\(albums[0].title)\" and its song? This cannot be undone.")
+                : String(localized: "Delete \"\(albums[0].title)\" and its \(songs.count) songs? This cannot be undone.")
+        case let .albums(albums):
+            String(localized: "Delete \(albums.count) albums and their \(songs.count) songs? This cannot be undone.")
+        default:
+            songs.count == 1
+                ? String(localized: "Delete \"\(songs.first?.title ?? "")\" from your library? This cannot be undone.")
+                : String(localized: "Delete \(songs.count) songs from your library? This cannot be undone.")
+        }
+        return MenuConfirmation(
+            title: String(localized: "Delete from Library"),
+            message: message,
+            confirmTitle: String(localized: "Delete from Library"),
+        )
     }
 }
