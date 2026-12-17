@@ -22,7 +22,14 @@ extension AlbumDetailViewController: UITableViewDragDelegate, UITableViewDropDel
 
     func tableView(_: UITableView, itemsForBeginning _: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
         guard let song = songRef(at: indexPath) else { return [] }
-        return menus.dragItems(for: .song(song))
+        return menus.dragItems(for: .song(song), selection: selectedSongSubjects())
+    }
+
+    /// In Select mode a drag of a chosen row carries every chosen row, as
+    /// in the library lists.
+    func selectedSongSubjects() -> [MenuSubject] {
+        guard case let .songs(songs) = currentSelection() else { return [] }
+        return songs.map(MenuSubject.song)
     }
 
     func tableView(

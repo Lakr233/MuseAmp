@@ -261,8 +261,12 @@ struct MenuListPlannerTests {
         #expect(await run(.export, on: album, facts: MenuFixtures.listFacts(downloaded: ["t2"])) == ["export t2"])
         #expect(await run(.deleteFromLibrary, on: album) == ["deleteFromLibrary t1,t2"])
         // A library album goes whole, a row whose file is missing too, and
-        // its question counts that row (review-p3 M5).
-        let fileMissing = MenuFixtures.listFacts(downloaded: ["t1"])
+        // its question counts that row (review-p3 M5): its rows carry their
+        // files.
+        let fileMissing = MenuFixtures.listFacts(
+            songs: [MenuFixtures.hello, MenuFixtures.skyfall].map(MenuFixtures.libraryRow),
+            downloaded: ["t1"],
+        )
         #expect(await run(.deleteFromLibrary, on: album, facts: fileMissing) == ["deleteFromLibrary t1,t2"])
         #expect(MenuCatalogue.action(.deleteFromLibrary).confirmation?(fileMissing, album).message
             == "Delete \"25\" and its 2 songs? This cannot be undone.")

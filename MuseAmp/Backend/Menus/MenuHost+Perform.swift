@@ -391,12 +391,20 @@ extension MenuHost: MenuPerforming {
                 environment.playlistStore.removeSong(entryID: entryID, from: playlistID)
             }
         }
-        environment.libraryDatabase.removeTracks(trackIDs: trackIDs)
-        playbackController.removeTracksFromQueue(trackIDs: Set(trackIDs))
-        onLibraryChange?()
         // Select mode ends once the selection is gone, as before.
         if place.isSelecting {
             pageCommand(.endSelecting)
+        }
+        // The files and rows go off the main thread, so a large delete
+        // never holds the screen (review-p4 M2); the queue and the screen
+        // follow once they are gone. The queue keeps every song it did not
+        // name, a streamed one playing included.
+        let database = environment.libraryDatabase
+        let playbackController = playbackController
+        lastDeletion = Task { @MainActor [weak self] in
+            await database.removeTracksInBackground(trackIDs: trackIDs)
+            playbackController.removeTracksFromQueue(trackIDs: Set(trackIDs))
+            self?.onLibraryChange?()
         }
     }
 }

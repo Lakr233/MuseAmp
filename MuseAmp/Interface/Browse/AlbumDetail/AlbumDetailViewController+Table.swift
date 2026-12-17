@@ -60,13 +60,16 @@ extension AlbumDetailViewController {
         return false
     }
 
-    /// Delete from Library, for a downloaded song only.
+    /// Delete from Library, for a downloaded song only. Every song row can
+    /// be edited (Select mode), so a row with no swipe gets an empty one,
+    /// never the system's Delete (review-p4 M3).
     func tableView(
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard !isEditing, let song = songRef(at: indexPath) else { return nil }
-        return menus.trailingSwipe(.song(song))
+        guard let song = songRef(at: indexPath) else { return nil }
+        guard !isEditing else { return MenuHost.noSwipe }
+        return menus.trailingSwipe(.song(song)) ?? MenuHost.noSwipe
     }
 
     /// The song menu, named by the row's item ID: the same song can show

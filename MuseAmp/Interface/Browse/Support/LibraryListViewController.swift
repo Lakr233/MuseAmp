@@ -275,8 +275,20 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         with snapshot: NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>,
         scrollsToTop: Bool,
     ) {
+        // A reload clears the table's selection; Select mode keeps what was
+        // chosen and still listed (review-p4 M4).
+        let selected = isEditing
+            ? (tableView.indexPathsForSelectedRows ?? []).compactMap(dataSource.itemIdentifier(for:))
+            : []
         let replace = { [self] in
             dataSource.applySnapshotUsingReloadData(snapshot)
+            if isEditing {
+                for item in selected {
+                    guard let indexPath = dataSource.indexPath(for: item) else { continue }
+                    tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+                }
+                menus.selectionDidChange()
+            }
             guard scrollsToTop else { return }
             tableView.layoutIfNeeded()
             tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
@@ -611,6 +623,7 @@ extension LibraryListViewController: MenuPageHandling {
                 guard let indexPath = dataSource.indexPath(for: item) else { continue }
                 tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
             }
+            menus.selectionDidChange()
         case .endSelecting:
             guard isEditing else { return }
             setEditing(false, animated: true)

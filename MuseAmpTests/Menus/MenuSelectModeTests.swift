@@ -137,6 +137,10 @@ struct MenuSelectModeTests {
             }
             let selection = try #require(page.currentSelection())
             #expect(selection.count == 2)
+            // A drag of a chosen row carries both chosen rows.
+            let dragged = try #require(page.songRef(at: songRows[1]))
+            #expect(page.menus.dragItems(for: .song(dragged), selection: page.selectedSongSubjects()).count == 2)
+            #expect(page.menus.dragItems(for: .song(dragged)).count == 1)
             let plan = page.menus.plan(.selection(selection), surface: .pageButton)
             #expect(plan.outline.hasPrefix("«2 Songs» [Play|Shuffle|Play Next|Add to Queue] [Add to Playlist >] [Export]"), "\(plan.outline)")
             #expect(plan.outline.hasSuffix("[Delete from Library!⚠]"), "\(plan.outline)")
@@ -162,6 +166,54 @@ struct MenuSelectModeTests {
             #expect(lastAlert.title == String(localized: "Delete 1 Downloaded Song?"))
             await tap(String(localized: "Delete from Library"), in: lastAlert)
             await waitUntil("the empty page closes") { navigation.viewControllers.count == 1 }
+        }
+        withExtendedLifetime(sandbox) {}
+    }
+
+    /// Every song row of the album page can be edited (Select mode), so a
+    /// row with nothing to swipe gets an empty swipe, never the system's
+    /// Delete, and in Select mode no row swipes (review-p4 M3). A row whose
+    /// file is gone has no Delete, as a song only on the server has none.
+    @Test
+    func `an album page row without Delete swipes to nothing`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        for songID in ["swipe-1", "swipe-2"] {
+            try await sandbox.ingestTrack(
+                makeMockTrack(trackID: songID, relativePath: "Artist/Album/\(songID).m4a", title: songID),
+                into: environment.libraryDatabase,
+            )
+        }
+        let gone = try #require(environment.libraryDatabase.trackOrNil(byID: "swipe-2"))
+        try FileManager.default.removeItem(at: environment.paths.absoluteAudioURL(for: gone.relativePath))
+        let page = AlbumDetailViewController(
+            reference: AlbumReference(albumID: "album-1", title: "Album", artistName: "Artist"),
+            environment: environment,
+        )
+        let navigation = UINavigationController(rootViewController: UIViewController())
+        try await withWindow(showing: navigation) { window in
+            navigation.pushViewController(page, animated: false)
+            window.layoutIfNeeded()
+            await waitUntil("the page shows the songs") { page.rows.count == 2 }
+            var rowOf: [String: IndexPath] = [:]
+            for row in page.rows {
+                let indexPath = try #require(page.dataSource.indexPath(for: .track(id: row.id)))
+                rowOf[row.songID] = indexPath
+            }
+            let downloaded = try #require(rowOf["swipe-1"])
+            let missing = try #require(rowOf["swipe-2"])
+            #expect(page.dataSource.tableView(page.tableView, canEditRowAt: missing))
+
+            let delete = page.tableView(page.tableView, trailingSwipeActionsConfigurationForRowAt: downloaded)
+            #expect(delete?.actions.compactMap(\.title) == [String(localized: "Delete")])
+            let none = try #require(page.tableView(page.tableView, trailingSwipeActionsConfigurationForRowAt: missing))
+            #expect(none.actions.isEmpty)
+
+            page.performPageCommand(.select)
+            for indexPath in [downloaded, missing] {
+                let swipe = try #require(page.tableView(page.tableView, trailingSwipeActionsConfigurationForRowAt: indexPath))
+                #expect(swipe.actions.isEmpty)
+            }
         }
         withExtendedLifetime(sandbox) {}
     }
@@ -249,11 +301,120 @@ struct MenuSelectModeTests {
         let none = MenuFixtures.plan(subject, at: .albums, facts: MenuFixtures.listFacts(downloaded: []))
         #expect(MenuFixtures.item(.deleteFromLibrary, in: none) == nil, "\(none.outline)")
 
-        // A library album still deletes every row, a missing file too (M5).
+        // A library album still deletes every row, a missing file too (M5):
+        // its rows carry their files.
         let library = MenuSubject.album(MenuFixtures.album25)
-        let noFiles = MenuFixtures.listFacts(downloaded: [])
+        let noFiles = MenuFixtures.listFacts(songs: [MenuFixtures.hello, MenuFixtures.skyfall].map(MenuFixtures.libraryRow), downloaded: [])
         #expect(MenuAction.songsToDelete(noFiles, library) == noFiles.songs(of: library))
         #expect(MenuAction.songsToDelete(noFiles, library).count == 2)
+        #expect(MenuAction.deleteConfirmation(noFiles, library).message == "Delete \"25\" and its 2 songs? This cannot be undone.")
+    }
+
+    /// An album page with one song downloaded is a library album, so its
+    /// Export shows; its Delete still takes only the downloaded songs, 3 of
+    /// 10, and says so (review-p4 H1).
+    @Test
+    func `a partly downloaded album page deletes its downloaded songs only`() async {
+        let songs = Self.partlyDownloadedSongs()
+        let downloaded = Array(songs.prefix(3))
+        let subject = MenuSubject.album(Self.partlyDownloadedAlbum)
+        let facts = MenuFixtures.listFacts(songs: songs, downloaded: Set(downloaded.map(\.trackID)))
+        let plan = MenuFixtures.plan(subject, at: .album(id: "1001"), surface: .pageButton, facts: facts)
+        #expect(MenuFixtures.item(.export, in: plan) != nil, "\(plan.outline)")
+        #expect(MenuFixtures.item(.deleteFromLibrary, in: plan) != nil, "\(plan.outline)")
+
+        #expect(MenuAction.songsToDelete(facts, subject) == downloaded)
+        let alert = MenuAction.deleteConfirmation(facts, subject)
+        #expect(alert.title == String(localized: "Delete 3 Downloaded Songs?"))
+        #expect(alert.message == String(localized: "This cannot be undone."))
+        #expect(alert.confirmTitle == String(localized: "Delete from Library"))
+
+        let performer = RecordingMenuPerformer()
+        await MenuCatalogue.action(.deleteFromLibrary).perform(MenuInvocation(
+            action: .deleteFromLibrary,
+            subject: subject,
+            place: MenuPlace(.album(id: "1001")),
+            argument: .none,
+            facts: facts,
+            performer: performer,
+        ))
+        #expect(performer.calls == ["deleteFromLibrary \(downloaded.map(\.trackID).joined(separator: ","))"])
+
+        // Every row downloaded: the album leaves the library, as the alert says.
+        let whole = MenuFixtures.listFacts(songs: downloaded, downloaded: Set(downloaded.map(\.trackID)))
+        #expect(MenuAction.deleteConfirmation(whole, subject).message == "Delete \"Mixed\" and its 3 songs? This cannot be undone.")
+    }
+
+    /// Confirmed, that Delete takes the 3 downloaded songs out of the
+    /// library and Up Next; the 7 streamed songs stay queued, the one
+    /// playing too.
+    @Test
+    func `deleting a partly downloaded album page keeps its streamed songs in the queue`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        var songs = Self.partlyDownloadedSongs()
+        for index in 0 ..< 3 {
+            let path = try #require(songs[index].relativePath)
+            let record = try await sandbox.ingestTrack(
+                makeMockTrack(trackID: songs[index].trackID, relativePath: path, title: songs[index].title),
+                into: environment.libraryDatabase,
+            )
+            songs[index].relativePath = record.relativePath
+        }
+        let albumSongs = songs
+
+        // The sixth song (streamed) playing; after it the other streamed
+        // songs, then the downloaded ones. (Started mid-list, the queue
+        // here held only the songs from the start on.)
+        let harness = try PlaybackHarness()
+        harness.controller.setUIPublishingSuspended(false)
+        let paths = LibraryPaths(baseDirectory: harness.sandbox.baseDirectory)
+        let queued = Array(albumSongs[5...]) + albumSongs[..<3]
+        let tracks = try queued.map { song in
+            let url = paths.absoluteAudioURL(for: "Queue/Album/\(song.trackID).wav")
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([0]).write(to: url)
+            return PlaybackTrack(
+                id: song.trackID,
+                title: song.title,
+                artistName: song.artistName,
+                albumName: "Mixed",
+                durationInSeconds: PlaybackHarness.trackDuration,
+                localFileURL: url,
+            )
+        }
+        try #require(await harness.controller.play(tracks: tracks, startAt: 0, source: .library))
+        let downloaded = Set(albumSongs.prefix(3).map(\.trackID))
+        let queuedBefore = harness.controller.latestSnapshot.queue.map(\.id)
+        try #require(queuedBefore == queued.map(\.trackID))
+
+        let controller = UIViewController()
+        let host = MenuHost(
+            environment: environment,
+            viewController: controller,
+            place: MenuPlace(.album(id: "1001")),
+            playbackController: harness.controller,
+        )
+        host.freedBytesTimeout = .seconds(30)
+        try await withWindow(showing: controller) { _ in
+            #expect(host.performFirstOffered([.deleteFromLibrary], on: .album(Self.partlyDownloadedAlbum), knownSongs: { albumSongs }))
+            let alert = try await presentedAlert(on: controller)
+            #expect(alert.title == String(localized: "Delete 3 Downloaded Songs?"))
+            await tap(String(localized: "Delete from Library"), in: alert)
+            await waitUntil("the delete started") { host.lastDeletion != nil }
+            await host.lastDeletion?.value
+        }
+
+        #expect(try environment.libraryDatabase.allTracks().isEmpty)
+        // The downloaded songs leave the queue; the playing streamed song
+        // and the streamed songs after it stay, in order.
+        let snapshot = harness.controller.latestSnapshot
+        Attachment.record("review-p4 H1 queue before=\(queuedBefore) after=\(snapshot.queue.map(\.id))", named: "review-p4-H1.txt")
+        #expect(downloaded.isDisjoint(with: snapshot.queue.map(\.id)))
+        #expect(snapshot.currentTrack?.id == albumSongs[5].trackID)
+        #expect(snapshot.queue.map(\.id) == albumSongs[5...].map(\.trackID))
+        #expect(snapshot.upcoming.map(\.id) == albumSongs.suffix(4).map(\.trackID))
+        withExtendedLifetime(sandbox) {}
     }
 
     /// One builder makes every Delete from Library alert; one that removes
@@ -318,7 +479,160 @@ struct MenuSelectModeTests {
         }
     }
 
+    // MARK: A large delete
+
+    /// Select All › Delete on 2,000 songs: the files and rows go off the
+    /// main thread (review-p4 M2). The call returns before anything is
+    /// deleted. The test attaches its measures: the call, the main thread's
+    /// longest pause during the delete, and the old way, on the main
+    /// thread, on 2,000 more.
+    @Test
+    func `deleting 2,000 songs does not hold the main thread`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let database = try sandbox.makeDatabase()
+        // Two albums of 2,000 files, indexed in one scan.
+        for album in ["big-new", "big-old"] {
+            let folder = database.paths.absoluteAudioURL(for: "\(album)/x.m4a").deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for number in 0 ..< 2000 {
+                try Data(repeating: 0xAB, count: 512).write(to: folder.appendingPathComponent("\(album)-\(number).m4a"))
+            }
+        }
+        try await database.syncLibrary()
+        let environment = AppEnvironment(databaseManager: database.databaseManager)
+        let all = try environment.libraryDatabase.allTracks()
+        let songs = all.filter { $0.albumID == "big-new" }.map(SongRef.init)
+        let old = all.filter { $0.albumID == "big-old" }.map(\.trackID)
+        try #require(songs.count == 2000)
+        try #require(old.count == 2000)
+
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.songs(artistKey: nil)))
+        let start = ContinuousClock.now
+        host.deleteFromLibrary(songs)
+        let call = ContinuousClock.now - start
+        // Nothing went on the way: the call only started the work.
+        #expect(try environment.libraryDatabase.allTracks().count == 4000)
+        let deletion = try #require(host.lastDeletion)
+
+        let heartbeat = MainThreadHeartbeat()
+        heartbeat.start()
+        let deleteStart = ContinuousClock.now
+        await deletion.value
+        let total = ContinuousClock.now - deleteStart
+        // The library's notification of it reaches the screens meanwhile.
+        try await Task.sleep(for: .milliseconds(300))
+        heartbeat.stop()
+
+        #expect(try Set(environment.libraryDatabase.allTracks().map(\.trackID)) == Set(old))
+        let firstFile = try #require(songs.first?.relativePath)
+        #expect(!FileManager.default.fileExists(atPath: environment.paths.absoluteAudioURL(for: firstFile).path))
+        #expect(call < .milliseconds(500))
+
+        // The old way, for the measure only.
+        let oldStart = ContinuousClock.now
+        environment.libraryDatabase.removeTracks(trackIDs: old)
+        let oldWay = ContinuousClock.now - oldStart
+        #expect(try environment.libraryDatabase.allTracks().isEmpty)
+        Attachment.record("""
+        review-p4 M2: 2,000 songs. deleteFromLibrary returned in \(call); the delete took \(total), \
+        the main thread's longest pause meanwhile \(heartbeat.longestPause). The old way held the main thread \(oldWay).
+        """, named: "review-p4-M2.txt")
+        withExtendedLifetime(sandbox) {}
+    }
+
+    // MARK: Library lists
+
+    /// Sort By while selecting reloads every row: the rows chosen stay
+    /// chosen and VoiceOver hears of it (review-p4 M4). Select All reports
+    /// its selection too (L1).
+    @Test
+    func `Select mode keeps its selection across a new sort, and Select All reports it`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        // Titles A to E, each longer than the last: by duration (longest
+        // first) the order turns around.
+        let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]
+        for (index, name) in names.enumerated() {
+            try await sandbox.ingestTrack(
+                Self.track("keep-\(index)", title: name, seconds: Double(100 * (index + 1))),
+                into: environment.libraryDatabase,
+            )
+        }
+        // One artist's songs: its sort is not stored.
+        let page = SongsViewController(environment: environment, artist: ArtistReference(name: "Artist"))
+        page.sortOption = .title
+        try await withWindow(showing: UINavigationController(rootViewController: page)) { window in
+            await waitUntil("the songs are listed by title") { page.allSongs.map(\.title) == names }
+            window.layoutIfNeeded()
+            page.performPageCommand(.select)
+            let chosen: Set = ["keep-1", "keep-2", "keep-4"]
+            for trackID in chosen {
+                let indexPath = try #require(page.dataSource.indexPath(for: .primary(trackID)))
+                page.tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+            }
+            let changes = page.menus.selectionChangeCount
+
+            page.performPageCommand(.sort(LibrarySongSortOption.duration.rawValue))
+            await waitUntil("the songs are listed by duration") { page.allSongs.map(\.title) == Array(names.reversed()) }
+
+            #expect(page.isEditing)
+            let selected = (page.tableView.indexPathsForSelectedRows ?? []).compactMap { page.dataSource.itemIdentifier(for: $0)?.identifier }
+            #expect(Set(selected) == chosen)
+            #expect(page.currentSelection()?.count == 3)
+            #expect(page.menus.selectionChangeCount > changes)
+
+            let beforeAll = page.menus.selectionChangeCount
+            page.performPageCommand(.selectAll)
+            #expect(page.tableView.indexPathsForSelectedRows?.count == names.count)
+            #expect(page.menus.selectionChangeCount == beforeAll + 1)
+        }
+        withExtendedLifetime(sandbox) {}
+    }
+
     // MARK: Support
+
+    private static let partlyDownloadedAlbum = AlbumRef(id: "1001", title: "Mixed", artistName: "Artist", origin: .library)
+
+    /// The album page's 10 songs: the first 3 downloaded (library rows,
+    /// with their files, as the page forwards them), the other 7 only on
+    /// the server.
+    private static func partlyDownloadedSongs() -> [SongRef] {
+        (1 ... 10).map { number in
+            let trackID = "\(1_001_000 + number)"
+            var song = SongRef(trackID: trackID, title: "Song \(number)", artistName: "Artist", albumID: "1001", albumTitle: "Mixed")
+            if number <= 3 {
+                song.relativePath = "Artist/Mixed/\(trackID).m4a"
+            }
+            return song
+        }
+    }
+
+    /// A library song of the artist "Artist" that lasts `seconds`.
+    private static func track(_ trackID: String, title: String, seconds: Double) -> AudioTrackRecord {
+        AudioTrackRecord(
+            trackID: trackID,
+            albumID: "album-1",
+            fileExtension: "m4a",
+            relativePath: "Artist/Album/\(trackID).m4a",
+            fileSizeBytes: 1024,
+            fileModifiedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            durationSeconds: seconds,
+            title: title,
+            artistName: "Artist",
+            albumTitle: "Album",
+            albumArtistName: "Artist",
+            trackNumber: nil,
+            discNumber: 1,
+            genreName: nil,
+            composerName: nil,
+            releaseDate: nil,
+            hasEmbeddedLyrics: false,
+            hasEmbeddedArtwork: false,
+            sourceKind: .unknown,
+            createdAt: Date(),
+            updatedAt: Date(),
+        )
+    }
 
     /// An album page's 30 songs: 18 downloaded (library rows, as the page
     /// forwards them, with their files) and 12 only on the server. The
@@ -367,6 +681,31 @@ struct MenuSelectModeTests {
     private func presentedAlert(on controller: UIViewController) async throws -> UIAlertController {
         await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
         return try #require(controller.presentedViewController as? UIAlertController)
+    }
+}
+
+/// Ticks on the main thread every few milliseconds and keeps the longest
+/// gap between two ticks: the longest time the main thread was held.
+@MainActor
+private final class MainThreadHeartbeat {
+    private(set) var longestPause: Duration = .zero
+    private var task: Task<Void, Never>?
+
+    func start() {
+        task = Task { @MainActor [weak self] in
+            var last = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(5))
+                let now = ContinuousClock.now
+                guard let self else { return }
+                longestPause = max(longestPause, now - last)
+                last = now
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel()
     }
 }
 

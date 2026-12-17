@@ -128,21 +128,19 @@ extension MenuCatalogue {
 }
 
 extension MenuAction {
-    /// What Delete from Library removes. Selected rows and a library
-    /// album's rows are library songs, so every one goes, even one whose
-    /// file is missing (review-p3 M5), and an album leaves the Albums tab.
-    /// Elsewhere a song goes when it is a library row (it carries its file,
-    /// as an album page's downloaded rows do) or has a file: a server
-    /// album's downloaded songs, never the ones only on the server.
+    /// What Delete from Library removes: the library rows. A row of the
+    /// library carries its file's path, so it goes even when the file is
+    /// missing (review-p3 M5), and an album of the Albums tab leaves it
+    /// whole. A song only on the server never goes: an album page that is
+    /// partly downloaded, or a server album, deletes the downloaded songs
+    /// only, and the rest stay in Up Next (review-p4 H1). Selected albums
+    /// are library rows.
     static func songsToDelete(_ facts: MenuFacts, _ subject: MenuSubject) -> [SongRef] {
         if case let .selection(.songs(songs)) = subject {
             return libraryRows(songs)
         }
         let songs = facts.songs(of: subject)
         if subject.selection != nil {
-            return songs
-        }
-        if case let .album(album) = subject, album.origin == .library {
             return songs
         }
         return songs.filter { $0.relativePath != nil || facts.isDownloaded($0) }
@@ -167,7 +165,8 @@ extension MenuAction {
                 message: String(localized: "Delete \(albums.count) albums and their \(songs.count) songs? This cannot be undone."),
                 confirmTitle: deleteTitle,
             )
-        case let .album(album) where album.origin == .library:
+        case let .album(album) where album.origin == .library && songs.count == facts.songs(of: subject).count:
+            // Every row goes, so the album leaves the library.
             MenuConfirmation(title: deleteTitle, message: albumMessage(album.title, songCount: songs.count), confirmTitle: deleteTitle)
         case .album:
             // A server album stays; its downloaded songs go.

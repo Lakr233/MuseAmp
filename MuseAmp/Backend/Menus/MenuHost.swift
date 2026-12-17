@@ -49,6 +49,12 @@ final class MenuHost {
     var onDeleteFromLibrary: (([SongRef]) -> Void)?
     /// Called after songs left the library, so the screen reloads.
     var onLibraryChange: (() -> Void)?
+    /// The last Delete from Library, from its confirm until the queue and
+    /// the screen followed; tests wait on it.
+    var lastDeletion: Task<Void, Never>?
+    /// How many times the screen reported its selection changed; only
+    /// iOS 16 VoiceOver acts on it, so tests count it.
+    private(set) var selectionChangeCount = 0
     /// The row a share sheet points at on iPad; the page's "…" or the
     /// screen's view when nil.
     var shareAnchor: ((MenuSubject) -> UIView?)?
@@ -494,6 +500,7 @@ final class MenuHost {
     /// Select mode began or ended, or the selection changed: iOS 16 rows
     /// on screen get their actions again (later versions ask each time).
     func selectionDidChange() {
+        selectionChangeCount += 1
         refreshAccessibilityRows()
     }
 
