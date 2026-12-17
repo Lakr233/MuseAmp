@@ -64,6 +64,15 @@ nonisolated struct MuseAmpShortcuts: AppShortcutsProvider {
             systemImageName: "music.mic",
         )
         AppShortcut(
+            intent: PlaySongIntent(),
+            phrases: [
+                "Play the song \(\.$song) in \(.applicationName)",
+                "Play a song in \(.applicationName)",
+            ],
+            shortTitle: "Play Song",
+            systemImageName: "music.note",
+        )
+        AppShortcut(
             intent: LikeCurrentSongIntent(),
             phrases: [
                 "Like this song in \(.applicationName)",
@@ -80,6 +89,15 @@ nonisolated struct MuseAmpShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Add to Playlist",
             systemImageName: "text.badge.plus",
+        )
+        AppShortcut(
+            intent: SearchInAppIntent(),
+            phrases: [
+                "Search in \(.applicationName)",
+                "Search \(.applicationName)",
+            ],
+            shortTitle: "Search",
+            systemImageName: "magnifyingglass",
         )
         AppShortcut(
             intent: TogglePlaybackIntent(),

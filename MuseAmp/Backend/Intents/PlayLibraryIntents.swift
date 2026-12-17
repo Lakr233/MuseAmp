@@ -116,3 +116,25 @@ struct PlayArtistIntent: AudioPlaybackIntent {
         return .result()
     }
 }
+
+/// Plays a song, then the rest of its album.
+@available(iOS 17.0, *)
+struct PlaySongIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Play Song"
+    static let description = IntentDescription("Plays a song from your library, then the rest of its album.")
+
+    @Parameter(title: "Song")
+    var song: SongEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Play \(\.$song)")
+    }
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await IntentPlaybackActions.load().playSong(id: song.id)
+        return .result()
+    }
+}

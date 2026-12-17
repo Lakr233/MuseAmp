@@ -81,6 +81,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             }
             drainPendingImports()
             drainPendingReceiverInfo()
+            // Like the imports: once MainController is in the window.
+            DispatchQueue.main.async { [weak mc] in
+                guard let mc else { return }
+                AppDelegate.intentRoutes.attach(mc)
+            }
         }
         window.rootViewController = bootController
         window.makeKeyAndVisible()

@@ -26,6 +26,12 @@ extension MainController {
     /// Does nothing under a sheet, where the log viewer has its own search.
     @objc func openSearchFromKeyboard() {
         guard presentedViewController == nil else { return }
+        revealSearch()?.focusSearchField()
+    }
+
+    /// Shows Search in whichever layout is on screen, closing Now Playing.
+    @discardableResult
+    func revealSearch() -> SearchViewController? {
         let navigationController: UINavigationController?
         if currentLayoutMode == .compact {
             let tabBarController = compactTabBarController
@@ -38,6 +44,6 @@ extension MainController {
             selectDestination(.search, closesNowPlaying: true)
             navigationController = activeContentNavigationController
         }
-        (navigationController?.viewControllers.first as? SearchViewController)?.focusSearchField()
+        return navigationController?.viewControllers.first as? SearchViewController
     }
 }

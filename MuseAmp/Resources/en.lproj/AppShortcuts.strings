@@ -11,8 +11,12 @@
 "Play an album in ${applicationName}" = "Play an album in ${applicationName}";
 "Play songs by ${artist} in ${applicationName}" = "Play songs by ${artist} in ${applicationName}";
 "Play an artist in ${applicationName}" = "Play an artist in ${applicationName}";
+"Play the song ${song} in ${applicationName}" = "Play the song ${song} in ${applicationName}";
+"Play a song in ${applicationName}" = "Play a song in ${applicationName}";
 "Like this song in ${applicationName}" = "Like this song in ${applicationName}";
 "Love this song in ${applicationName}" = "Love this song in ${applicationName}";
 "Add this song to ${playlist} in ${applicationName}" = "Add this song to ${playlist} in ${applicationName}";
 "Add this song to a playlist in ${applicationName}" = "Add this song to a playlist in ${applicationName}";
+"Search in ${applicationName}" = "Search in ${applicationName}";
+"Search ${applicationName}" = "Search ${applicationName}";
 "Play or pause ${applicationName}" = "Play or pause ${applicationName}";

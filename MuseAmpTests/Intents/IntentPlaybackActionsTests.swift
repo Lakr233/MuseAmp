@@ -152,6 +152,26 @@ struct IntentPlaybackActionsTests {
     }
 
     @Test
+    func `a song plays in its album, with the album's later songs after it`() async throws {
+        let fixture = try await IntentLibraryFixture(tracks: Self.library)
+
+        try await fixture.actions.playSong(id: "a1")
+        #expect(fixture.controller.latestSnapshot.currentTrack?.id == "a1")
+        #expect(fixture.queueIDs == ["a1", "a2"])
+        #expect(fixture.source == .album(id: "album-a"))
+
+        // As a tap on the album page: earlier songs are not shown as played.
+        try await fixture.actions.playSong(id: "a2")
+        #expect(fixture.controller.latestSnapshot.currentTrack?.id == "a2")
+        #expect(fixture.queueIDs == ["a2"])
+
+        await #expect(throws: IntentFailure.songNotFound) {
+            try await fixture.actions.playSong(id: "gone")
+        }
+        #expect(fixture.controller.latestSnapshot.currentTrack?.id == "a2")
+    }
+
+    @Test
     func `controls act on the queue and need one`() async throws {
         let fixture = try await IntentLibraryFixture(tracks: Self.library)
         let actions = fixture.actions

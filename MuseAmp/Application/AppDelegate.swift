@@ -29,6 +29,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return delegate.environmentLoader
     }
 
+    /// Screens App Intents and Spotlight results open; they wait here for
+    /// the window when the app is still launching.
+    let intentRoutes = IntentRoutes()
+
+    static var intentRoutes: IntentRoutes {
+        guard let delegate = UIApplication.shared.delegate as? AppDelegate else {
+            AppLog.error("AppDelegate", "intentRoutes requested without an AppDelegate")
+            return IntentRoutes()
+        }
+        return delegate.intentRoutes
+    }
+
     /// App Shortcut phrases follow library changes (iOS 17 and later).
     private var intentsSystemSync: AnyObject?
 

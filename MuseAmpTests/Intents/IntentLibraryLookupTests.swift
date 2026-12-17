@@ -133,6 +133,44 @@ struct IntentLibraryLookupTests {
     }
 
     @Test
+    func `songs resolve by ID in order and match title, artist or album`() async throws {
+        let fixture = try await IntentLibraryFixture(tracks: Self.library)
+        let lookup = fixture.lookup
+
+        #expect(try await lookup.songs(ids: ["t3", "gone", "t1"]).map(\.trackID) == ["t3", "t1"])
+        #expect(try await lookup.songs(matching: "harbor").map(\.trackID) == ["t3"])
+        #expect(try await lookup.songs(matching: "晚風").map(\.trackID) == ["t1"])
+        #expect(try await Set(lookup.songs(matching: "王大文").map(\.trackID)) == ["t1", "t2"])
+        #expect(try await Set(lookup.songs(matching: "夜行").map(\.trackID)) == ["t1", "t2"])
+        #expect(try await lookup.songs(matching: "").isEmpty)
+    }
+
+    @Test
+    func `suggested songs put recently played ones first`() async throws {
+        let fixture = try await IntentLibraryFixture(tracks: Self.library)
+        fixture.playHistoryStore.recordPlay(trackID: "t2", albumID: "album-night")
+
+        let suggested = try await fixture.lookup.suggestedSongs()
+
+        #expect(suggested.first?.trackID == "t2")
+        #expect(Set(suggested.map(\.trackID)) == ["t1", "t2", "t3", "t4"])
+    }
+
+    @Test
+    @available(iOS 17.0, *)
+    func `a song entity never shows an unknown artist placeholder`() async throws {
+        let fixture = try await IntentLibraryFixture(tracks: Self.library)
+        let songs = try await fixture.lookup.songs(ids: ["t1", "t4"])
+
+        let entities = songs.map(SongEntity.init(song:))
+
+        #expect(entities.map(\.id) == ["t1", "t4"])
+        #expect(entities.first?.artistName == "王大文")
+        #expect(entities.first?.albumTitle == "夜行")
+        #expect(entities.last?.artistName.isEmpty == true)
+    }
+
+    @Test
     func `recently played track IDs are newest first with a stable tie order`() {
         let base = Date(timeIntervalSince1970: 1000)
         let ids = IntentLibraryLookup.recentlyPlayedTrackIDs(

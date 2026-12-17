@@ -100,6 +100,30 @@ struct IntentPlaybackActions {
         try await play(rows.map { $0.playbackTrack(paths: paths) }, source: .adHoc(name: name), shuffle: shuffle)
     }
 
+    /// A song, then the rest of its album, like tapping it on the album
+    /// page.
+    func playSong(id: String) async throws {
+        let (song, album) = try await databaseManager.read { manager -> (AudioTrackRecord?, [AudioTrackRecord]) in
+            guard let song = try manager.tracks(byIDs: [id])[id] else {
+                return (nil, [])
+            }
+            return try (song, manager.tracks(inAlbumID: song.albumID))
+        }
+        guard let song else {
+            throw IntentFailure.songNotFound
+        }
+        let paths = paths
+        let started = await playbackController.play(
+            track: song.playbackTrack(paths: paths),
+            in: album.map { $0.playbackTrack(paths: paths) },
+            source: .album(id: song.albumID),
+        )
+        guard started else {
+            AppLog.warning("IntentPlaybackActions", "playSong found the song not playable trackID=\(id)")
+            throw IntentFailure.notDownloaded
+        }
+    }
+
     // MARK: - Controls
 
     func togglePlayPause() throws {

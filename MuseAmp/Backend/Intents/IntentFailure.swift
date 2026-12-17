@@ -20,6 +20,7 @@ nonisolated enum IntentFailure: Error, Equatable, CustomLocalizedStringResourceC
     case nothingPlaying
     case likedSongsUnavailable
     case songNotAdded
+    case songNotFound
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -41,6 +42,8 @@ nonisolated enum IntentFailure: Error, Equatable, CustomLocalizedStringResourceC
             "Liked Songs is not available right now."
         case .songNotAdded:
             "The song could not be added."
+        case .songNotFound:
+            "This song is no longer in your library."
         }
     }
 }

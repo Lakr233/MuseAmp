@@ -4803,6 +4803,22 @@
         }
       }
     },
+    "Open Now Playing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Now Playing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开正在播放"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "en" : {
@@ -4851,6 +4867,22 @@
         }
       }
     },
+    "Opens Search in Muse Amp and searches for the text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens Search in Muse Amp and searches for the text."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Muse Amp 的搜索并搜索这段文字。"
+          }
+        }
+      }
+    },
     "Opens the album page for the current song" : {
       "localizations" : {
         "en" : {
@@ -4879,6 +4911,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开歌词页面"
+          }
+        }
+      }
+    },
+    "Opens the song that is playing in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the song that is playing in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开正在播放的歌曲。"
           }
         }
       }
@@ -5107,6 +5155,22 @@
         }
       }
     },
+    "Play ${song}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play ${song}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放${song}"
+          }
+        }
+      }
+    },
     "Play Album" : {
       "localizations" : {
         "en" : {
@@ -5215,6 +5279,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放歌单"
+          }
+        }
+      }
+    },
+    "Play Song" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play Song"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放歌曲"
           }
         }
       }
@@ -5471,6 +5551,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按顺序或随机播放一个歌单。"
+          }
+        }
+      }
+    },
+    "Plays a song from your library, then the rest of its album." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays a song from your library, then the rest of its album."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放资料库里的一首歌曲，然后接着播放它所在专辑的其余歌曲。"
           }
         }
       }
@@ -6719,6 +6815,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新搜索同一局域网中的 Apple TV。"
+          }
+        }
+      }
+    },
+    "Search for ${text}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for ${text}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索${text}"
+          }
+        }
+      }
+    },
+    "Search in Muse Amp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search in Muse Amp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中搜索"
           }
         }
       }
@@ -8019,6 +8147,22 @@
         }
       }
     },
+    "Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字"
+          }
+        }
+      }
+    },
     "The Apple TV currently receiving this playlist session." : {
       "localizations" : {
         "en" : {
@@ -8947,6 +9091,22 @@
         }
       }
     },
+    "This song is no longer in your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song is no longer in your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这首歌曲已不在资料库中。"
+          }
+        }
+      }
+    },
     "This will remove the saved server URL, username, and password from this device." : {
       "localizations" : {
         "en" : {
@@ -9615,6 +9775,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "警告"
+          }
+        }
+      }
+    },
+    "What do you want to search for?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What do you want to search for?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要搜索什么？"
           }
         }
       }

@@ -138,6 +138,45 @@ struct IntentLibraryLookup {
         }
     }
 
+    // MARK: - Songs
+
+    /// In the order of `ids`.
+    func songs(ids: [String]) async throws -> [LibrarySongRow] {
+        try await databaseManager.read { manager in
+            let records = try manager.tracks(byIDs: ids)
+            return ids.compactMap { records[$0].map(LibrarySongRow.init) }
+        }
+    }
+
+    /// One read of the song rows (the columns a list shows, not the search
+    /// index), matched on title, artist and album.
+    func songs(matching text: String) async throws -> [LibrarySongRow] {
+        try await databaseManager.read { manager in
+            try IntentTextMatch.rank(manager.songs(order: .title).rows, matching: text, limit: Self.matchLimit) { song in
+                [
+                    SearchFieldText(role: .name, text: song.title),
+                    SearchFieldText(role: .artist, text: song.artistName),
+                    SearchFieldText(role: .album, text: song.albumTitle),
+                ]
+            }
+        }
+    }
+
+    /// Recently played songs, then recently added ones.
+    func suggestedSongs() async throws -> [LibrarySongRow] {
+        let recentTrackIDs = Self.recentlyPlayedTrackIDs(playHistoryStore.trackLastPlayedDates(), limit: Self.suggestionLimit)
+        return try await databaseManager.read { manager in
+            let records = try manager.tracks(byIDs: recentTrackIDs)
+            var result = recentTrackIDs.compactMap { records[$0].map(LibrarySongRow.init) }
+            if result.count < Self.suggestionLimit {
+                let known = Set(result.map(\.trackID))
+                let recentlyAdded = try manager.songs(order: .recentlyAdded).rows
+                result += recentlyAdded.lazy.filter { !known.contains($0.trackID) }.prefix(Self.suggestionLimit - result.count)
+            }
+            return result
+        }
+    }
+
     /// Most recent first; ties keep a stable order.
     nonisolated static func recentlyPlayedTrackIDs(_ lastPlayed: [String: Date], limit: Int) -> [String] {
         lastPlayed

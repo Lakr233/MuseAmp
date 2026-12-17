@@ -151,6 +151,12 @@ class TabBarController: UITabBarController {
         popupCoordinator.updateItem(using: snapshot)
     }
 
+    /// Opens Now Playing full screen, as tapping its bar does.
+    func openNowPlaying() {
+        popupCoordinator.prepareContent()
+        popupCoordinator.present(openFullscreen: true, animated: true)
+    }
+
     // MARK: - Tab Setup
 
     private static func makeTabNavigationController(
