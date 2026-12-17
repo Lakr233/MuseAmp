@@ -37,6 +37,7 @@ final class ArtistsViewController: LibraryListViewController {
                 emptyTitle: String(localized: "No Artists Yet"),
                 emptySubtitle: String(localized: "Artists will appear here when you add music to your library"),
                 estimatedRowHeight: 60,
+                menuPlace: MenuPlace(.artists),
                 observesLibraryNotifications: true,
                 allowsEditingRows: false,
             ),

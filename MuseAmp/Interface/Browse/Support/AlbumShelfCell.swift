@@ -318,7 +318,7 @@ final class AlbumShelfItemCell: UICollectionViewCell {
     }
 
     func coverPreview() -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: artworkView, cornerRadius: 8)
+        MenuPreview.targetedPreview(for: artworkView, cornerRadius: 8)
     }
 
     override func prepareForReuse() {

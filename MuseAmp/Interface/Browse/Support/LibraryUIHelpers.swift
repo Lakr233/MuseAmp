@@ -66,44 +66,7 @@ enum CreatePlaylistAlertPresenter {
     }
 }
 
-// MARK: - Menu Dependencies & Builders
-
-@MainActor
-final class MediaMenuDependencies {
-    private let environment: AppEnvironment
-    private weak var viewController: UIViewController?
-    private let includesExport: Bool
-
-    lazy var playback = PlaybackMenuProvider(playbackController: environment.playbackController)
-    lazy var playlist = AddToPlaylistMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: viewController,
-    )
-    lazy var export = SongExportPresenter(
-        viewController: viewController,
-        lyricsStore: environment.lyricsCacheStore,
-        locations: environment.paths,
-        apiClient: environment.apiClient,
-        libraryDatabase: environment.libraryDatabase,
-    )
-
-    lazy var songContext = SongContextMenuProvider(
-        playlistMenuProvider: playlist,
-        exportPresenter: includesExport ? export : nil,
-        lyricsReloadService: environment.lyricsReloadService,
-        viewController: viewController,
-    )
-    lazy var navigator = LibraryNavigator(
-        environment: environment,
-        viewController: viewController,
-    )
-
-    init(environment: AppEnvironment, viewController: UIViewController, includesExport: Bool = true) {
-        self.environment = environment
-        self.viewController = viewController
-        self.includesExport = includesExport
-    }
-}
+// MARK: - Menu Builders
 
 nonisolated protocol LibrarySortOptionDisplayable: CaseIterable, Equatable {
     var title: String { get }
@@ -339,6 +302,6 @@ extension MediaDetailViewController {
     }
 
     func contextMenuTargetedPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        MenuPreview.targetedPreview(for: configuration, in: tableView)
     }
 }

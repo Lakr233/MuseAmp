@@ -1,0 +1,109 @@
+//
+//  MenuCatalogue+Remove.swift
+//  MuseAmp
+//
+//  Created by @Lakr233 on 2026/12/17.
+//
+
+import Foundation
+
+extension MenuCatalogue {
+    static let removeActions: [MenuAction] = [
+        MenuAction(
+            id: .removeFromPlaylist,
+            group: .remove,
+            title: MenuAction.fixed(String(localized: "Remove from Playlist")),
+            shortTitle: String(localized: "Remove"),
+            symbol: MenuAction.fixed("minus.circle"),
+            isDestructive: true,
+            availability: { facts, request in
+                let songs = facts.songs(of: request.subject)
+                guard request.place.playlistID != nil, songs.count == 1, songs.first?.entryID != nil else {
+                    return .hidden
+                }
+                return .shown
+            },
+            confirmation: { facts, subject in
+                let title = facts.songs(of: subject).first?.title ?? ""
+                return MenuConfirmation(
+                    title: String(localized: "Move Out Song"),
+                    message: String(localized: "Move \"\(title)\" out of this playlist?"),
+                    confirmTitle: String(localized: "Remove from Playlist"),
+                )
+            },
+            perform: { invocation in
+                guard let song = invocation.songs.first, let playlistID = invocation.place.playlistID else { return }
+                invocation.performer.removeFromPlaylist(song, playlistID: playlistID)
+            },
+        ),
+        MenuAction(
+            id: .removeFromQueue,
+            group: .remove,
+            title: MenuAction.fixed(String(localized: "Remove from Queue")),
+            shortTitle: String(localized: "Remove"),
+            symbol: MenuAction.fixed("text.badge.minus"),
+            isDestructive: true,
+            needs: [.queue],
+            availability: { facts, request in
+                // The playing row and the ones after it; played rows stay
+                // as history.
+                guard let index = request.subject.queueIndex, let playerIndex = facts.playerIndex else {
+                    return .hidden
+                }
+                return index >= playerIndex ? .shown : .hidden
+            },
+            perform: { invocation in
+                guard let index = invocation.subject.queueIndex else { return }
+                invocation.performer.removeFromQueue(at: index)
+            },
+        ),
+        MenuAction(
+            id: .cancelDownload,
+            group: .remove,
+            title: MenuAction.fixed(String(localized: "Cancel Download")),
+            shortTitle: String(localized: "Cancel"),
+            symbol: MenuAction.fixed("xmark.circle"),
+            isDestructive: true,
+            needs: [.downloadTasks],
+            availability: { facts, request in
+                guard case let .download(trackID) = request.subject else {
+                    return .hidden
+                }
+                return facts.downloadTasks[trackID] == nil ? .hidden : .shown
+            },
+            perform: { invocation in
+                guard case let .download(trackID) = invocation.subject else { return }
+                invocation.performer.cancelDownload(trackID: trackID)
+            },
+        ),
+        MenuAction(
+            id: .deleteFromLibrary,
+            group: .remove,
+            title: MenuAction.fixed(String(localized: "Delete from Library")),
+            shortTitle: String(localized: "Delete"),
+            symbol: MenuAction.fixed("trash"),
+            isDestructive: true,
+            needs: [.downloaded],
+            availability: { facts, request in
+                // Never the playing song from the mini player or Now
+                // Playing; elsewhere any song with a file.
+                guard !request.place.showsPlayingSong else {
+                    return .hidden
+                }
+                return MenuAction.songList(facts, request) == .shown
+                    && facts.songs(of: request.subject).contains(where: facts.isDownloaded) ? .shown : .hidden
+            },
+            confirmation: { facts, subject in
+                let title = facts.songs(of: subject).first?.title ?? ""
+                return MenuConfirmation(
+                    title: String(localized: "Delete Song"),
+                    message: String(localized: "Delete \"\(title)\" from your saved songs? This cannot be undone."),
+                    confirmTitle: String(localized: "Delete from Library"),
+                )
+            },
+            perform: { invocation in
+                invocation.performer.deleteFromLibrary(invocation.songs.filter(invocation.facts.isDownloaded))
+            },
+        ),
+    ]
+}

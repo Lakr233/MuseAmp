@@ -1,0 +1,51 @@
+//
+//  MenuCatalogue+Share.swift
+//  MuseAmp
+//
+//  Created by @Lakr233 on 2026/12/17.
+//
+
+import Foundation
+
+extension MenuCatalogue {
+    static let shareActions: [MenuAction] = [
+        MenuAction(
+            id: .export,
+            group: .share,
+            title: MenuAction.fixed(String(localized: "Export")),
+            symbol: MenuAction.fixed("square.and.arrow.up"),
+            needs: [.downloaded],
+            availability: hasLocalFile,
+            perform: { invocation in
+                invocation.performer.exportSongs(invocation.songs.filter(invocation.facts.isDownloaded))
+            },
+        ),
+        MenuAction(
+            id: .exportLyrics,
+            group: .share,
+            title: MenuAction.fixed(String(localized: "Export Lyrics")),
+            symbol: MenuAction.fixed("text.quote"),
+            needs: [.downloaded],
+            availability: hasLocalFile,
+            perform: { invocation in
+                invocation.performer.exportLyrics(invocation.songs.filter(invocation.facts.isDownloaded))
+            },
+        ),
+        MenuAction(
+            id: .reloadLyrics,
+            group: .share,
+            title: MenuAction.fixed(String(localized: "Reload Lyrics")),
+            symbol: MenuAction.fixed("arrow.clockwise"),
+            availability: MenuAction.oneSong,
+            perform: { invocation in
+                guard let song = invocation.songs.first else { return }
+                invocation.performer.reloadLyrics(song)
+            },
+        ),
+    ]
+
+    /// Export needs a file on this device (B5).
+    private static func hasLocalFile(_ facts: MenuFacts, _ request: MenuRequest) -> MenuAvailability {
+        facts.songs(of: request.subject).contains(where: facts.isDownloaded) ? .shown : .hidden
+    }
+}

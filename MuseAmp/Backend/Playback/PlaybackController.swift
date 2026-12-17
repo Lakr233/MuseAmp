@@ -460,7 +460,14 @@ final class PlaybackController {
 
     @discardableResult
     func toggleLiked(_ track: PlaybackTrack) -> LikedToggleResult {
-        let result = playlistStore.toggleLiked(track.playlistEntry)
+        toggleLiked(entry: track.playlistEntry)
+    }
+
+    /// Likes or unlikes with an entry the caller built from the song's own
+    /// record, so Liked Songs keeps what that record knows (album, cover).
+    @discardableResult
+    func toggleLiked(entry: PlaylistEntry) -> LikedToggleResult {
+        let result = playlistStore.toggleLiked(entry)
         refreshSnapshot(persistState: true)
         return result
     }

@@ -39,11 +39,16 @@ nonisolated struct PlaybackTrack: Identifiable, Hashable {
         self.localFileURL = localFileURL
     }
 
+    /// What a playlist or Liked Songs stores for this track. The album is
+    /// kept so the saved song still opens its album. The artwork URL is
+    /// not: it is a file on this device or a signed server URL, and the
+    /// library shows the cover by track ID.
     var playlistEntry: PlaylistEntry {
         PlaylistEntry(
             trackID: id,
             title: title,
             artistName: artistName,
+            albumID: albumID,
             albumTitle: albumName,
             durationMillis: durationInSeconds.map { Int(($0 * 1000).rounded()) },
         )

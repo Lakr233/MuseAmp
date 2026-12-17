@@ -314,16 +314,16 @@ struct RemoveAnimationsTests {
     }
 }
 
-// MARK: - CellContextMenuPreviewHelper Tests
+// MARK: - MenuPreview Tests
 
 @Suite(.serialized)
 @MainActor
-struct CellContextMenuPreviewHelperTests {
+struct MenuPreviewTests {
     @Test
     func `returns nil when identifier is not an IndexPath`() {
         let tableView = UITableView()
         let config = UIContextMenuConfiguration(identifier: "bad" as NSString, previewProvider: nil, actionProvider: nil)
-        let result = CellContextMenuPreviewHelper.targetedPreview(for: config, in: tableView)
+        let result = MenuPreview.targetedPreview(for: config, in: tableView)
         #expect(result == nil)
     }
 
@@ -352,12 +352,12 @@ struct CellContextMenuPreviewHelperTests {
             identifier: IndexPath(row: 0, section: 0) as NSIndexPath,
             previewProvider: nil,
         )
-        #expect(CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView) != nil)
+        #expect(MenuPreview.targetedPreview(for: configuration, in: tableView) != nil)
 
         // What a fold does to the old root while its menu is still open.
         tableView.removeFromSuperview()
         #expect(tableView.cellForRow(at: IndexPath(row: 0, section: 0)) != nil)
-        #expect(CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView) == nil)
+        #expect(MenuPreview.targetedPreview(for: configuration, in: tableView) == nil)
     }
 }
 

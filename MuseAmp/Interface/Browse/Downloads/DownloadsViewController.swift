@@ -37,7 +37,12 @@ final class DownloadsViewController: UIViewController {
     private var isShowingRowContextMenu = false
     private var hasPendingUIRefresh = false
     private lazy var diffableDataSource = makeDataSource()
-    private lazy var menus = MediaMenuDependencies(environment: environment, viewController: self, includesExport: false)
+    private lazy var menus = MenuHost(
+        environment: environment,
+        viewController: self,
+        place: MenuPlace(.downloads),
+        includesExport: false,
+    )
 
     private var downloadManager: DownloadManager {
         environment.downloadManager
@@ -366,14 +371,14 @@ extension DownloadsViewController: UITableViewDelegate {
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        MenuPreview.targetedPreview(for: configuration, in: tableView)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        MenuPreview.targetedPreview(for: configuration, in: tableView)
     }
 
     func tableView(

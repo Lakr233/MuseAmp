@@ -47,6 +47,7 @@ final class SongLibraryViewController: LibraryListViewController {
                 emptyTitle: String(localized: "No Albums Yet"),
                 emptySubtitle: String(localized: "Albums you save will appear here"),
                 estimatedRowHeight: 76,
+                menuPlace: MenuPlace(.albums),
                 menuAccessibilityLabel: String(localized: "Library Actions"),
                 observesLibraryNotifications: true,
                 observesCleanSongTitle: true,

@@ -170,7 +170,7 @@ extension LyricTimelineView: UITableViewDelegate {
     }
 
     private func contextMenuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(
+        MenuPreview.targetedPreview(
             for: configuration,
             in: tableView,
             backgroundColor: .clear,

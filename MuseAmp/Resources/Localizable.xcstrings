@@ -657,6 +657,22 @@
         }
       }
     },
+    "Album ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Album ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "专辑 ID"
+          }
+        }
+      }
+    },
     "Album Name" : {
       "localizations" : {
         "en" : {
@@ -2417,6 +2433,22 @@
         }
       }
     },
+    "Delete from Library" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete from Library"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从曲库中删除"
+          }
+        }
+      }
+    },
     "Deleted Files" : {
       "localizations" : {
         "en" : {
@@ -3197,6 +3229,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "强制重新扫描所有本地音频文件、重新提取封面并修复数据库不匹配。"
+          }
+        }
+      }
+    },
+    "Go to Album" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往专辑"
           }
         }
       }
@@ -6275,6 +6323,22 @@
         }
       }
     },
+    "Remove from Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从歌单中移除"
+          }
+        }
+      }
+    },
     "Remove from Queue" : {
       "localizations" : {
         "en" : {
@@ -6431,6 +6495,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部继续"
+          }
+        }
+      }
+    },
+    "Retry Download" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry Download"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试下载"
           }
         }
       }
@@ -7407,6 +7487,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "歌曲"
+          }
+        }
+      }
+    },
+    "Song ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Song ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌曲 ID"
           }
         }
       }

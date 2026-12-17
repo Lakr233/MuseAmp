@@ -1,0 +1,275 @@
+//
+//  MenuSubject.swift
+//  MuseAmp
+//
+//  Created by @Lakr233 on 2026/12/17.
+//
+
+import Foundation
+import MuseAmpDatabaseKit
+
+// Values only: what a menu is about, where it shows and how it appears.
+// Nothing here touches UIKit, so the planner and its tests stay pure.
+
+/// One song, whatever it came from: a library record or row, a server
+/// song, a playlist entry, a download task or a playback track. The
+/// adapters in `SongRef+Adapters.swift` keep the album and the stored
+/// artwork string, so a song saved from a menu is a full entry.
+nonisolated struct SongRef: Hashable, Sendable {
+    var trackID: String
+    /// Set for a row of a playlist (`PlaylistEntry.entryID`).
+    var entryID: String?
+    var title: String
+    var artistName: String
+    var albumID: String?
+    var albumTitle: String?
+    /// The string a playlist entry stores, never a file URL or a signed
+    /// server URL (those carry the user name and a token).
+    var artworkURL: String?
+    var durationMillis: Int?
+    var trackNumber: Int?
+
+    init(
+        trackID: String,
+        entryID: String? = nil,
+        title: String,
+        artistName: String,
+        albumID: String? = nil,
+        albumTitle: String? = nil,
+        artworkURL: String? = nil,
+        durationMillis: Int? = nil,
+        trackNumber: Int? = nil,
+    ) {
+        self.trackID = trackID
+        self.entryID = entryID
+        self.title = title
+        self.artistName = artistName
+        self.albumID = albumID?.nilIfEmpty
+        self.albumTitle = albumTitle?.nilIfEmpty
+        self.artworkURL = artworkURL?.nilIfEmpty
+        self.durationMillis = durationMillis
+        self.trackNumber = trackNumber
+    }
+}
+
+nonisolated struct AlbumRef: Hashable, Sendable {
+    nonisolated enum Origin: Hashable, Sendable {
+        case library
+        case catalog
+    }
+
+    /// Library album ID or server album ID.
+    var id: String
+    var title: String
+    var artistName: String
+    var origin: Origin
+}
+
+/// A lyric line of a song: Search lyric results and Now Playing lyrics.
+nonisolated struct LyricLineRef: Hashable, Sendable {
+    var song: SongRef
+    /// Where the line starts, when the lyrics are timed.
+    var time: TimeInterval?
+    var text: String
+}
+
+nonisolated enum MenuSubject: Hashable, Sendable {
+    case song(SongRef)
+    /// A row of the playback queue; `index` is its queue index.
+    case queueItem(index: Int, song: SongRef)
+    case download(trackID: String)
+    case lyricLine(LyricLineRef)
+    case album(AlbumRef)
+    case artist(ArtistReference)
+    case playlist(UUID)
+    case selection(MenuSelection)
+    /// The page's top-right "…".
+    case page(MenuPage)
+    case searchHistory(query: String)
+}
+
+nonisolated enum MenuSelection: Hashable, Sendable {
+    case songs([SongRef])
+    case albums([AlbumRef])
+    case artists([ArtistReference])
+    case playlists([UUID])
+}
+
+nonisolated enum MenuPage: Hashable, Sendable {
+    case albums
+    case artists
+    case songs(artistKey: String?)
+    case playlists
+    case album(AlbumRef)
+    case artist(ArtistReference)
+    case playlist(UUID)
+    case downloads
+    case nowPlaying
+
+    /// Names the page's "…" for UI tests and VoiceOver tooling.
+    var identifierPrefix: String {
+        switch self {
+        case .albums: "albums"
+        case .artists: "artists"
+        case .songs: "songs"
+        case .playlists: "playlists"
+        case .album: "album"
+        case .artist: "artist"
+        case .playlist: "playlist"
+        case .downloads: "downloads"
+        case .nowPlaying: "nowPlaying"
+        }
+    }
+}
+
+/// Where the subject is shown. It decides exclusions (this playlist, this
+/// page's artist, this album), never which actions exist.
+nonisolated struct MenuPlace: Hashable, Sendable {
+    nonisolated enum Screen: Hashable, Sendable {
+        case albums
+        case artists
+        case songs(artistKey: String?)
+        case playlists
+        case album(id: String)
+        case artist(key: String)
+        case playlist(id: UUID)
+        case search
+        case downloads
+        case sidebar
+        case miniPlayer
+        case nowPlaying
+        case queue
+        case lyrics
+    }
+
+    var screen: Screen
+    var isSelecting: Bool
+
+    init(_ screen: Screen, isSelecting: Bool = false) {
+        self.screen = screen
+        self.isSelecting = isSelecting
+    }
+
+    /// The playlist on screen, which Add to Playlist leaves out.
+    var playlistID: UUID? {
+        guard case let .playlist(id) = screen else {
+            return nil
+        }
+        return id
+    }
+
+    /// The artist whose page or song list this is, which Go to Artist
+    /// leaves out.
+    var artistKey: String? {
+        switch screen {
+        case let .artist(key): key
+        case let .songs(artistKey): artistKey
+        default: nil
+        }
+    }
+
+    /// The album whose page this is, which Go to Album leaves out.
+    var albumID: String? {
+        guard case let .album(id) = screen else {
+            return nil
+        }
+        return id
+    }
+
+    /// The mini player and Now Playing show the playing song.
+    var showsPlayingSong: Bool {
+        screen == .miniPlayer || screen == .nowPlaying
+    }
+}
+
+nonisolated enum MenuSurface: Hashable, Sendable {
+    case contextMenu
+    case pageButton
+    case swipe
+    case drag
+    case menuBar
+    case accessibility
+}
+
+nonisolated struct MenuRequest {
+    var subject: MenuSubject
+    var place: MenuPlace
+    var surface: MenuSurface
+    /// What Play plays around one song (the list on screen), read at tap
+    /// time.
+    var playContext: (@MainActor () -> [SongRef])?
+
+    init(
+        subject: MenuSubject,
+        place: MenuPlace,
+        surface: MenuSurface = .contextMenu,
+        playContext: (@MainActor () -> [SongRef])? = nil,
+    ) {
+        self.subject = subject
+        self.place = place
+        self.surface = surface
+        self.playContext = playContext
+    }
+}
+
+/// A context menu's identifier: the subject, never an `IndexPath`, so the
+/// preview and the commit find the row the menu was opened on even after
+/// the list moved.
+nonisolated struct MenuItemID: Hashable, Sendable {
+    let rawValue: String
+
+    init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    init(_ subject: MenuSubject) {
+        rawValue = switch subject {
+        case let .song(song):
+            ["song", song.trackID, song.entryID ?? ""].joined(separator: ":")
+        case let .queueItem(index, song):
+            "queue:\(index):\(song.trackID)"
+        case let .download(trackID):
+            "download:\(trackID)"
+        case let .lyricLine(line):
+            "lyric:\(line.song.trackID):\(line.time.map { String($0) } ?? ""):\(line.text)"
+        case let .album(album):
+            "album:\(album.id)"
+        case let .artist(artist):
+            "artist:\(artist.key)"
+        case let .playlist(id):
+            "playlist:\(id.uuidString)"
+        case .selection:
+            "selection"
+        case let .page(page):
+            "page:\(page.identifierPrefix)"
+        case let .searchHistory(query):
+            "search:\(query)"
+        }
+    }
+
+    /// What `UIContextMenuConfiguration` stores.
+    var identifier: NSString {
+        rawValue as NSString
+    }
+
+    init?(identifier: Any?) {
+        guard let string = identifier as? String ?? (identifier as? NSString).map({ $0 as String }) else {
+            return nil
+        }
+        rawValue = string
+    }
+}
+
+nonisolated extension MenuSubject {
+    /// The songs the subject stands for when no fact is needed to know
+    /// them. A download task's song is in the facts.
+    var songs: [SongRef] {
+        switch self {
+        case let .song(song): [song]
+        case let .queueItem(_, song): [song]
+        case let .lyricLine(line): [line.song]
+        case let .selection(.songs(songs)): songs
+        default: []
+        }
+    }
+}
