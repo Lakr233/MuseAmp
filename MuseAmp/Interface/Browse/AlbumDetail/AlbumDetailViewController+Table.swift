@@ -9,13 +9,33 @@ import UIKit
 
 // MARK: - UITableViewDelegate
 
-extension AlbumDetailViewController: UITableViewDelegate {
+extension AlbumDetailViewController {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let item = dataSource.itemIdentifier(for: indexPath),
-              case let .track(position, _, _) = item
+              case let .track(id) = item,
+              let index = rowIndex(forItemID: id),
+              let selected = row(at: indexPath)
         else { return }
-        playTrack(at: position)
+        // UI 7.3: what a tap does follows the row's mark.
+        switch trackMark(for: selected.row) {
+        case .downloading:
+            openDownloads()
+        case .failed:
+            environment.downloadManager.retryFailed(trackID: selected.row.songID)
+        case .none, .notDownloaded:
+            playTrack(at: index)
+        }
+    }
+
+    func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        guard let number = discNumber(forSection: section) else {
+            return nil
+        }
+        let inset = tableView.traitCollection.horizontalSizeClass == .regular
+            ? InterfaceStyle.Spacing.medium
+            : 16
+        return AlbumDiscHeaderView(number: number, inset: inset)
     }
 
     func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
@@ -30,10 +50,8 @@ extension AlbumDetailViewController: UITableViewDelegate {
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard let item = dataSource.itemIdentifier(for: indexPath),
-              case let .track(_, id, _) = item,
-              let track = tracksByID[id],
-              environment.downloadStore.isDownloaded(trackID: id)
+        guard let track = row(at: indexPath)?.song,
+              environment.downloadStore.isDownloaded(trackID: track.id)
         else { return nil }
 
         let delete = UIContextualAction(style: .destructive, title: String(localized: "Delete")) { [weak self] _, _, completion in
@@ -48,10 +66,7 @@ extension AlbumDetailViewController: UITableViewDelegate {
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard let item = dataSource.itemIdentifier(for: indexPath),
-              case let .track(_, id, _) = item,
-              let track = tracksByID[id]
-        else {
+        guard let track = row(at: indexPath)?.song else {
             return nil
         }
         return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
@@ -64,6 +79,16 @@ extension AlbumDetailViewController: UITableViewDelegate {
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
         contextMenuTargetedPreview(for: configuration)
+    }
+
+    // MARK: Holding updates while a row is swiped (UI 8, rule 3)
+
+    func tableView(_: UITableView, willBeginEditingRowAt _: IndexPath) {
+        model.beginHolding(.swipe)
+    }
+
+    func tableView(_: UITableView, didEndEditingRowAt _: IndexPath?) {
+        model.endHolding(.swipe)
     }
 
     func tableView(

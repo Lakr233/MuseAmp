@@ -10,10 +10,20 @@ import Foundation
 public struct LyricsCacheStore: Sendable {
     public let paths: LibraryPaths
     private let logger: DatabaseLogger
+    private let onChange: (@Sendable (Set<String>) -> Void)?
 
-    public init(paths: LibraryPaths, logSink: LogSink? = nil) {
+    /// - Parameter onChange: called with the track IDs whose cached lyrics
+    ///   were written or removed, after the file operation succeeded, on the
+    ///   caller's thread. `DatabaseManager` uses it to report
+    ///   `LibraryEvent.lyricsCacheChanged` and `LibraryChange.lyricsTrackIDs`.
+    public init(
+        paths: LibraryPaths,
+        logSink: LogSink? = nil,
+        onChange: (@Sendable (Set<String>) -> Void)? = nil,
+    ) {
         self.paths = paths
         logger = DatabaseLogger(sink: logSink)
+        self.onChange = onChange
     }
 
     public func lyrics(for trackID: String) -> String? {
@@ -36,6 +46,7 @@ public struct LyricsCacheStore: Sendable {
             logger.error("LyricsCacheStore", "saveLyrics failed trackID=\(trackID) error=\(error.localizedDescription)")
             throw error
         }
+        onChange?([trackID])
     }
 
     public func removeLyrics(for trackID: String) throws {
@@ -49,5 +60,6 @@ public struct LyricsCacheStore: Sendable {
             logger.error("LyricsCacheStore", "removeLyrics failed trackID=\(trackID) error=\(error.localizedDescription)")
             throw error
         }
+        onChange?([trackID])
     }
 }

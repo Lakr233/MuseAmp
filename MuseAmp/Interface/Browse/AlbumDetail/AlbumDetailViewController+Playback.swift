@@ -10,27 +10,38 @@ import UIKit
 // MARK: - Playback Actions
 
 extension AlbumDetailViewController {
-    func albumPlaybackTracks() -> [PlaybackTrack] {
-        tracks.map { $0.playbackTrack(apiClient: apiClient) }
+    /// Every way this page starts or queues playback builds its tracks here.
+    /// The page's songs carry no device cover (`catalogArtwork`), so the
+    /// cover comes from the artwork cache, as it does on every other list.
+    func playbackTrack(for song: CatalogSong) -> PlaybackTrack {
+        song.playbackTrack(apiClient: apiClient, cachedArtworkURL: environment.paths.cachedArtworkURL(for: song.id))
     }
 
+    func albumPlaybackTracks() -> [PlaybackTrack] {
+        tracks.map(playbackTrack(for:))
+    }
+
+    /// The downloaded songs in album order, from one library query.
     func downloadedAlbumPlaybackTracks() -> [PlaybackTrack] {
-        tracks.compactMap(downloadedPlaybackTrack(for:))
+        let downloaded = environment.downloadStore.downloadedTrackIDs(among: tracks.map(\.id))
+        return tracks.filter { downloaded.contains($0.id) }.map(playbackTrack(for:))
     }
 
     func downloadedPlaybackTrack(for track: CatalogSong) -> PlaybackTrack? {
         guard environment.downloadStore.isDownloaded(trackID: track.id) else {
             return nil
         }
-        return track.playbackTrack(apiClient: apiClient)
+        return playbackTrack(for: track)
     }
 
+    /// Plays the downloaded songs; a partly downloaded album plays what it
+    /// has (UI 7.2).
     func playAlbum(shuffle: Bool = false) {
-        guard areAllTracksDownloaded else {
+        let playbackTracks = downloadedAlbumPlaybackTracks()
+        guard !playbackTracks.isEmpty else {
             presentDownloadAllTracksAlert()
             return
         }
-        let playbackTracks = downloadedAlbumPlaybackTracks()
         Task { @MainActor [weak self] in
             guard let self else { return }
             let didPlay = await environment.playbackController.play(

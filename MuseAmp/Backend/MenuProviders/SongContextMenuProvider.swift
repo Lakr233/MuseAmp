@@ -13,6 +13,8 @@ final class SongContextMenuProvider {
         var availablePlaylists: (() -> [Playlist])?
         var onAddToPlaylist: ((UUID) -> Void)?
         var showInAlbum: (() -> Void)?
+        /// "Go to Artist", below Show in Album (`ArtistMenuProvider`).
+        var goToArtist: UIMenuElement?
         var exportItems: (() -> [SongExportItem])?
         var primaryActions: [UIMenuElement] = []
         var libraryActions: [UIMenuElement] = []
@@ -55,6 +57,9 @@ final class SongContextMenuProvider {
             ) { _ in
                 showInAlbum()
             })
+        }
+        if let goToArtist = configuration.goToArtist {
+            libraryActions.append(goToArtist)
         }
 
         var exportActions: [UIMenuElement] = [

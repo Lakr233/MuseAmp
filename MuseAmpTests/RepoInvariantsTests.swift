@@ -74,6 +74,29 @@ struct RepoInvariantsTests {
     }
 
     @Test
+    func `AlbumDetailViewController finds the downloaded songs of a partly downloaded album in album order`() async throws {
+        try await withAsyncEnvironment { sandbox, environment in
+            let songs = (1 ... 3).map { makeCatalogSong(id: "track-\($0)", name: "Track \($0)") }
+            let controller = makeAlbumDetailController(environment: environment, tracks: songs)
+            #expect(controller.downloadedAlbumPlaybackTracks().isEmpty)
+
+            for song in [songs[2], songs[1]] {
+                _ = try await sandbox.ingestTrack(
+                    makeMockTrack(
+                        trackID: song.id,
+                        relativePath: "Artist/Album/\(song.attributes.name).m4a",
+                        title: song.attributes.name,
+                    ),
+                    into: environment.libraryDatabase,
+                )
+            }
+
+            // One query (downloadedTrackIDs(among:)), album order kept.
+            #expect(controller.downloadedAlbumPlaybackTracks().map(\.id) == ["track-2", "track-3"])
+        }
+    }
+
+    @Test
     func `CopyMenuProvider album menu exposes album, artist, and all song names`() {
         let menu = CopyMenuProvider.albumMenu(
             albumName: "Album",
@@ -387,32 +410,7 @@ struct RepoInvariantsTests {
         #expect(registered.subtracting(allowed).isEmpty)
     }
 
-    // MARK: - Search Multi-Select & Popup Dismissal
-
-    @Test
-    func `SongsViewController selectedTracks includes selected search result rows`() throws {
-        try withEnvironment { _, environment in
-            let controller = SongsViewController(environment: environment)
-            controller.loadViewIfNeeded()
-
-            let primary = makeMockTrack(trackID: "primary-1", title: "Primary")
-            let searchOnly = makeMockTrack(trackID: "search-1", title: "Search Only")
-            controller.allTracks = [primary]
-            controller.tracksByID = [primary.trackID: primary]
-            controller.searchTracksByID = [searchOnly.trackID: searchOnly]
-
-            controller.applyListSnapshot(
-                section: .searchResults,
-                items: [.primary(primary.trackID), .searchResult(searchOnly.trackID)],
-                animatingDifferences: false,
-            )
-            controller.setEditing(true, animated: false)
-            controller.tableView.selectRow(at: IndexPath(row: 0, section: 0), animated: false, scrollPosition: .none)
-            controller.tableView.selectRow(at: IndexPath(row: 1, section: 0), animated: false, scrollPosition: .none)
-
-            #expect(Set(controller.selectedTracks().map(\.trackID)) == Set(["primary-1", "search-1"]))
-        }
-    }
+    // MARK: - Popup Dismissal
 
     @Test
     func `PlaybackPopupCoordinator dismisses bar during paging cooldown and honors dismissesWhenOpen`() async throws {
@@ -604,7 +602,7 @@ struct RepoInvariantsTests {
             ),
             relationships: nil,
         )
-        let controller = AlbumDetailViewController(album: album, environment: environment)
+        let controller = AlbumDetailViewController(reference: AlbumReference(album: album), environment: environment)
         controller.tracks = tracks
         return controller
     }

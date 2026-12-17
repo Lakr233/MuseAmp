@@ -135,6 +135,27 @@ struct DownloadStoreFacadeTests {
     }
 
     @Test
+    func `storage sizes count only tracks whose file exists`() async throws {
+        let (sandbox, paths, database, store) = try makeStoreComponents()
+        var ingested: [AudioTrackRecord] = []
+        for index in 0 ..< 3 {
+            let record = makeMockTrack(
+                trackID: "sized-\(index)",
+                relativePath: "Artist/Album/Sized \(index).m4a",
+                title: "Sized \(index)",
+            )
+            try await ingested.append(sandbox.ingestTrack(record, into: database))
+        }
+        let missing = ingested[2]
+        try FileManager.default.removeItem(at: paths.absoluteAudioURL(for: missing.relativePath))
+
+        let present = ingested.prefix(2).reduce(Int64.zero) { $0 + $1.fileSizeBytes }
+        #expect(store.storageSize(forTrackIDs: Set(ingested.map(\.trackID))) == present)
+        #expect(store.localLibraryStorageSize() == present)
+        #expect(store.downloadedTrackIDs(among: ingested.map(\.trackID) + ["unknown"]) == Set(ingested.prefix(2).map(\.trackID)))
+    }
+
+    @Test
     func `storageSize returns zero for unknown trackIDs`() throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()

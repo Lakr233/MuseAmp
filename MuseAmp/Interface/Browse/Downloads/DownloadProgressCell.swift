@@ -96,11 +96,17 @@ final class DownloadProgressCell: TableBaseCell {
         progressLabel.textColor = isFailed ? .systemRed : .tintColor
         artworkView.loadImage(url: task.artworkURL)
 
-        currentProgress = task.progress
+        currentProgress = Self.progressFill(for: task)
         setNeedsLayout()
         if animated {
             Interface.smoothSpringAnimate { self.layoutIfNeeded() }
         }
+    }
+
+    /// The share of the row the progress tint covers. A failed download
+    /// shows none, whatever progress it had reached.
+    static func progressFill(for task: ActiveDownloadTask) -> Double {
+        task.state == .failed ? 0 : max(task.progress, 0)
     }
 
     override func layoutSubviews() {

@@ -33,7 +33,7 @@ final nonisolated class DownloadStore {
 
     func record(trackID: String) -> DownloadJob? {
         query("record(trackID:) failed trackID=\(trackID)", fallback: nil) {
-            try database.databaseManager.allDownloads().first(where: { $0.trackID == trackID })
+            try database.databaseManager.downloadJob(trackID: trackID)
         }
     }
 
@@ -67,25 +67,24 @@ final nonisolated class DownloadStore {
         return exists
     }
 
+    /// The listed tracks that have a row and a file on disk, in one query.
+    func downloadedTrackIDs(among trackIDs: [String]) -> Set<String> {
+        query("downloadedTrackIDs failed count=\(trackIDs.count)", fallback: []) {
+            try database.databaseManager.downloadedTrackIDs(among: trackIDs)
+        }
+    }
+
+    /// Stored size of these tracks, counting only files that exist. Reads
+    /// three columns of the listed rows, not the whole table.
     func storageSize(forTrackIDs trackIDs: Set<String>) -> Int64 {
-        storageSize("storageSize failed") { trackIDs.contains($0.trackID) }
+        query("storageSize failed", fallback: 0) {
+            try database.databaseManager.storageSize(forTrackIDs: trackIDs)
+        }
     }
 
     func localLibraryStorageSize() -> Int64 {
-        storageSize("localLibraryStorageSize failed") { _ in true }
-    }
-
-    private func storageSize(_ label: String, matching predicate: (AudioTrackRecord) -> Bool) -> Int64 {
-        query(label, fallback: 0) {
-            try database.allTracks().reduce(into: Int64.zero) { total, track in
-                guard predicate(track) else {
-                    return
-                }
-                let fileURL = paths.absoluteAudioURL(for: track.relativePath)
-                if FileManager.default.fileExists(atPath: fileURL.path) {
-                    total += track.fileSizeBytes
-                }
-            }
+        query("localLibraryStorageSize failed", fallback: 0) {
+            try database.databaseManager.totalStorageSize()
         }
     }
 

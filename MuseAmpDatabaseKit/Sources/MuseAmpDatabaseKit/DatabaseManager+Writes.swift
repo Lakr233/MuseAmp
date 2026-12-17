@@ -12,6 +12,7 @@ extension DatabaseManager {
     func rebuildIndex(
         pruneInvalidFiles: Bool,
         forceArtwork: Bool = false,
+        pruneOrphanCaches: Bool = true,
         progressCallback: (@Sendable (Int, Int) -> Void)? = nil,
     ) async throws -> LibraryCommandResult {
         let indexStore = try requireIndexStore()
@@ -19,8 +20,10 @@ extension DatabaseManager {
         let result = try await libraryScanner().rebuildIndexFromDisk(
             pruneInvalidFiles: pruneInvalidFiles,
             forceArtwork: forceArtwork,
+            pruneOrphanCaches: pruneOrphanCaches,
             progressCallback: progressCallback,
         )
+        recordBrowseTouch(result.touch)
         try indexStore.setSchemaVersions(
             schema: DatabaseFormat.indexSchemaVersion,
             format: DatabaseFormat.indexFormatVersion,
@@ -28,6 +31,8 @@ extension DatabaseManager {
         if !result.transientFailureRelativePaths.isEmpty {
             logger.warning("DatabaseManager", "rebuild skipped \(result.transientFailureRelativePaths.count) file(s) after transient inspect failures; they remain on disk for the next rebuild")
         }
+        recordChange { $0.isFullReload = true }
+        flushChanges()
         eventSubject.send(
             .indexRebuildFinished(
                 scanned: result.scanned,
@@ -65,6 +70,7 @@ extension DatabaseManager {
         let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
         let modifiedAt = attributes[.modificationDate] as? Date ?? .init()
 
+        let wroteArtwork = inspection.embeddedArtwork != nil
         if let artwork = inspection.embeddedArtwork {
             try? cacheCoordinator.writeArtwork(data: artwork, trackID: metadata.trackID)
             eventSubject.send(.artworkCacheChanged(trackIDs: [metadata.trackID]))
@@ -75,6 +81,12 @@ extension DatabaseManager {
         }
 
         let existing = try indexStore.track(byID: metadata.trackID)
+        let sources: [String: TrackSourceCreditsUpdate] = metadata.artistCredits == nil && metadata.albumArtistCredits == nil
+            ? [:]
+            : [metadata.trackID: TrackSourceCreditsUpdate(
+                artistNames: metadata.artistCredits,
+                albumArtistNames: metadata.albumArtistCredits,
+            )]
         // Values the caller does not know (a download the server sent without
         // them) come from the file's own tags.
         let record = AudioTrackRecord.from(
@@ -90,7 +102,22 @@ extension DatabaseManager {
             hasEmbeddedArtwork: inspection.embeddedArtwork != nil,
             createdAt: existing?.createdAt,
         )
-        try indexStore.upsertTracks([record])
+        let touch = try indexStore.applyTrackWrites(upserts: [record], sources: sources)
+        recordBrowseTouch(touch)
+        recordChange { change in
+            if existing == nil {
+                change.insertTracks([metadata.trackID])
+            } else {
+                change.updateTracks([metadata.trackID])
+            }
+            change.albumIDs.insert(metadata.albumID)
+            if let previousAlbumID = existing?.albumID {
+                change.albumIDs.insert(previousAlbumID)
+            }
+            if wroteArtwork {
+                change.artworkTrackIDs.insert(metadata.trackID)
+            }
+        }
         try stateStore.deleteDownload(trackID: metadata.trackID)
         eventSubject.send(
             .tracksChanged(
@@ -109,8 +136,52 @@ extension DatabaseManager {
         }
         try fileManager.removeTrackFile(relativePath: track.relativePath)
         cacheCoordinator.removeTrackCaches(trackID: trackID)
-        try indexStore.deleteTrack(trackID: trackID)
+        let touch = try indexStore.deleteTracks(trackIDs: [trackID])
+        recordBrowseTouch(touch)
+        recordChange { change in
+            change.deleteTracks([trackID])
+            change.albumIDs.insert(track.albumID)
+            change.artworkTrackIDs.insert(trackID)
+        }
         eventSubject.send(.tracksChanged(inserted: [], updated: [], deleted: [trackID]))
         eventSubject.send(.artworkCacheChanged(trackIDs: [trackID]))
+    }
+
+    /// Removes many tracks: each file first (a track whose file cannot be
+    /// removed keeps its row and is logged), then the rows in one
+    /// transaction, then the caches. Reports one change and delivers it when
+    /// done.
+    func removeTracksSynchronously(trackIDs: [String]) throws {
+        let indexStore = try requireIndexStore()
+        let tracks = try indexStore.tracks(byIDs: trackIDs)
+        guard !tracks.isEmpty else {
+            return
+        }
+        var removable: [AudioTrackRecord] = []
+        for track in tracks.values {
+            do {
+                try fileManager.removeTrackFile(relativePath: track.relativePath)
+                removable.append(track)
+            } catch {
+                logger.error("DatabaseManager", "removeTracks kept trackID=\(track.trackID) error=\(error.localizedDescription)")
+            }
+        }
+        guard !removable.isEmpty else {
+            return
+        }
+        let removedIDs = removable.map(\.trackID)
+        let touch = try indexStore.deleteTracks(trackIDs: removedIDs)
+        recordBrowseTouch(touch)
+        for trackID in removedIDs {
+            cacheCoordinator.removeTrackCaches(trackID: trackID)
+        }
+        recordChange { change in
+            change.deleteTracks(removedIDs)
+            change.albumIDs.formUnion(removable.map(\.albumID))
+            change.artworkTrackIDs.formUnion(removedIDs)
+        }
+        flushChanges()
+        eventSubject.send(.tracksChanged(inserted: [], updated: [], deleted: removedIDs.sorted()))
+        eventSubject.send(.artworkCacheChanged(trackIDs: Set(removedIDs)))
     }
 }

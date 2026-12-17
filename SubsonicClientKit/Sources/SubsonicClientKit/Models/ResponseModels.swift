@@ -35,10 +35,32 @@ public extension SongResponse {
     }
 }
 
+public typealias ArtistResponse = ResourceList<CatalogArtist>
+
+public extension ArtistResponse {
+    var firstArtist: CatalogArtist? {
+        data.first
+    }
+}
+
 public enum SearchType: String, Sendable {
     case song
     case album
     case artist
+}
+
+/// How many results of one type a `search3` request asks for, and from
+/// where. A zero count leaves the type out.
+public struct SearchPageWindow: Hashable, Sendable {
+    public let count: Int
+    public let offset: Int
+
+    public init(count: Int, offset: Int = 0) {
+        self.count = max(0, count)
+        self.offset = max(0, offset)
+    }
+
+    public static let none = SearchPageWindow(count: 0)
 }
 
 public struct SearchResponse: Sendable {

@@ -164,6 +164,13 @@
             }
         }
 
+        func invalidate(playlistIDs: [UUID]) {
+            let prefixes = playlistIDs.map { "playlist|\($0.uuidString)|" }
+            for key in Array(cache.keys) where prefixes.contains(where: key.hasPrefix) {
+                cache.removeValue(forKey: key)
+            }
+        }
+
         func image(for artwork: CarPlayArtwork, pixelSize: CGFloat) async -> UIImage? {
             guard let key = cacheKey(for: artwork, pixelSize: pixelSize) else { return nil }
             if let cached = cache.value(forKey: key) {
@@ -214,7 +221,7 @@
             }
             do {
                 let result = try await KingfisherManager.shared.retrieveImage(
-                    with: url,
+                    with: ArtworkImageSource.source(for: url),
                     options: [.processor(DownsamplingImageProcessor(size: CGSize(width: pixelSize, height: pixelSize)))],
                 )
                 return result.image

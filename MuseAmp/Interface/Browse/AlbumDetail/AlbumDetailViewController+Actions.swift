@@ -15,24 +15,15 @@ extension AlbumDetailViewController {
     }
 
     var downloadedTrackCount: Int {
-        tracks.reduce(into: 0) { count, track in
-            if environment.downloadStore.isDownloaded(trackID: track.id) {
-                count += 1
-            }
-        }
-    }
-
-    var downloadedStorageSizeBytes: Int64 {
-        environment.downloadStore.storageSize(forTrackIDs: Set(tracks.map(\.id)))
+        environment.downloadStore.downloadedTrackIDs(among: tracks.map(\.id)).count
     }
 
     func saveAlbumAsPlaylist() {
         let entries = playlistEntriesForCurrentTracks()
         guard !entries.isEmpty else { return }
 
-        let playlist = environment.playlistStore.createPlaylist(name: album.attributes.name)
-        entries.forEach { environment.playlistStore.addSong($0, to: playlist.id) }
-        fetchLyricsInBackground(trackIDs: tracks.map(\.id), playlistID: playlist.id)
+        // One write for the playlist and all its songs.
+        environment.playlistStore.importPlaylist(name: album.attributes.name, entries: entries)
         refreshNavBarMenu()
     }
 
@@ -53,21 +44,6 @@ extension AlbumDetailViewController {
         DownloadSubmissionFeedbackPresenter.present(result)
     }
 
-    func fetchLyricsInBackground(trackIDs: [String], playlistID: UUID) {
-        guard !trackIDs.isEmpty else { return }
-        Task { [weak self] in
-            guard let self else { return }
-            for trackID in trackIDs {
-                do {
-                    let lyrics = try await environment.lyricsService.fetchLyrics(for: trackID)
-                    environment.playlistStore.updateLyrics(lyrics, trackID: trackID, playlistID: playlistID)
-                } catch {
-                    AppLog.info(self, "Lyrics unavailable for \(trackID)")
-                }
-            }
-        }
-    }
-
     func confirmDeleteTrack(_ track: CatalogSong) {
         ConfirmationAlertPresenter.present(
             on: self,
@@ -79,16 +55,12 @@ extension AlbumDetailViewController {
         }
     }
 
+    /// The page stays open while other rows are known (server or stored
+    /// songs); it closes once the library change leaves nothing to show.
     private func deleteTrack(_ track: CatalogSong) {
+        closesWhenEmpty = true
         environment.libraryDatabase.removeTrack(trackID: track.id)
         environment.playbackController.removeTracksFromQueue(trackIDs: [track.id])
-
-        let hasRemainingDownloads = tracks.contains { $0.id != track.id && environment.downloadStore.isDownloaded(trackID: $0.id) }
-        if !hasRemainingDownloads {
-            navigationController?.popViewController(animated: true)
-            return
-        }
-
         refreshDownloadStateUI()
     }
 

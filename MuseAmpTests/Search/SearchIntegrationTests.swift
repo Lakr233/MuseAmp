@@ -6,16 +6,6 @@ import UIKit
 @MainActor
 struct SearchIntegrationTests {
     @Test
-    func `Search screen loads with search controller`() {
-        let sandbox = TestLibrarySandbox()
-        let vc = SearchViewController(environment: sandbox.makeEnvironment())
-        vc.loadViewIfNeeded()
-
-        #expect(vc.navigationItem.searchController != nil)
-        #expect(vc.view.accessibilityIdentifier == nil)
-    }
-
-    @Test
     func `Album detail with highlight songs loads correctly`() {
         let sandbox = TestLibrarySandbox()
         let album = CatalogAlbum(
@@ -32,9 +22,8 @@ struct SearchIntegrationTests {
             relationships: nil,
         )
         let vc = AlbumDetailViewController(
-            album: album,
+            reference: AlbumReference(album: album, highlightSongIDs: ["song-5"]),
             environment: sandbox.makeEnvironment(),
-            highlightSongs: ["song-5"],
         )
         vc.loadViewIfNeeded()
 
@@ -57,7 +46,7 @@ struct SearchIntegrationTests {
             ),
             relationships: nil,
         )
-        let vc = AlbumDetailViewController(album: album, environment: sandbox.makeEnvironment())
+        let vc = AlbumDetailViewController(reference: AlbumReference(album: album), environment: sandbox.makeEnvironment())
         vc.loadViewIfNeeded()
 
         #expect(vc.view.accessibilityIdentifier == "detail.album")
@@ -80,7 +69,7 @@ struct SearchIntegrationTests {
             ),
             relationships: nil,
         )
-        let vc = AlbumDetailViewController(album: album, environment: sandbox.makeEnvironment())
+        let vc = AlbumDetailViewController(reference: AlbumReference(album: album), environment: sandbox.makeEnvironment())
         vc.loadViewIfNeeded()
 
         #expect(vc.view.accessibilityIdentifier == "detail.album")

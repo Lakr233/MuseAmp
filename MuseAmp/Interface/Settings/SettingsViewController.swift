@@ -25,6 +25,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
     private var downloadsObject: ConfigurableObject?
     private var downloadsRowViews: [UIView] = []
     private var cancellables: Set<AnyCancellable> = []
+    private nonisolated(unsafe) var serverConfigurationObserver: (any NSObjectProtocol)?
     var serverProfileView: ConfigurableInfoView?
     lazy var serverProfileImportCoordinator = ServerProfileImportCoordinator(
         viewController: self,
@@ -56,6 +57,13 @@ final class SettingsViewController: SafeAreaStackScrollController {
         view.backgroundColor = .systemBackground
         scrollView.applySoftEdgeEffects()
         observeDownloadTasks()
+        observeServerConfiguration()
+    }
+
+    deinit {
+        if let serverConfigurationObserver {
+            NotificationCenter.default.removeObserver(serverConfigurationObserver)
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -148,6 +156,20 @@ private extension SettingsViewController {
                 self?.updateDownloadsRowVisibility()
             }
             .store(in: &cancellables)
+    }
+
+    /// A profile can also be imported by opening a file while this page is on
+    /// screen, so the row follows the stored configuration.
+    func observeServerConfiguration() {
+        serverConfigurationObserver = NotificationCenter.default.addObserver(
+            forName: .serverConfigurationDidChange,
+            object: nil,
+            queue: .main,
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshServerProfile()
+            }
+        }
     }
 
     func updateDownloadsRowVisibility() {

@@ -1,6 +1,7 @@
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
+import os
 import Testing
 
 @Suite(.serialized)
@@ -47,6 +48,104 @@ struct PlaylistStoreTests {
 
         #expect(userPlaylists(in: store).count == 1)
         #expect(userPlaylists(in: store).first?.name == "Second")
+    }
+
+    @Test
+    func `Batch edits post one notification and their change batch posts none`() async throws {
+        let (_, store) = try makeTempStore()
+        let target = store.createPlaylist(name: "Target")
+        let source = store.importPlaylist(
+            name: "Source",
+            entries: (0 ..< 25).map { PlaylistEntry(trackID: "t\($0)", title: "T\($0)", artistName: "A") },
+        )
+        // Let the setup writes' change batches go out first.
+        try await Task.sleep(for: .milliseconds(500))
+
+        let notifications = OSAllocatedUnfairLock(initialState: [Set<UUID>?]())
+        let observer = NotificationCenter.default.addObserver(
+            forName: .playlistsDidChange,
+            object: store,
+            queue: nil,
+        ) { notification in
+            let ids = (notification.userInfo?[AppNotificationUserInfoKey.playlistIDs] as? [UUID]).map(Set.init)
+            notifications.withLock { $0.append(ids) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        store.mergeSongs(from: source.id, into: target.id)
+
+        #expect(store.playlist(for: target.id)?.songs.map(\.trackID) == source.songs.map(\.trackID))
+        #expect(notifications.withLock { $0 } == [[target.id]])
+        // The coalesced change for this write re-reads the playlist and finds
+        // nothing new.
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(notifications.withLock { $0 }.count == 1)
+
+        // A write made outside the store arrives through the change batch.
+        _ = try store.databaseManager.sendSynchronously(
+            .addPlaylistEntries([PlaylistEntry(trackID: "outside", title: "O", artistName: "A")], playlistID: target.id),
+        )
+        for _ in 0 ..< 100 where notifications.withLock({ $0.count }) < 2 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(notifications.withLock { $0 } == [[target.id], [target.id]])
+        #expect(store.playlist(for: target.id)?.songs.last?.trackID == "outside")
+    }
+
+    @Test
+    func `Refreshed catalog data never blanks stored fields`() {
+        let existing = PlaylistEntry(
+            entryID: "entry-1",
+            trackID: "t1",
+            title: "Stored",
+            artistName: "Stored Artist",
+            albumID: "album-1",
+            albumTitle: "Stored Album",
+            artworkURL: "stored-art",
+            durationMillis: 1000,
+            trackNumber: 1,
+        )
+        let partial = PlaylistEntry(trackID: "t1", title: "", artistName: " ", albumTitle: "", artworkURL: nil)
+        #expect(PlaylistStore.mergeRefreshedEntry(existing: existing, refreshed: partial) == existing)
+
+        let full = PlaylistEntry(
+            trackID: "t1",
+            title: "New",
+            artistName: "New Artist",
+            albumID: "album-2",
+            albumTitle: "New Album",
+            artworkURL: "new-art",
+            durationMillis: 2000,
+            trackNumber: 2,
+        )
+        let merged = PlaylistStore.mergeRefreshedEntry(existing: existing, refreshed: full)
+        #expect(merged.entryID == "entry-1")
+        #expect(merged.title == "New")
+        #expect(merged.artistName == "New Artist")
+        #expect(merged.albumID == "album-2")
+        #expect(merged.albumTitle == "New Album")
+        #expect(merged.artworkURL == "new-art")
+        #expect(merged.durationMillis == 2000)
+        #expect(merged.trackNumber == 2)
+    }
+
+    @Test
+    func `Remove and move by entry ID touch only that entry`() throws {
+        let (_, store) = try makeTempStore()
+        let playlist = store.importPlaylist(
+            name: "IDs",
+            entries: ["a", "b", "a", "c"].map { PlaylistEntry(trackID: $0, title: $0, artistName: "A") },
+        )
+        let secondA = playlist.songs[2]
+
+        store.moveSong(entryID: secondA.entryID, in: playlist.id, to: 0)
+        #expect(store.playlist(for: playlist.id)?.songs.map(\.entryID).first == secondA.entryID)
+
+        store.removeSong(entryID: secondA.entryID, from: playlist.id)
+        #expect(store.playlist(for: playlist.id)?.songs.map(\.trackID) == ["a", "b", "c"])
+        #expect(store.playlist(for: playlist.id)?.songs.first?.entryID == playlist.songs[0].entryID)
+
+        #expect(store.removeDuplicateSongs(in: playlist.id) == 0)
     }
 
     @Test

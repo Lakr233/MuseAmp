@@ -11,14 +11,25 @@ import UIKit
 final class SongsViewController: LibraryListViewController {
     typealias SongSortOption = LibrarySongSortOption
 
-    var allTracks: [AudioTrackRecord] = []
-    var tracksByID: [String: AudioTrackRecord] = [:]
-    var filteredTracks: [AudioTrackRecord] = []
-    var searchTracksByID: [String: AudioTrackRecord] = [:]
+    /// Set when the list shows one artist's songs (Show All on the artist
+    /// page). It starts from the general sort order but does not store its
+    /// own.
+    let artist: ArtistReference?
+    var allSongs: [LibrarySongRow] = []
+    /// The letters of `allSongs`, in the current order.
+    private var letterSections: [LibraryIndexSection] = []
+    var songsByID: [String: LibrarySongRow] = [:]
     var sortOption: SongSortOption = AppPreferences.storedSortOption(
         forKey: AppPreferences.songsSortOptionKey,
         defaultValue: .title,
     )
+    /// Bumped by every load, so an older read never overwrites a newer one.
+    private var tracksLoadToken = 0
+    /// Set when the library changed while the list was off screen (or a
+    /// read failed); the next appearance reloads.
+    private var tracksNeedReload = true
+    /// The order of the rows on screen; nil before the first read.
+    private var shownSortOption: SongSortOption?
 
     lazy var importPresenter = AudioImportPresenter(
         viewController: self,
@@ -31,14 +42,14 @@ final class SongsViewController: LibraryListViewController {
         },
     )
 
-    init(environment: AppEnvironment) {
+    init(environment: AppEnvironment, artist: ArtistReference? = nil) {
+        self.artist = artist
         super.init(
             environment: environment,
             configuration: Configuration(
                 emptyIcon: "music.note",
                 emptyTitle: String(localized: "No Songs Yet"),
                 emptySubtitle: String(localized: "Songs you save will appear here"),
-                searchPlaceholder: String(localized: "Search Local Songs"),
                 estimatedRowHeight: 64,
                 observesLibraryNotifications: true,
                 observesCleanSongTitle: true,
@@ -52,58 +63,31 @@ final class SongsViewController: LibraryListViewController {
         fatalError()
     }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        if artist != nil {
+            navigationItem.largeTitleDisplayMode = .never
+        }
+    }
+
     override func configureTableCells() {
         tableView.register(AmSongCell.self, forCellReuseIdentifier: AmSongCell.reuseID)
     }
 
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: AmSongCell.reuseID, for: indexPath) as! AmSongCell
-        guard let track = track(for: item) else { return cell }
+        guard let song = song(for: item) else { return cell }
         cell.configure(content: SongRowContent(
-            audioTrack: track,
-            artworkURL: environment.paths.cachedArtworkURL(for: track.trackID),
+            song: song,
+            artworkURL: environment.paths.cachedArtworkURL(for: song.trackID),
+            pageArtistKey: artist?.key,
         ))
         return cell
     }
 
     override func reloadContent(animatingDifferences: Bool?) {
+        guard tracksNeedReload else { return }
         reloadTracks(animatingDifferences: animatingDifferences)
-    }
-
-    override func handleSearchQueryChange(_ query: String, debounce: Bool, animatingDifferences: Bool?) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            cancelSearchTasks()
-            currentQuery = ""
-            filteredTracks = []
-            searchTracksByID = [:]
-            applySongsSnapshot(animatingDifferences: animatingDifferences)
-            return
-        }
-
-        let db = environment.libraryDatabase
-        scheduleSearch(
-            query: query,
-            debounce: debounce,
-            perform: {
-                do {
-                    return try db.searchTracks(query: trimmed)
-                } catch {
-                    AppLog.error("SongsViewController", "searchTracks failed: \(error)")
-                    return nil
-                }
-            },
-            apply: { [weak self] results in
-                guard let self else { return }
-                filteredTracks = results
-                searchTracksByID = Dictionary(uniqueKeysWithValues: results.map { ($0.trackID, $0) })
-                applyListSnapshot(
-                    section: .searchResults,
-                    items: results.map { .searchResult($0.trackID) },
-                    animatingDifferences: animatingDifferences,
-                )
-            },
-        )
     }
 
     override func makePrimaryMenu() -> UIMenu {
@@ -115,12 +99,12 @@ final class SongsViewController: LibraryListViewController {
     }
 
     override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
-        [importButton]
+        artist == nil ? [importButton] : []
     }
 
     override func didSelectItem(_ item: LibraryListItem) {
-        guard let track = track(for: item) else { return }
-        Task { await playTrack(track) }
+        guard let song = song(for: item) else { return }
+        Task { await playSong(song) }
     }
 
     override func trailingSwipeActions(for item: LibraryListItem) -> UISwipeActionsConfiguration? {
@@ -128,13 +112,17 @@ final class SongsViewController: LibraryListViewController {
     }
 
     override func contextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
-        guard let track = track(for: item) else { return nil }
+        guard let song = song(for: item) else { return nil }
         return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            self?.buildContextMenu(for: track)
+            self?.buildContextMenu(for: song)
         }
     }
 
     override func libraryDidSync() {
+        guard viewIfLoaded?.window != nil else {
+            tracksNeedReload = true
+            return
+        }
         reloadTracks()
     }
 
@@ -147,48 +135,76 @@ final class SongsViewController: LibraryListViewController {
         reconfigureItemsMatching { trackIDs.contains($0.identifier) }
     }
 
-    func track(for item: LibraryListItem) -> AudioTrackRecord? {
-        switch item {
-        case let .primary(trackID): tracksByID[trackID]
-        case let .searchResult(trackID): searchTracksByID[trackID] ?? tracksByID[trackID]
-        }
+    func song(for item: LibraryListItem) -> LibrarySongRow? {
+        songsByID[item.identifier]
     }
 
+    /// Reads the songs, in the kit's order for the sort option, off the
+    /// main thread. A failed read keeps the list on screen instead of
+    /// showing an empty library.
     func reloadTracks(animatingDifferences: Bool? = nil) {
-        do {
-            allTracks = try environment.libraryDatabase.allTracks()
-        } catch {
-            AppLog.error(self, "reloadTracks failed: \(error)")
-            allTracks = []
-        }
-        applySort()
-        tracksByID = Dictionary(uniqueKeysWithValues: allTracks.map { ($0.trackID, $0) })
-
-        if isSearchActive {
-            handleSearchQueryChange(currentQuery, debounce: false, animatingDifferences: animatingDifferences)
-        } else {
-            applySongsSnapshot(animatingDifferences: animatingDifferences)
+        tracksNeedReload = false
+        tracksLoadToken += 1
+        let token = tracksLoadToken
+        let loadSort = sortOption
+        let lastPlayed = loadSort == .recentlyPlayed ? environment.playHistoryStore.trackLastPlayedDates() : [:]
+        let scope: LibrarySongScope = artist.map { .artist(key: $0.key) } ?? .all
+        let databaseManager = environment.databaseManager
+        Task { [weak self] in
+            let loaded: LibraryList<LibrarySongRow>
+            do {
+                loaded = try await databaseManager.read { manager in
+                    try LibrarySortOrder.loadSongs(
+                        from: manager,
+                        by: loadSort,
+                        scope: scope,
+                        trackLastPlayedDates: lastPlayed,
+                    )
+                }
+            } catch {
+                AppLog.error("SongsViewController", "reloadTracks failed, keeping the current list: \(error)")
+                self?.tracksNeedReload = true
+                return
+            }
+            guard let self, token == tracksLoadToken else { return }
+            applyLoadedTracks(loaded, sortedBy: loadSort, animatingDifferences: animatingDifferences)
         }
     }
 
-    func applySongsSnapshot(animatingDifferences: Bool? = nil) {
+    private func applyLoadedTracks(
+        _ loaded: LibraryList<LibrarySongRow>,
+        sortedBy loadSort: SongSortOption,
+        animatingDifferences: Bool?,
+    ) {
+        // The sort changed while reading: read again in the new order.
+        guard loadSort == sortOption else {
+            reloadTracks(animatingDifferences: animatingDifferences)
+            return
+        }
+        let isNewOrder = shownSortOption != nil && shownSortOption != loadSort
+        shownSortOption = loadSort
+        allSongs = loaded.rows
+        letterSections = loaded.sections
+        songsByID = Dictionary(allSongs.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
+
+        applySongsSnapshot(isNewOrder: isNewOrder, animatingDifferences: animatingDifferences)
+    }
+
+    func applySongsSnapshot(isNewOrder: Bool = false, animatingDifferences: Bool? = nil) {
         applyListSnapshot(
-            section: .items,
-            items: allTracks.map { .primary($0.trackID) },
+            items: allSongs.map { .primary($0.trackID) },
+            letterSections: letterSections,
+            isNewOrder: isNewOrder,
             animatingDifferences: animatingDifferences,
         )
     }
 
-    func applySort() {
-        let lastPlayed = sortOption == .recentlyPlayed ? environment.playHistoryStore.trackLastPlayedDates() : [:]
-        allTracks = LibrarySortOrder.sortedTracks(allTracks, by: sortOption, trackLastPlayedDates: lastPlayed)
-    }
-
     func sortTracks(by option: SongSortOption) {
         sortOption = option
-        AppPreferences.setStoredSortOption(option, forKey: AppPreferences.songsSortOptionKey)
-        applySort()
-        applySongsSnapshot()
+        if artist == nil {
+            AppPreferences.setStoredSortOption(option, forKey: AppPreferences.songsSortOptionKey)
+        }
+        reloadTracks()
         updateNavigationItems()
     }
 
@@ -219,8 +235,7 @@ final class SongsViewController: LibraryListViewController {
     }
 
     func visiblePlaybackTracks() -> [PlaybackTrack] {
-        let tracks = isSearchActive ? filteredTracks : allTracks
-        return tracks.map { $0.playbackTrack(paths: environment.paths) }
+        allSongs.map { $0.playbackTrack(paths: environment.paths) }
     }
 }
 
@@ -230,7 +245,7 @@ nonisolated extension LibrarySongSortOption: LibrarySortOptionDisplayable {
         case .title: String(localized: "Sort by Title")
         case .artist: String(localized: "Sort by Artist")
         case .album: String(localized: "Sort by Album")
-        case .recentlyModified: String(localized: "Sort by Recently Modified")
+        case .recentlyAdded: String(localized: "Sort by Recently Added")
         case .recentlyPlayed: String(localized: "Sort by Recently Played")
         case .duration: String(localized: "Sort by Duration")
         }
@@ -241,7 +256,7 @@ nonisolated extension LibrarySongSortOption: LibrarySortOptionDisplayable {
         case .title: "textformat"
         case .artist: "person"
         case .album: "square.stack"
-        case .recentlyModified: "clock"
+        case .recentlyAdded: "clock"
         case .recentlyPlayed: "clock.arrow.circlepath"
         case .duration: "timer"
         }

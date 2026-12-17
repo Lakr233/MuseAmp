@@ -13,6 +13,7 @@ final class NowPlayingQueueHeaderCell: TableBaseCell {
     private enum Palette {
         static let activeForeground = UIColor.white
         static let inactiveForeground = UIColor.white.withAlphaComponent(0.58)
+        static let disabledForeground = UIColor.white.withAlphaComponent(0.25)
         static let activeBackground = UIColor.white.withAlphaComponent(0.18)
         static let inactiveBackground = UIColor.white.withAlphaComponent(0.05)
         static let activeBorder = UIColor.white.withAlphaComponent(0.32)
@@ -147,6 +148,10 @@ final class NowPlayingQueueHeaderCell: TableBaseCell {
                 weight: isActive ? .bold : .semibold,
             ),
         )
+        // UIKit's disabled color is dark and disappears on the artwork background.
+        configuration.imageColorTransformer = UIConfigurationColorTransformer { [weak button] color in
+            button?.isEnabled == false ? Palette.disabledForeground : color
+        }
         configuration.contentInsets = .zero
         configuration.background.cornerRadius = 12
         configuration.background.backgroundColor = isActive ? Palette.activeBackground : Palette.inactiveBackground

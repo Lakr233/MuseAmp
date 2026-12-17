@@ -97,6 +97,10 @@ struct NowPlayingQueueSnapshot: Equatable {
             }
         }
 
+        // Shuffle reorders only the songs still to come, and a single one has
+        // no other order.
+        let upcomingCount = playerIndex.map { queue.count - $0 - 1 } ?? 0
+
         return NowPlayingQueueSnapshot(
             historyItems: Array(allHistory.suffix(historyLimit)),
             upcomingItems: Array(allQueue.prefix(queueLimit)),
@@ -104,7 +108,7 @@ struct NowPlayingQueueSnapshot: Equatable {
                 title: title,
                 repeatMode: repeatMode,
                 isShuffleFeedbackActive: isShuffleFeedbackActive,
-                isShuffleEnabled: queue.count > 1,
+                isShuffleEnabled: upcomingCount > 1,
             ),
             footerContent: makeFooterContent(
                 queue: queue,

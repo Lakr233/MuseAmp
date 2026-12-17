@@ -70,6 +70,11 @@ final class DownloadsViewController: UIViewController {
             LibraryUI.reconfigureAllItems(in: self?.diffableDataSource)
         }
     }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        tableView.updateSoftEdgeClearance(in: self)
+    }
 }
 
 private extension DownloadsViewController {
@@ -88,6 +93,7 @@ private extension DownloadsViewController {
         view.addSubview(emptyStateView)
         emptyStateView.snp.makeConstraints { make in
             make.center.equalTo(view.safeAreaLayoutGuide)
+            make.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(InterfaceStyle.Spacing.large)
         }
     }
 
@@ -342,6 +348,13 @@ extension DownloadsViewController: UITableViewDelegate {
                     showInAlbum: { [weak self] in
                         self?.openAlbum(for: task)
                     },
+                    goToArtist: ArtistMenuProvider.goToArtist(
+                        forTrackID: task.trackID,
+                        artistName: task.artistName,
+                        environment: environment,
+                    ) { [weak self] artist in
+                        self?.menus.navigator.open(.artist(artist))
+                    },
                     primaryActions: primaryActions,
                     destructiveActions: [cancelAction],
                 ),
@@ -405,6 +418,6 @@ extension DownloadsViewController: UITableViewDelegate {
     }
 
     private func openAlbum(for task: ActiveDownloadTask) {
-        menus.albumNavigation.pushAlbumDetail(songID: task.trackID, albumID: task.albumID, albumName: task.albumName ?? "", artistName: task.artistName)
+        menus.navigator.open(.album(AlbumReference(downloadTask: task)))
     }
 }

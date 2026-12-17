@@ -53,14 +53,38 @@ struct PlaybackQueueTests {
         #expect(queue.history == [items[0]])
     }
 
-    @Test func `advance when exhausted and repeat off returns nil`() {
+    @Test(arguments: [RepeatMode.off, .track])
+    func `advance when exhausted returns nil and leaves the queue unchanged`(mode: RepeatMode) {
         var queue = PlaybackQueue()
-        let items = Self.makeItems(2)
-        queue.load(items: items, startIndex: 0, shuffle: false)
+        let items = Self.makeItems(3)
+        queue.load(items: items, startIndex: 1, shuffle: false)
+        queue.repeatMode = mode
+        _ = queue.advance() // items[2]
 
-        _ = queue.advance() // items[1]
         let result = queue.advance() // exhausted
+
         #expect(result == nil)
+        #expect(queue.currentIndex == 2)
+        #expect(queue.nowPlaying == items[2])
+        #expect(queue.history == [items[1]])
+        #expect(queue.upcoming.isEmpty)
+    }
+
+    @Test func `advance with wrapsAtEnd starts over from the first item`() {
+        var queue = PlaybackQueue()
+        let items = Self.makeItems(3)
+        queue.load(items: items, startIndex: 0, shuffle: false)
+        queue.repeatMode = .track
+        _ = queue.advance()
+        _ = queue.advance()
+
+        let result = queue.advance(wrapsAtEnd: true)
+
+        #expect(result == items[0])
+        #expect(queue.nowPlaying == items[0])
+        #expect(queue.history.isEmpty)
+        #expect(queue.upcoming == [items[1], items[2]])
+        #expect(queue.repeatMode == .track)
     }
 
     @Test func `advance when exhausted and repeat queue recycles to start`() {
@@ -177,6 +201,53 @@ struct PlaybackQueueTests {
 
         let removed = queue.remove(id: "track-0")
         #expect(removed == nil) // can't remove currently playing
+    }
+
+    @Test func `remove all matching drops played, upcoming and passed-over items but keeps the current one`() {
+        var queue = PlaybackQueue()
+        let items = Self.makeItems(5)
+        queue.load(items: items, startIndex: 2, shuffle: false)
+        _ = queue.advance() // current items[3], history [items[2]], items[0...1] passed over
+
+        let doomed: Set = ["track-0", "track-2", "track-3", "track-4"]
+        let removed = queue.removeAll { doomed.contains($0.id) }
+
+        #expect(Set(removed.map(\.id)) == ["track-0", "track-2", "track-4"])
+        #expect(queue.nowPlaying == items[3])
+        #expect(queue.history.isEmpty)
+        #expect(queue.upcoming.isEmpty)
+        #expect(queue.items == [items[1], items[3]])
+    }
+
+    @Test func `remove all matching keeps a shuffled queue pointing at the current item`() {
+        var queue = PlaybackQueue()
+        let items = Self.makeItems(6)
+        queue.load(items: items, startIndex: 0, shuffle: true)
+        _ = queue.advance()
+        _ = queue.advance()
+        let current = queue.nowPlaying
+        let played = queue.history
+
+        queue.removeAll { $0.id == played[0].id || $0.id == "track-5" }
+
+        #expect(queue.nowPlaying == current)
+        #expect(queue.history == Array(played.dropFirst()).filter { $0.id != "track-5" })
+        #expect(!queue.items.contains { $0.id == played[0].id })
+    }
+
+    @Test func `can advance to another item honours repeat and passed-over items`() {
+        var queue = PlaybackQueue()
+        queue.load(items: Self.makeItems(3), startIndex: 2, shuffle: false)
+
+        #expect(queue.canAdvanceToAnotherItem(wrapsAtEnd: false) == false)
+        #expect(queue.canAdvanceToAnotherItem(wrapsAtEnd: true))
+        queue.repeatMode = .queue
+        #expect(queue.canAdvanceToAnotherItem(wrapsAtEnd: false))
+
+        var single = PlaybackQueue()
+        single.load(items: Self.makeItems(1), startIndex: 0, shuffle: false)
+        single.repeatMode = .queue
+        #expect(single.canAdvanceToAnotherItem(wrapsAtEnd: true) == false)
     }
 
     @Test func `clear upcoming empties only upcoming`() {

@@ -7,13 +7,6 @@
 
 import Foundation
 
-public struct LibrarySummary: Sendable, Codable, Hashable {
-    public let trackCount: Int
-    public let albumCount: Int
-    public let totalSizeBytes: Int64
-    public let totalDurationSeconds: Double
-}
-
 /// A file the rebuild identified as invalid or unreadable, enriched with the
 /// indexed metadata that was available before the row was dropped so the app
 /// can show the user which songs were affected.
@@ -67,6 +60,20 @@ public struct AlbumGroup: Sendable, Codable, Hashable, Identifiable {
     public let artworkTrackID: String?
     public let totalDurationSeconds: Double
     public let latestModifiedAt: Date?
+    /// From the browse index; nil when the album came from the slower path.
+    public let year: Int?
+    public let genreName: String?
+    /// Newest `createdAt` of its tracks.
+    public let latestAddedAt: Date?
+    public let totalSizeBytes: Int64?
+    /// Named, compilation (no single album artist) or unknown.
+    public let artistKind: ArtistKind?
+    /// Owners from its album-artist credit: role main, then also-on.
+    public let owners: [ArtistCredit]?
+
+    public var isCompilation: Bool {
+        artistKind == .compilation
+    }
 
     public init(
         albumID: String,
@@ -77,6 +84,12 @@ public struct AlbumGroup: Sendable, Codable, Hashable, Identifiable {
         artworkTrackID: String? = nil,
         totalDurationSeconds: Double,
         latestModifiedAt: Date? = nil,
+        year: Int? = nil,
+        genreName: String? = nil,
+        latestAddedAt: Date? = nil,
+        totalSizeBytes: Int64? = nil,
+        artistKind: ArtistKind? = nil,
+        owners: [ArtistCredit]? = nil,
     ) {
         self.albumID = albumID
         self.albumTitle = albumTitle
@@ -86,5 +99,36 @@ public struct AlbumGroup: Sendable, Codable, Hashable, Identifiable {
         self.artworkTrackID = artworkTrackID
         self.totalDurationSeconds = totalDurationSeconds
         self.latestModifiedAt = latestModifiedAt
+        self.year = year
+        self.genreName = genreName
+        self.latestAddedAt = latestAddedAt
+        self.totalSizeBytes = totalSizeBytes
+        self.artistKind = artistKind
+        self.owners = owners
+    }
+}
+
+extension AlbumGroup {
+    /// Builds an album from its tracks (all with the same album ID). The
+    /// cover comes from a track whose artwork cache exists on disk, else from
+    /// one that claims embedded artwork: after merging new songs into an
+    /// album, a freshly imported cover must win over tracks that claim
+    /// embedded artwork but have no usable file.
+    static func make(fromTracks tracks: [AudioTrackRecord], artworkFileExists: (String) -> Bool) -> AlbumGroup? {
+        guard let first = tracks.first else {
+            return nil
+        }
+        let artworkTrackID = tracks.first(where: { artworkFileExists($0.trackID) })?.trackID
+            ?? tracks.first(where: \.hasEmbeddedArtwork)?.trackID
+        return AlbumGroup(
+            albumID: first.albumID,
+            albumTitle: first.albumTitle,
+            artistName: AlbumArtistResolver.albumArtistName(for: tracks) ?? first.artistName,
+            albumArtistName: AlbumArtistResolver.taggedAlbumArtistName(for: tracks),
+            trackCount: tracks.count,
+            artworkTrackID: artworkTrackID,
+            totalDurationSeconds: tracks.reduce(0) { $0 + $1.durationSeconds },
+            latestModifiedAt: tracks.map(\.updatedAt).max(),
+        )
     }
 }

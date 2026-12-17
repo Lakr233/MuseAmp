@@ -9,10 +9,16 @@ import MuseAmpDatabaseKit
 import UIKit
 
 extension PlaylistDetailViewController {
-    func updateOptionsMenu() {
+    /// The menu is built each time it opens. Replacing the button whenever
+    /// the playlist changed would close a menu that is open.
+    func configureOptionsMenu() {
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "ellipsis.circle"),
-            menu: buildOptionsMenu(),
+            menu: UIMenu(children: [
+                UIDeferredMenuElement.uncached { [weak self] completion in
+                    completion(self?.buildOptionsMenu().children ?? [])
+                },
+            ]),
         )
     }
 
@@ -78,7 +84,6 @@ extension PlaylistDetailViewController {
             ) { [weak self] _ in
                 guard let self else { return }
                 setEditing(!isEditing, animated: true)
-                updateOptionsMenu()
             },
         ]
         if store.duplicateSongCount(in: playlistID) > 0 {
@@ -97,7 +102,7 @@ extension PlaylistDetailViewController {
     }
 
     func buildCoverMenu() -> UIMenu {
-        let canPreviewCover = playlist.map { $0.coverImageData != nil || !$0.songs.isEmpty } ?? false
+        let canPreviewCover = headerArtworkImage != nil
         let canRegenerateCover = playlist.map { $0.coverImageData == nil && !$0.songs.isEmpty } ?? false
 
         var children: [UIMenuElement] = [
@@ -154,7 +159,7 @@ extension PlaylistDetailViewController {
         Task { @MainActor [weak self, playlist] in
             guard let self else { return }
             let image = await generatedCoverImage(for: playlist, sideLength: 1200)
-            guard !Task.isCancelled, playlistID == playlist.id else { return }
+            guard !Task.isCancelled, let image else { return }
             coverPreviewPresenter.present(image: image, fileName: "\(playlist.name) Cover")
         }
     }

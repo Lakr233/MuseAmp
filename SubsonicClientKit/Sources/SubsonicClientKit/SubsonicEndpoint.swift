@@ -40,7 +40,11 @@ struct SubsonicAuthorization: Sendable {
 enum SubsonicEndpoint: Sendable {
     case ping
     case search(query: String, type: SearchType, limit: Int, offset: Int)
+    /// One `search3` request for songs, albums and artists together. A zero
+    /// count leaves that type out.
+    case searchCatalog(query: String, songs: SearchPageWindow, albums: SearchPageWindow, artists: SearchPageWindow)
     case album(id: String)
+    case artist(id: String)
     case song(id: String)
     case lyrics(id: String)
     case stream(id: String)
@@ -55,8 +59,12 @@ enum SubsonicEndpoint: Sendable {
             "ping"
         case let .search(query, type, limit, offset):
             "search:\(type.rawValue):\(query):\(limit):\(offset)"
+        case let .searchCatalog(query, songs, albums, artists):
+            "search-catalog:\(query):\(songs.count):\(songs.offset):\(albums.count):\(albums.offset):\(artists.count):\(artists.offset)"
         case let .album(id):
             "album:\(id)"
+        case let .artist(id):
+            "artist:\(id)"
         case let .song(id):
             "song:\(id)"
         case let .lyrics(id):
@@ -94,10 +102,12 @@ private extension SubsonicEndpoint {
         switch self {
         case .ping:
             "ping"
-        case .search:
+        case .search, .searchCatalog:
             "search3"
         case .album:
             "getAlbum"
+        case .artist:
+            "getArtist"
         case .song:
             "getSong"
         case .lyrics:
@@ -137,7 +147,17 @@ private extension SubsonicEndpoint {
             ] + [SearchType.song, .album, .artist]
                 .filter { $0 != type }
                 .map { URLQueryItem(name: "\($0.rawValue)Count", value: "0") }
-        case let .album(id), let .song(id), let .lyrics(id), let .stream(id), let .coverArt(id):
+        case let .searchCatalog(query, songs, albums, artists):
+            [
+                URLQueryItem(name: "query", value: query),
+                URLQueryItem(name: "songCount", value: "\(songs.count)"),
+                URLQueryItem(name: "songOffset", value: "\(songs.offset)"),
+                URLQueryItem(name: "albumCount", value: "\(albums.count)"),
+                URLQueryItem(name: "albumOffset", value: "\(albums.offset)"),
+                URLQueryItem(name: "artistCount", value: "\(artists.count)"),
+                URLQueryItem(name: "artistOffset", value: "\(artists.offset)"),
+            ]
+        case let .album(id), let .artist(id), let .song(id), let .lyrics(id), let .stream(id), let .coverArt(id):
             [URLQueryItem(name: "id", value: id)]
         }
     }

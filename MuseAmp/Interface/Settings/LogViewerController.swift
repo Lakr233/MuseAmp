@@ -109,6 +109,11 @@ final class LogViewerController: UIViewController, UISearchResultsUpdating {
         applyFilters()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        tableView.updateSoftEdgeClearance(in: self)
+    }
+
     func updateSearchResults(for _: UISearchController) {
         applySearchAndSnapshot()
     }

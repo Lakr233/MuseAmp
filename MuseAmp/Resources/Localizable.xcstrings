@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%1$lld of %2$lld downloaded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载 %1$lld 首，共 %2$lld 首"
+          }
+        }
+      }
+    },
     "%1$lld of %2$lld songs could not be prepared and were excluded from this transfer." : {
       "localizations" : {
         "en" : {
@@ -113,22 +129,6 @@
         }
       }
     },
-    "%@, %lld minutes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, %lld minutes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@，%lld 分钟"
-          }
-        }
-      }
-    },
     "%d songs were not found in your library." : {
       "localizations" : {
         "en" : {
@@ -177,6 +177,22 @@
         }
       }
     },
+    "%lld albums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld albums"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 张专辑"
+          }
+        }
+      }
+    },
     "%lld already downloaded" : {
       "localizations" : {
         "en" : {
@@ -189,6 +205,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已下载 %lld 首"
+          }
+        }
+      }
+    },
+    "%lld downloads in progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld downloads in progress"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 %lld 首"
           }
         }
       }
@@ -305,6 +337,22 @@
         }
       }
     },
+    "%lld results" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld results"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个结果"
+          }
+        }
+      }
+    },
     "%lld song(s) imported." : {
       "localizations" : {
         "en" : {
@@ -333,22 +381,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 首歌曲"
-          }
-        }
-      }
-    },
-    "%lld songs, %lld minutes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld songs, %lld minutes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 首歌曲，%lld 分钟"
           }
         }
       }
@@ -397,6 +429,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "……还有 %lld 项"
+          }
+        }
+      }
+    },
+    "1 album" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 张专辑"
+          }
+        }
+      }
+    },
+    "1 download in progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 download in progress"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 1 首"
+          }
+        }
+      }
+    },
+    "1 result" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 result"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个结果"
           }
         }
       }
@@ -609,6 +689,22 @@
         }
       }
     },
+    "Album Not Found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Album Not Found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到专辑"
+          }
+        }
+      }
+    },
     "Albums" : {
       "localizations" : {
         "en" : {
@@ -625,6 +721,22 @@
         }
       }
     },
+    "Albums on Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Albums on Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上的专辑"
+          }
+        }
+      }
+    },
     "Albums you save will appear here" : {
       "localizations" : {
         "en" : {
@@ -637,6 +749,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存的专辑会显示在这里"
+          }
+        }
+      }
+    },
+    "All" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部"
           }
         }
       }
@@ -865,6 +993,22 @@
         }
       }
     },
+    "Appears On" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appears On"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参与作品"
+          }
+        }
+      }
+    },
     "Apple Music Access Denied" : {
       "localizations" : {
         "en" : {
@@ -1057,6 +1201,22 @@
         }
       }
     },
+    "Artist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "艺人"
+          }
+        }
+      }
+    },
     "Artist Name" : {
       "localizations" : {
         "en" : {
@@ -1085,6 +1245,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "艺人名称"
+          }
+        }
+      }
+    },
+    "Artist Not Found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artist Not Found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到艺人"
+          }
+        }
+      }
+    },
+    "Artists" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artists"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "艺人"
+          }
+        }
+      }
+    },
+    "Artists on Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artists on Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上的艺人"
+          }
+        }
+      }
+    },
+    "Artists will appear here when you add music to your library" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artists will appear here when you add music to your library"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将音乐添加到资料库后，艺人会显示在这里"
           }
         }
       }
@@ -1245,6 +1469,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要相机权限"
+          }
+        }
+      }
+    },
+    "Can't Reach Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't Reach Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务器"
           }
         }
       }
@@ -1565,6 +1805,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接"
+          }
+        }
+      }
+    },
+    "Connect a server in Settings to see this album." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a server in Settings to see this album."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在设置中连接服务器后即可查看此专辑。"
+          }
+        }
+      }
+    },
+    "Connect a server in Settings to see this artist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a server in Settings to see this artist."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在设置中连接服务器后即可查看此艺人。"
           }
         }
       }
@@ -1905,6 +2177,38 @@
         }
       }
     },
+    "Delete \"%@\" and its %lld songs? This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete \"%@\" and its %lld songs? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除“%@”及其 %lld 首歌曲吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
+    "Delete \"%@\" and its song? This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete \"%@\" and its song? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除“%@”及其歌曲吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
     "Delete \"%@\" from your saved songs? This cannot be undone." : {
       "localizations" : {
         "en" : {
@@ -1933,6 +2237,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要删除“%@”吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
+    "Delete %lld selected albums and all their songs? This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %lld selected albums and all their songs? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除选取的 %lld 张专辑及其所有歌曲吗？此操作不可撤销。"
           }
         }
       }
@@ -1975,6 +2295,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete Album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除专辑"
+          }
+        }
+      }
+    },
+    "Delete Albums" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Albums"
           }
         },
         "zh-Hans" : {
@@ -2145,6 +2481,22 @@
         }
       }
     },
+    "Disc %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disc %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "光盘 %lld"
+          }
+        }
+      }
+    },
     "Dolby Atmos" : {
       "localizations" : {
         "en" : {
@@ -2189,6 +2541,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载"
+          }
+        }
+      }
+    },
+    "Download %lld More" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download %lld More"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载其余 %lld 首"
           }
         }
       }
@@ -2801,6 +3169,22 @@
         }
       }
     },
+    "Find songs, albums, artists, playlists, and lyrics" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find songs, albums, artists, playlists, and lyrics"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查找歌曲、专辑、艺人、歌单和歌词"
+          }
+        }
+      }
+    },
     "Force-rescan all local audio files, re-extract artwork, and repair database mismatches." : {
       "localizations" : {
         "en" : {
@@ -2813,6 +3197,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "强制重新扫描所有本地音频文件、重新提取封面并修复数据库不匹配。"
+          }
+        }
+      }
+    },
+    "Go to Artist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Artist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往艺人"
           }
         }
       }
@@ -3601,6 +4001,22 @@
         }
       }
     },
+    "Make sure your server is running and available on this network." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make sure your server is running and available on this network."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请确认服务器正在运行，且可通过当前网络访问。"
+          }
+        }
+      }
+    },
     "Manual Connection" : {
       "localizations" : {
         "en" : {
@@ -3955,6 +4371,22 @@
         }
       }
     },
+    "No Artists Yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Artists Yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里还没有艺人"
+          }
+        }
+      }
+    },
     "No Endpoint" : {
       "localizations" : {
         "en" : {
@@ -4047,6 +4479,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未选择"
+          }
+        }
+      }
+    },
+    "No Server Connected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Server Connected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未连接服务器"
           }
         }
       }
@@ -4291,6 +4739,22 @@
         }
       }
     },
+    "Not downloaded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未下载"
+          }
+        }
+      }
+    },
     "Nothing Playing" : {
       "localizations" : {
         "en" : {
@@ -4415,6 +4879,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开专辑"
+          }
+        }
+      }
+    },
+    "Open Artist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Artist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开艺人"
           }
         }
       }
@@ -4959,6 +5439,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在准备"
+          }
+        }
+      }
+    },
+    "Preparing Lyrics…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing Lyrics…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备歌词…"
           }
         }
       }
@@ -6147,50 +6643,18 @@
         }
       }
     },
-    "Search Local Library" : {
+    "Search Your Music" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search Local Library"
+            "value" : "Search Your Music"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索本地资料库"
-          }
-        }
-      }
-    },
-    "Search Local Playlists" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search Local Playlists"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索本地歌单"
-          }
-        }
-      }
-    },
-    "Search Local Songs" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search Local Songs"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索本地歌曲"
+            "value" : "搜索你的音乐"
           }
         }
       }
@@ -6223,6 +6687,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索日志…"
+          }
+        }
+      }
+    },
+    "Searching Server…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching Server…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在服务器上搜索…"
           }
         }
       }
@@ -6691,6 +7171,54 @@
         }
       }
     },
+    "Show %lld More Lines" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld More Lines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再显示 %lld 行"
+          }
+        }
+      }
+    },
+    "Show 1 More Line" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show 1 More Line"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再显示 1 行"
+          }
+        }
+      }
+    },
+    "Show All" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部"
+          }
+        }
+      }
+    },
     "Show Cover" : {
       "localizations" : {
         "en" : {
@@ -6719,22 +7247,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示歌词"
-          }
-        }
-      }
-    },
-    "Show More" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show More"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示更多"
           }
         }
       }
@@ -6963,6 +7475,22 @@
         }
       }
     },
+    "Songs on Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Songs on Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上的歌曲"
+          }
+        }
+      }
+    },
     "Songs that were added to your library successfully." : {
       "localizations" : {
         "en" : {
@@ -7011,18 +7539,18 @@
         }
       }
     },
-    "Songs, Albums, Lyrics" : {
+    "Songs, Albums, Artists, Lyrics" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Songs, Albums, Lyrics"
+            "value" : "Songs, Albums, Artists, Lyrics"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "歌曲、专辑、歌词"
+            "value" : "歌曲、专辑、艺人、歌词"
           }
         }
       }
@@ -7119,6 +7647,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按名称排序"
+          }
+        }
+      }
+    },
+    "Sort by Recently Added" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort by Recently Added"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按最近添加排序"
           }
         }
       }
@@ -8019,6 +8563,22 @@
         }
       }
     },
+    "This album is no longer on your server." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This album is no longer on your server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上已没有此专辑。"
+          }
+        }
+      }
+    },
     "This album still has %lld songs that are not downloaded. Download all songs before playing." : {
       "localizations" : {
         "en" : {
@@ -8031,6 +8591,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此专辑仍有 %lld 首歌曲未下载。请先下载所有歌曲再播放。"
+          }
+        }
+      }
+    },
+    "This album will load when you're back online." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This album will load when you're back online."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复联网后将自动载入此专辑。"
+          }
+        }
+      }
+    },
+    "This artist is no longer on your server." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This artist is no longer on your server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上已没有此艺人。"
+          }
+        }
+      }
+    },
+    "This artist will load when you're back online." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This artist will load when you're back online."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复联网后将自动载入此艺人。"
           }
         }
       }
@@ -8319,6 +8927,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "传输中"
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
           }
         }
       }
@@ -8815,6 +9439,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在把已下载完成的歌曲写入本地资料库数据库。"
+          }
+        }
+      }
+    },
+    "You're Offline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're Offline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前未联网"
           }
         }
       }

@@ -23,7 +23,7 @@ final class AudioImportPresenter: NSObject {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .folder])
         picker.allowsMultipleSelection = true
         picker.delegate = self
-        viewController.present(picker, animated: true)
+        viewController.presentOnTop(picker, animated: true)
     }
 
     static func presentImport(

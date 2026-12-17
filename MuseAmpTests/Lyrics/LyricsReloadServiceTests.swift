@@ -4,7 +4,7 @@ import MuseAmpDatabaseKit
 import Testing
 import UIKit
 
-@Suite(.serialized)
+@Suite(.serialized, .longExportTimeout)
 struct LyricsReloadServiceTests {
     private func makeAPIClient() throws -> APIClient {
         try APIClient(baseURL: #require(URL(string: "https://example.com")))

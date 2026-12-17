@@ -24,14 +24,34 @@ extension SongLibraryViewController {
     func deleteSelectedTapped() {
         let albumsToDelete = selectedAlbums()
         guard !albumsToDelete.isEmpty else { return }
-        deleteAlbums(albumsToDelete)
-        reloadAlbums()
-        setEditing(false, animated: true)
+        confirmDeleteAlbums(albumsToDelete) { [weak self] in
+            self?.setEditing(false, animated: true)
+        }
     }
 
-    func deleteAlbum(_ album: AlbumGroup) {
-        deleteAlbums([album])
-        reloadAlbums()
+    func confirmDeleteAlbums(_ albumsToDelete: [AlbumGroup], onDeleted: @escaping () -> Void = {}) {
+        guard let album = albumsToDelete.first else { return }
+
+        let isSingleAlbum = albumsToDelete.count == 1
+        let message = if !isSingleAlbum {
+            String(localized: "Delete \(albumsToDelete.count) selected albums and all their songs? This cannot be undone.")
+        } else if album.trackCount == 1 {
+            String(localized: "Delete \"\(album.albumTitle)\" and its song? This cannot be undone.")
+        } else {
+            String(localized: "Delete \"\(album.albumTitle)\" and its \(album.trackCount) songs? This cannot be undone.")
+        }
+
+        ConfirmationAlertPresenter.present(
+            on: self,
+            title: isSingleAlbum ? String(localized: "Delete Album") : String(localized: "Delete Albums"),
+            message: message,
+            confirmTitle: isSingleAlbum ? String(localized: "Delete Album") : String(localized: "Delete"),
+        ) { [weak self] in
+            guard let self else { return }
+            deleteAlbums(albumsToDelete)
+            reloadAlbums()
+            onDeleted()
+        }
     }
 
     func deleteAlbums(_ albumsToDelete: [AlbumGroup]) {
@@ -47,9 +67,7 @@ extension SongLibraryViewController {
     func sortAlbums(by option: SortOption) {
         sortOption = option
         AppPreferences.setStoredSortOption(option, forKey: AppPreferences.libraryAlbumSortOptionKey)
-        applySort()
-        albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
-        applyAlbumsSnapshot()
+        reloadAlbums()
         updateNavigationItems()
     }
 

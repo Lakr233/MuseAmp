@@ -22,6 +22,12 @@ public struct ImportedTrackMetadata: Sendable, Codable, Hashable {
     public let releaseDate: String?
     public let lyrics: String?
     public let sourceKind: TrackSourceKind
+    /// Main performers as the source lists them (the server's `artists[]`,
+    /// a multi-value tag), in order. Nil: the source has no list, so the
+    /// stored list (if any) is kept and the text is parsed.
+    public let artistCredits: [String]?
+    /// The same for the album artist (the server's `albumArtists[]`).
+    public let albumArtistCredits: [String]?
 
     public init(
         trackID: String,
@@ -38,6 +44,8 @@ public struct ImportedTrackMetadata: Sendable, Codable, Hashable {
         releaseDate: String? = nil,
         lyrics: String? = nil,
         sourceKind: TrackSourceKind,
+        artistCredits: [String]? = nil,
+        albumArtistCredits: [String]? = nil,
     ) {
         self.trackID = trackID
         self.albumID = albumID
@@ -53,5 +61,7 @@ public struct ImportedTrackMetadata: Sendable, Codable, Hashable {
         self.releaseDate = releaseDate
         self.lyrics = lyrics
         self.sourceKind = sourceKind
+        self.artistCredits = artistCredits
+        self.albumArtistCredits = albumArtistCredits
     }
 }

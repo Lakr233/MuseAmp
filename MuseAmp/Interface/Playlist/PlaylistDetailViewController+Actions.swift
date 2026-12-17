@@ -40,8 +40,10 @@ extension PlaylistDetailViewController {
             on: self,
             title: String(localized: "Refreshing"),
             message: String(localized: "Fetching latest song data..."),
-            action: { [store, playlistID, apiClient = environment.apiClient] in
-                await store.refreshSongs(in: playlistID, using: apiClient)
+            action: { [store, playlistID, resolver = environment.libraryResolver] in
+                await store.refreshSongs(in: playlistID) { ids in
+                    await resolver.refreshSongs(ids: ids)
+                }
             },
             onSuccess: { [weak self] updated in
                 guard let self else { return }
@@ -57,11 +59,14 @@ extension PlaylistDetailViewController {
             AppLog.warning(self, "downloadAllSongs missing playlist playlistID=\(playlistID)")
             return
         }
+        await downloadSongs(playlist.songs)
+    }
 
+    func downloadSongs(_ entries: [PlaylistEntry]) async {
         let apiClient = environment.apiClient
         let apiBaseURL = apiClient.baseURL
         let requests = await withTaskGroup(of: SongDownloadRequest.self) { group in
-            for entry in playlist.songs {
+            for entry in entries {
                 group.addTask {
                     let albumID = await self.resolvedAlbumID(for: entry, apiClient: apiClient)
                     return entry.downloadRequest(
@@ -78,28 +83,46 @@ extension PlaylistDetailViewController {
         }
 
         guard !requests.isEmpty else {
-            AppLog.warning(self, "downloadAllSongs no requests to submit playlistID=\(playlistID)")
+            AppLog.warning(self, "downloadSongs no requests to submit playlistID=\(playlistID)")
             return
         }
         let result = environment.downloadManager.submitRequests(requests)
-        AppLog.info(self, "downloadAllSongs submit result queued=\(result.queued) skipped=\(result.skipped) playlistID=\(playlistID)")
+        AppLog.info(self, "downloadSongs submit result queued=\(result.queued) skipped=\(result.skipped) playlistID=\(playlistID)")
         DownloadSubmissionFeedbackPresenter.present(result)
-        updateOptionsMenu()
     }
 
     func playSong(at index: Int) {
         guard let playlist,
               playlist.songs.indices.contains(index)
         else { return }
-        let track = playbackTrack(for: playlist.songs[index])
+        let entry = playlist.songs[index]
         let allTracks = playlistPlaybackTracks()
-        let startIndex = allTracks.firstIndex(of: track) ?? 0
-        Task { @MainActor in
-            await environment.playbackController.play(
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let didPlay = await environment.playbackController.play(
                 tracks: allTracks,
-                startAt: startIndex,
+                startAt: index,
                 source: .playlist(playlistID),
             )
+            if !didPlay {
+                presentDownloadSongAlert(for: entry)
+            }
+        }
+    }
+
+    /// Offered when the tapped song is not saved on this device: playback
+    /// never falls back to another song in the playlist.
+    func presentDownloadSongAlert(for entry: PlaylistEntry) {
+        AppLog.info(self, "presentDownloadSongAlert trackID=\(entry.trackID) playlistID=\(playlistID)")
+        ConfirmationAlertPresenter.present(
+            on: self,
+            title: String(localized: "Download"),
+            message: String(localized: "Download this song before playing."),
+            confirmTitle: String(localized: "Download"),
+        ) { [weak self] in
+            Task { @MainActor [weak self] in
+                await self?.downloadSongs([entry])
+            }
         }
     }
 
@@ -153,13 +176,9 @@ extension PlaylistDetailViewController {
     }
 
     func removeSongFromPlaylist(_ song: PlaylistEntry) {
-        guard let currentIndex = playlist?.songs.firstIndex(where: { $0.entryID == song.entryID }) else { return }
-        store.removeSong(at: currentIndex, from: playlistID)
-
-        var snapshot = dataSource.snapshot()
-        snapshot.deleteItems([.song(entryID: song.entryID, trackID: song.trackID)])
-        dataSource.apply(snapshot, animatingDifferences: true)
-        populateHeader()
+        guard playlist?.songs.contains(where: { $0.entryID == song.entryID }) == true else { return }
+        // The store's change notification updates the rows and the cover.
+        store.removeSong(entryID: song.entryID, from: playlistID)
     }
 
     func exportItem(for entry: PlaylistEntry) -> SongExportItem? {
@@ -173,15 +192,9 @@ extension PlaylistDetailViewController {
         )
     }
 
+    /// The resolver prefers the library's album for a downloaded song.
     func openAlbum(for entry: PlaylistEntry) {
-        let localTrack = environment.libraryDatabase.trackOrNil(byID: entry.trackID)
-        let albumID = localTrack.flatMap { $0.albumID.isKnownAlbumID ? $0.albumID : nil } ?? entry.albumID
-        menus.albumNavigation.pushAlbumDetail(
-            songID: entry.trackID,
-            albumID: albumID,
-            albumName: localTrack?.albumTitle.nilIfEmpty ?? entry.albumTitle ?? "",
-            artistName: localTrack?.artistName.nilIfEmpty ?? entry.artistName,
-        )
+        menus.navigator.open(.album(AlbumReference(entry: entry)))
     }
 
     func resolvedAlbumID(for entry: PlaylistEntry, apiClient: APIClient) async -> String? {
@@ -194,7 +207,7 @@ extension PlaylistDetailViewController {
         return resolved.relationships?.albums?.data.first?.id.nilIfEmpty
     }
 
-    func generatedCoverImage(for playlist: Playlist, sideLength: CGFloat, shuffled: Bool = false) async -> UIImage {
+    func generatedCoverImage(for playlist: Playlist, sideLength: CGFloat, shuffled: Bool = false) async -> UIImage? {
         await environment.playlistCoverArtworkCache.cachedOrRenderedImage(
             for: playlist,
             sideLength: sideLength,

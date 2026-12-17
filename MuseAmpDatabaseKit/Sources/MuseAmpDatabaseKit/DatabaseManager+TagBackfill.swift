@@ -76,10 +76,11 @@ public extension DatabaseManager {
         var pendingFills: [String: TrackTags] = [:]
         var pendingRepairs: [String: TrackNumberRepair] = [:]
         var updatedTrackIDs = Set<String>()
+        var touch = BrowseTouch()
 
         func flush() throws {
-            try indexStore.fillMissingTags(pendingFills)
-            try indexStore.repairNumbers(pendingRepairs)
+            try touch.formUnion(indexStore.fillMissingTags(pendingFills))
+            try touch.formUnion(indexStore.repairNumbers(pendingRepairs))
             updatedTrackIDs.formUnion(pendingFills.keys)
             updatedTrackIDs.formUnion(pendingRepairs.keys)
             pendingFills.removeAll()
@@ -114,7 +115,14 @@ public extension DatabaseManager {
             "DatabaseManager",
             "tag backfill finished candidates=\(candidates.count) updated=\(updatedTrackIDs.count)",
         )
+        recordBrowseTouch(touch)
         if !updatedTrackIDs.isEmpty {
+            let albumIDs = Set(candidates.lazy.filter { updatedTrackIDs.contains($0.trackID) }.map(\.albumID))
+            recordChange { change in
+                change.updateTracks(updatedTrackIDs)
+                change.albumIDs.formUnion(albumIDs)
+            }
+            flushChanges()
             let trackIDs = updatedTrackIDs.sorted()
             eventSubject.send(.tracksChanged(inserted: [], updated: trackIDs, deleted: []))
         }

@@ -6,7 +6,7 @@
 //
 
 import Foundation
-import MuseAmpDatabaseKit
+@testable import MuseAmpDatabaseKit
 
 actor InspectionProvider {
     private var failingTrackIDs: Set<String> = []
@@ -65,6 +65,7 @@ struct DatabaseIntegrityFixture {
     func makeManager(
         inspectAudioFile overrideInspectAudioFile: (@Sendable (URL) async throws -> AudioFileInspection)? =
             nil,
+        changeCoalescer: LibraryChangeCoalescer = LibraryChangeCoalescer(),
     ) async -> DatabaseManager {
         let provider = inspectionProvider
         let dependencies = RuntimeDependencies(
@@ -73,7 +74,12 @@ struct DatabaseIntegrityFixture {
                     try await provider.inspect(fileURL: fileURL)
                 },
         )
-        return DatabaseManager(baseDirectory: rootURL, dependencies: dependencies, logSink: nil)
+        return DatabaseManager(
+            baseDirectory: rootURL,
+            dependencies: dependencies,
+            logSink: nil,
+            changeCoalescer: changeCoalescer,
+        )
     }
 
     func setInspectionFailure(trackID: String, enabled: Bool) async {

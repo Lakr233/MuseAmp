@@ -50,10 +50,11 @@ final class ImageQuickLookPreviewPresenter: NSObject {
         image: UIImage,
         sourceURL: URL,
         from presentingViewController: UIViewController,
-        cache: LRUCache<URL, URL>,
+        cache: LRUCache<String, URL>,
     ) {
         let previewURL: URL
-        if let cached = cache.value(forKey: sourceURL),
+        let cacheKey = ArtworkImageSource.cacheKey(for: sourceURL)
+        if let cached = cache.value(forKey: cacheKey),
            FileManager.default.fileExists(atPath: cached.path)
         {
             previewURL = cached
@@ -65,7 +66,7 @@ final class ImageQuickLookPreviewPresenter: NSObject {
             ) else {
                 return
             }
-            cache.setValue(written, forKey: sourceURL)
+            cache.setValue(written, forKey: cacheKey)
             previewURL = written
         }
 
@@ -78,7 +79,7 @@ private extension ImageQuickLookPreviewPresenter {
         previewItemURL = url
         let previewController = QLPreviewController()
         previewController.dataSource = self
-        presentingViewController.present(previewController, animated: true)
+        presentingViewController.presentOnTop(previewController, animated: true)
     }
 
     func writePreviewFile(

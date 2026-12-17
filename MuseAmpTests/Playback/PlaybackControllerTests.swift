@@ -71,7 +71,7 @@ struct PlaybackControllerTests {
     }
 
     @Test
-    func `PlaybackController skips non-local tracks and starts next local track`() async throws {
+    func `PlaybackController without a chosen track skips non-local tracks and starts the first local one`() async throws {
         let sandbox = TestLibrarySandbox()
         let locations = LibraryPaths(baseDirectory: sandbox.baseDirectory)
         try locations.ensureDirectoriesExist()
@@ -97,12 +97,38 @@ struct PlaybackControllerTests {
             PlaybackTrack(id: "local-track", title: "Local Track", artistName: "Artist", localFileURL: localURL),
         ]
 
-        let started = await controller.play(tracks: tracks, startAt: 0, source: .playlist(UUID()))
+        let started = await controller.play(tracks: tracks, source: .playlist(UUID()))
 
         #expect(started == true)
         #expect(controller.snapshot.currentTrack?.id == "local-track")
         #expect(controller.snapshot.history.isEmpty)
         #expect(controller.snapshot.upcoming.isEmpty)
+    }
+
+    @Test
+    func `PlaybackController refuses a chosen track that is not downloaded and keeps what is playing`() async throws {
+        let harness = try await PlaybackHarness.playing()
+        let controller = harness.controller
+        let local = try makeSilentTracks(count: 1, in: harness.sandbox, prefix: "local")[0]
+        let tracks = [local, PlaybackTrack(id: "remote-track", title: "Remote Track", artistName: "Artist")]
+
+        #expect(await controller.play(tracks: tracks, startAt: 1, source: .playlist(UUID())) == false)
+        #expect(await controller.play(track: tracks[1], in: tracks, source: .playlist(UUID())) == false)
+        #expect(controller.latestSnapshot.currentTrack?.id == "track-0")
+        #expect(controller.latestSnapshot.queue.map(\.id) == ["track-0"])
+    }
+
+    @Test
+    func `PlaybackController plays a track missing from its list on its own`() async throws {
+        let harness = try PlaybackHarness()
+        let controller = harness.controller
+        controller.setUIPublishingSuspended(false)
+        let list = try makeSilentTracks(count: 1, in: harness.sandbox, prefix: "list")
+        let chosen = try makeSilentTracks(count: 1, in: harness.sandbox, prefix: "chosen")[0]
+
+        #expect(await controller.play(track: chosen, in: list, source: .library))
+        #expect(controller.latestSnapshot.currentTrack?.id == "chosen-0")
+        #expect(controller.latestSnapshot.queue.map(\.id) == ["chosen-0"])
     }
 
     @Test
@@ -203,6 +229,36 @@ struct PlaybackControllerTests {
             #expect(snapshots.count >= 1)
             #expect(snapshots.last?.upcoming.map(\.id) == ["base-priority", "base-two"])
         }
+    }
+
+    @Test
+    func `PlaybackController persists library paths of tracks without a file URL`() async throws {
+        let harness = try PlaybackHarness()
+        let controller = harness.controller
+        controller.setUIPublishingSuspended(false)
+        var ingested: [AudioTrackRecord] = []
+        for index in 0 ..< 3 {
+            let record = makeMockTrack(
+                trackID: "library-\(index)",
+                relativePath: "Artist/Album/Library \(index).m4a",
+                title: "Library \(index)",
+            )
+            try await ingested.append(harness.sandbox.ingestTrack(record, into: controller.database))
+        }
+
+        // No file URLs: playback and the saved session both find the files
+        // through the library's path lookup.
+        let tracks = ingested.map {
+            PlaybackTrack(id: $0.trackID, title: $0.title, artistName: $0.artistName, albumName: $0.albumTitle)
+        }
+        #expect(await controller.play(tracks: tracks, startAt: 0, source: .library))
+
+        controller.persistPlaybackState()
+
+        let data = try Data(contentsOf: controller.paths.playbackStateURL)
+        let decoded = try JSONDecoder().decode(PersistedPlaybackSession.self, from: data)
+        #expect(decoded.queue.map(\.id) == ingested.map(\.trackID))
+        #expect(decoded.queue.map(\.localRelativePath) == ingested.map { Optional($0.relativePath) })
     }
 
     @Test

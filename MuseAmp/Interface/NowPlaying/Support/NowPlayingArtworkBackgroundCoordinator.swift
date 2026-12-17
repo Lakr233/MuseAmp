@@ -15,6 +15,10 @@ import UIKit
 final class NowPlayingArtworkBackgroundCoordinator {
     typealias BackgroundSource = NowPlayingControlIslandViewModel.BackgroundSource
 
+    /// Shared by every Now Playing controller: a fold builds a new one, and
+    /// extracting the palette again would leave it untinted meanwhile.
+    private static let artworkPaletteCache = LRUCache<String, [UIColor]>(countLimit: 32)
+
     private let backgroundView: NowPlayingArtworkBackgroundView
     private let logOwner: String
     private let currentArtworkURL: () -> URL?
@@ -22,7 +26,8 @@ final class NowPlayingArtworkBackgroundCoordinator {
 
     private var paletteTask: Task<Void, Never>?
     private(set) var lastBackgroundSource: BackgroundSource = .idle
-    private let artworkPaletteCache = LRUCache<String, [UIColor]>(countLimit: 32)
+    /// The artwork whose palette `backgroundView` shows, nil while it is idle.
+    private var tintedArtworkURL: URL?
 
     init(
         backgroundView: NowPlayingArtworkBackgroundView,
@@ -43,6 +48,7 @@ final class NowPlayingArtworkBackgroundCoordinator {
     func applyIdleBackground() {
         cancel()
         lastBackgroundSource = .idle
+        tintedArtworkURL = nil
         backgroundView.apply(colors: idleColors)
     }
 
@@ -54,9 +60,7 @@ final class NowPlayingArtworkBackgroundCoordinator {
     func update(using backgroundSource: BackgroundSource) {
         switch (lastBackgroundSource, backgroundSource) {
         case let (.artwork(previousURL), .artwork(currentURL)):
-            if previousURL == currentURL,
-               artworkPaletteCache.value(forKey: currentURL.absoluteString) != nil
-            {
+            if previousURL == currentURL, tintedArtworkURL == currentURL {
                 return
             }
         case (.idle, .idle):
@@ -111,7 +115,8 @@ final class NowPlayingArtworkBackgroundCoordinator {
         isStillCurrent: @escaping () -> Bool,
         extract: @escaping () async -> [UIColor]?,
     ) {
-        if let cachedColors = artworkPaletteCache.value(forKey: url.absoluteString) {
+        if let cachedColors = Self.artworkPaletteCache.value(forKey: url.absoluteString) {
+            tintedArtworkURL = url
             backgroundView.apply(colors: cachedColors)
             return
         }
@@ -121,9 +126,11 @@ final class NowPlayingArtworkBackgroundCoordinator {
             let colors = await extract()
             guard let self, !Task.isCancelled, isStillCurrent() else { return }
             if let colors {
-                artworkPaletteCache.setValue(colors, forKey: url.absoluteString)
+                Self.artworkPaletteCache.setValue(colors, forKey: url.absoluteString)
+                tintedArtworkURL = url
                 backgroundView.apply(colors: colors)
             } else if fallbackToIdle {
+                tintedArtworkURL = nil
                 backgroundView.apply(colors: idleColors)
             }
         }
@@ -151,7 +158,10 @@ final class NowPlayingArtworkBackgroundCoordinator {
         let artworkDescription = artworkURL.redactedLogDescription
         let logOwner = logOwner
         return await withCheckedContinuation { continuation in
-            KingfisherManager.shared.retrieveImage(with: artworkURL) { result in
+            KingfisherManager.shared.retrieveImage(
+                with: ArtworkImageSource.source(for: artworkURL),
+                options: ArtworkImageSource.options(for: artworkURL),
+            ) { result in
                 switch result {
                 case let .success(value):
                     continuation.resume(returning: value.image)

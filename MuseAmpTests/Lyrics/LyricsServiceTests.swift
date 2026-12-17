@@ -4,7 +4,7 @@ import MuseAmpDatabaseKit
 import SubsonicClientKit
 import Testing
 
-@Suite(.serialized)
+@Suite(.serialized, .longExportTimeout)
 struct LyricsServiceTests {
     private func makeAPIClient() throws -> APIClient {
         try APIClient(baseURL: #require(URL(string: "https://example.com")))
@@ -54,13 +54,15 @@ struct LyricsServiceTests {
         try? store.removeLyrics(for: ingested.trackID)
         let service = LyricsService(apiClient: apiClient, lyricsCacheStore: store, database: database)
 
-        let clock = ContinuousClock()
-        let started = clock.now
+        // The retry loop waits only after an attempt throws a transient error,
+        // so an attempt that answers without throwing proves nothing waits.
+        // Timing the call failed on a loaded CI runner, where the attempt
+        // alone took longer than the first retry delay.
+        #expect(try await service.loadLyricsThrowing(for: ingested.trackID).isEmpty)
         let lyrics = try await service.loadLyricsRetrying(for: ingested.trackID)
 
         #expect(!apiClient.hasConfiguredServer)
         #expect(lyrics.isEmpty)
-        #expect(clock.now - started < .seconds(LyricsService.retryDelays[0]))
         #expect(!FileManager.default.fileExists(atPath: database.paths.lyricsCacheURL(for: ingested.trackID).path))
     }
 

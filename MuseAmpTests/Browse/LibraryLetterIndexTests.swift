@@ -1,0 +1,81 @@
+//
+//  LibraryLetterIndexTests.swift
+//  MuseAmpTests
+//
+//  Created by @Lakr233 on 2026/12/16.
+//
+
+@testable import MuseAmp
+import MuseAmpDatabaseKit
+import Testing
+import UIKit
+
+struct LibraryLetterIndexTests {
+    private static func sections(_ spec: [(String, Int)]) -> [LibraryIndexSection] {
+        var start = 0
+        return spec.map { letter, count in
+            defer { start += count }
+            return LibraryIndexSection(letter: letter, range: start ..< start + count)
+        }
+    }
+
+    @Test
+    func `a long list with three letters gets the index`() {
+        let sections = Self.sections([("A", 20), ("B", 10), ("#", 10)])
+        #expect(LibraryLetterIndex.visibleSections(sections, rowCount: 40) == sections)
+    }
+
+    @Test
+    func `short lists and lists with few letters stay plain`() {
+        let threeLetters = Self.sections([("A", 13), ("B", 13), ("C", 13)])
+        #expect(LibraryLetterIndex.visibleSections(threeLetters, rowCount: 39).isEmpty)
+        let twoLetters = Self.sections([("A", 30), ("B", 30)])
+        #expect(LibraryLetterIndex.visibleSections(twoLetters, rowCount: 60).isEmpty)
+        #expect(LibraryLetterIndex.visibleSections([], rowCount: 500).isEmpty)
+    }
+
+    @Test
+    func `sections that do not cover the rows exactly are dropped, never trusted`() {
+        // More rows than the sections cover: a read and its rows out of step.
+        let short = Self.sections([("A", 20), ("B", 10), ("C", 10)])
+        #expect(LibraryLetterIndex.visibleSections(short, rowCount: 50).isEmpty)
+        // Sections past the end would crash the snapshot.
+        #expect(LibraryLetterIndex.visibleSections(short, rowCount: 30).isEmpty)
+        let gap = [
+            LibraryIndexSection(letter: "A", range: 0 ..< 20),
+            LibraryIndexSection(letter: "B", range: 21 ..< 30),
+            LibraryIndexSection(letter: "C", range: 30 ..< 41),
+        ]
+        #expect(LibraryLetterIndex.visibleSections(gap, rowCount: 41).isEmpty)
+        let repeated = Self.sections([("A", 20), ("B", 10), ("A", 10)])
+        #expect(LibraryLetterIndex.visibleSections(repeated, rowCount: 40).isEmpty)
+        let empty = [
+            LibraryIndexSection(letter: "A", range: 0 ..< 40),
+            LibraryIndexSection(letter: "B", range: 40 ..< 40),
+            LibraryIndexSection(letter: "C", range: 40 ..< 40),
+        ]
+        #expect(LibraryLetterIndex.visibleSections(empty, rowCount: 40).isEmpty)
+    }
+
+    @Test @MainActor
+    func `letter headers are headings for the VoiceOver rotor`() throws {
+        let header = LibraryLetterHeaderView(reuseIdentifier: LibraryLetterHeaderView.reuseID)
+        header.configure(letter: "Z")
+        let label = try #require(header.contentView.subviews.compactMap { $0 as? UILabel }.first)
+        #expect(label.text == "Z")
+        #expect(label.accessibilityTraits.contains(.header))
+        #expect(label.adjustsFontForContentSizeCategory)
+    }
+
+    /// A pinned header is drawn over the section index: an opaque header
+    /// background hid the letters under it, so only the content view, which
+    /// stops where the index starts, may be opaque.
+    @Test @MainActor
+    func `letter headers leave the section index uncovered`() {
+        let header = LibraryLetterHeaderView(reuseIdentifier: LibraryLetterHeaderView.reuseID)
+        let background = header.backgroundConfiguration?.backgroundColor ?? .clear
+        #expect(background.cgColor.alpha == 0)
+        #expect(header.backgroundView == nil)
+        #expect(header.contentView.backgroundColor == .systemBackground)
+    }
+}

@@ -6,7 +6,7 @@ import MuseAmpDatabaseKit
 import os
 import Testing
 
-@Suite(.serialized)
+@Suite(.serialized, .longExportTimeout)
 struct ExportMetadataProcessorTests {
     private func makeSilentM4A(at url: URL) throws {
         let settings: [String: Any] = [
@@ -473,7 +473,9 @@ struct ExportMetadataProcessorTests {
 struct DownloadArtworkProcessorTimeoutTests {
     /// Asserts the timeout does not wait for the work, rather than a
     /// wall-clock bound: on a loaded CI runner the utility-QoS timer itself
-    /// can start seconds late.
+    /// can start seconds late. The flag is read after the test resumes, and
+    /// on a starved runner that resume has come more than 5 s after the
+    /// timeout, so the work runs far longer than any such delay.
     @Test
     func `overall timeout returns promptly for non-cooperative work`() async {
         let workFinished = OSAllocatedUnfairLock(initialState: false)
@@ -482,62 +484,53 @@ struct DownloadArtworkProcessorTimeoutTests {
             try await DownloadArtworkProcessor.withOverallTimeout(seconds: 0.05) {
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     DispatchQueue.global(qos: .utility).async {
-                        Thread.sleep(forTimeInterval: 5)
+                        Thread.sleep(forTimeInterval: 60)
                         workFinished.withLock { $0 = true }
                         continuation.resume()
                     }
                 }
             }
             Issue.record("Expected timeout")
-        } catch {
+        } catch DownloadArtworkProcessor.ProcessingError.exportTimedOut {
             #expect(!workFinished.withLock { $0 })
+        } catch {
+            Issue.record("Expected a timeout, got \(error)")
         }
     }
 
-    @Test
+    /// The asset's data never arrives, so the export can only end through the
+    /// timeout. A real file let the export finish first on a loaded CI runner,
+    /// where the utility-QoS timer started late.
+    @Test(.timeLimit(.minutes(1)))
     func `export timeout firing off the main queue reports a timeout`() async throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ExportTimeoutTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let sourceURL = dir.appendingPathComponent("source.m4a")
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 44100.0,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderBitRateKey: 64000,
-        ]
-        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
-        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88200))
-        buffer.frameLength = 88200
-        // Scoped so the file is closed and finalized before the export reads
-        // it; an unfinished file makes the export fail before the timer fires.
-        do {
-            let audioFile = try AVAudioFile(
-                forWriting: sourceURL,
-                settings: settings,
-                commonFormat: .pcmFormatFloat32,
-                interleaved: false,
-            )
-            try audioFile.write(from: buffer)
-        }
-
-        let exportSession = try #require(AVAssetExportSession(
-            asset: AVURLAsset(url: sourceURL),
-            presetName: AVAssetExportPresetPassthrough,
-        ))
-        exportSession.outputURL = dir.appendingPathComponent("output.m4a")
+        let loader = StalledResourceLoader()
+        let asset = try AVURLAsset(url: #require(URL(string: "museamp-stalled://song.m4a")))
+        asset.resourceLoader.setDelegate(loader, queue: DispatchQueue(label: "StalledResourceLoader"))
+        let exportSession = try #require(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough))
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ExportTimeoutTests-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: outputURL) }
+        exportSession.outputURL = outputURL
         exportSession.outputFileType = .m4a
 
-        // The timer fires on a global queue long before the export can finish.
         do {
-            try await DownloadArtworkProcessor.export(exportSession, timeout: 0.000_001)
+            try await DownloadArtworkProcessor.export(exportSession, timeout: 0.05)
             Issue.record("Expected the export to time out")
         } catch DownloadArtworkProcessor.ProcessingError.exportTimedOut {
             // Expected.
         } catch {
             Issue.record("Unexpected error: \(error)")
         }
+        withExtendedLifetime(loader) {}
+    }
+}
+
+/// Accepts every data request for an asset and never answers it.
+private final nonisolated class StalledResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
+    func resourceLoader(
+        _: AVAssetResourceLoader,
+        shouldWaitForLoadingOfRequestedResource _: AVAssetResourceLoadingRequest,
+    ) -> Bool {
+        true
     }
 }

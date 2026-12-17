@@ -14,6 +14,10 @@ struct LibraryScanner {
         let deleted: Int
         let removedInvalidFiles: [RemovedInvalidFile]
         let transientFailureRelativePaths: [String]
+        let insertedTrackIDs: [String]
+        let updatedTrackIDs: [String]
+        let deletedTrackIDs: [String]
+        let touch: BrowseTouch
     }
 
     let paths: LibraryPaths
@@ -47,18 +51,25 @@ struct LibraryScanner {
         return relativePath.range(of: pattern, options: .regularExpression) != nil
     }
 
+    /// - Parameter pruneOrphanCaches: deletes artwork and lyrics cache files
+    ///   whose track is not indexed. Off when the index was recreated after
+    ///   damage, and skipped whenever a file could not be read this time, so
+    ///   server lyrics of a track that is only temporarily unreadable stay.
     func rebuildIndexFromDisk(
         pruneInvalidFiles: Bool,
         forceArtwork: Bool = false,
+        pruneOrphanCaches: Bool = true,
         progressCallback: (@Sendable (Int, Int) -> Void)? = nil,
     ) async throws -> RebuildResult {
         if forceArtwork {
             cacheCoordinator.clearArtworkCache()
         }
         let snapshot = try indexStore.trackSnapshotByRelativePath()
+        let recoveredCreatedAt = try indexStore.recoveredCreatedAt()
         let audioFiles = discoverAudioFiles()
         var seenRelativePaths = Set<String>()
         var upserts: [AudioTrackRecord] = []
+        var sources: [String: TrackSourceCreditsUpdate] = [:]
         var removedInvalidFiles: [RemovedInvalidFile] = []
         var transientFailureRelativePaths: [String] = []
 
@@ -162,9 +173,15 @@ struct LibraryScanner {
                     fileModifiedAt: modifiedAt,
                     hasEmbeddedLyrics: metadata.lyrics.nilIfEmpty != nil,
                     hasEmbeddedArtwork: inspection.embeddedArtwork != nil,
-                    createdAt: snapshot[relativePath]?.createdAt,
+                    createdAt: snapshot[relativePath]?.createdAt ?? recoveredCreatedAt[trackID],
                 )
                 upserts.append(record)
+                if metadata.artistCredits != nil || metadata.albumArtistCredits != nil {
+                    sources[trackID] = TrackSourceCreditsUpdate(
+                        artistNames: metadata.artistCredits,
+                        albumArtistNames: metadata.albumArtistCredits,
+                    )
+                }
                 if let artwork = inspection.embeddedArtwork {
                     try? cacheCoordinator.writeArtwork(data: artwork, trackID: trackID)
                 }
@@ -181,21 +198,40 @@ struct LibraryScanner {
             }
         }
 
-        try indexStore.upsertTracks(upserts)
         let invalidRelativePaths = Set(removedInvalidFiles.map(\.relativePath))
         let deletedPaths = snapshot.keys.filter { !seenRelativePaths.contains($0) || invalidRelativePaths.contains($0) }
-        try indexStore.deleteTracks(relativePaths: deletedPaths)
-        let validTrackIDs = try indexStore.trackIDs()
-        try cacheCoordinator.pruneOrphanArtwork(validTrackIDs: validTrackIDs)
-        try cacheCoordinator.pruneOrphanLyrics(validTrackIDs: validTrackIDs)
+        let upsertedIDs = Set(upserts.map(\.trackID))
+        // A file that moved keeps its track ID: its old row goes, the new
+        // one stays.
+        let deletedIDs = deletedPaths.compactMap { snapshot[$0]?.trackID }.filter { !upsertedIDs.contains($0) }
+        // Upserts and deletes commit together, so a kill never leaves half
+        // a rebuild behind.
+        var touch = try indexStore.applyTrackWrites(upserts: upserts, sources: sources, deletes: deletedIDs)
+        if forceArtwork, indexStore.browseEnabled {
+            try indexStore.database.run(transaction: { _ in
+                try touch.formUnion(indexStore.maintainer.refreshArtworkFlags(trackIDs: nil))
+            })
+        }
+        if pruneOrphanCaches, transientFailureRelativePaths.isEmpty {
+            let validTrackIDs = try indexStore.trackIDs()
+            try cacheCoordinator.pruneOrphanArtwork(validTrackIDs: validTrackIDs)
+            try cacheCoordinator.pruneOrphanLyrics(validTrackIDs: validTrackIDs)
+        } else {
+            logger.info("LibraryScanner", "orphan cache pruning skipped pruneOrphanCaches=\(pruneOrphanCaches) transientFailures=\(transientFailureRelativePaths.count)")
+        }
         removeEmptyAlbumDirectories()
 
+        let existingIDs = Set(snapshot.values.map(\.trackID))
         return RebuildResult(
             scanned: audioFiles.count,
             upserted: upserts.count,
-            deleted: deletedPaths.count,
+            deleted: deletedIDs.count,
             removedInvalidFiles: removedInvalidFiles,
             transientFailureRelativePaths: transientFailureRelativePaths,
+            insertedTrackIDs: upserts.map(\.trackID).filter { !existingIDs.contains($0) },
+            updatedTrackIDs: upserts.map(\.trackID).filter { existingIDs.contains($0) },
+            deletedTrackIDs: deletedIDs,
+            touch: touch,
         )
     }
 

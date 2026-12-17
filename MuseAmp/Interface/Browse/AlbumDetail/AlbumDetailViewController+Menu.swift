@@ -34,7 +34,11 @@ extension AlbumDetailViewController {
             playlistActions.append(saveToPlaylistMenu)
         }
         menuSections.append(UIMenu(options: .displayInline, children: playlistActions))
-        menuSections.append(UIMenu(options: .displayInline, children: [copyMenu]))
+        let resolved = model.state.album
+        let goToArtist = ArtistMenuProvider.goToArtist(resolved.isCompilation ? [] : resolved.artists) { [weak self] in
+            self?.menus.navigator.open(.artist($0))
+        }
+        menuSections.append(UIMenu(options: .displayInline, children: [goToArtist, copyMenu].compactMap(\.self)))
         return UIMenu(children: menuSections)
     }
 
@@ -53,8 +57,7 @@ extension AlbumDetailViewController {
         )
         var primaryActions = menus.playback.songPrimaryActions(
             trackProvider: { [weak self] in
-                guard let self else { return nil }
-                return track.playbackTrack(apiClient: apiClient)
+                self?.playbackTrack(for: track)
             },
             queueProvider: { [weak self] in self?.albumPlaybackTracks() ?? [] },
             sourceProvider: { [weak self] in .album(id: self?.album.id ?? "") },
@@ -83,8 +86,12 @@ extension AlbumDetailViewController {
             for: entry,
             configuration: .init(
                 availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                onAddToPlaylist: { [weak self] playlistID in
-                    self?.fetchLyricsInBackground(trackIDs: [track.id], playlistID: playlistID)
+                goToArtist: ArtistMenuProvider.goToArtist(
+                    forTrackID: track.id,
+                    artistName: track.attributes.artistName,
+                    environment: environment,
+                ) { [weak self] in
+                    self?.menus.navigator.open(.artist($0))
                 },
                 exportItems: { [weak self] in
                     guard let item = self?.exportItem(for: track) else { return [] }
@@ -197,8 +204,6 @@ extension AlbumDetailViewController {
             },
             title: String(localized: "Save to Playlist"),
             allowsCreatingPlaylist: false,
-        ) { [weak self] playlistID in
-            self?.fetchLyricsInBackground(trackIDs: self?.tracks.map(\.id) ?? [], playlistID: playlistID)
-        }
+        )
     }
 }

@@ -152,9 +152,7 @@ final class SkippedSongsViewController: UIViewController {
     }
 
     private func removeTracks(_ trackIDs: [String], using database: MusicLibraryDatabase) {
-        for trackID in trackIDs {
-            database.removeTrack(trackID: trackID)
-        }
+        database.removeTracks(trackIDs: trackIDs)
         AppLog.info(self, "removed \(trackIDs.count) skipped track(s) from library")
 
         for trackID in trackIDs {

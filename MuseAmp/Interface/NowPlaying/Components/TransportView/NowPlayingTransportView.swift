@@ -12,7 +12,7 @@ class NowPlayingTransportView: UIView {
         static let progressSpacing: CGFloat = 10
         static let transportSpacing: CGFloat = 12
         static let buttonSize: CGFloat = 44
-        static let unavailableTransportButtonAlpha: CGFloat = 0.1
+        static let unavailableTransportButtonAlpha: CGFloat = 0.3
     }
 
     nonisolated enum Palette {
@@ -171,31 +171,10 @@ class NowPlayingTransportView: UIView {
 
     @objc func navigateToCurrentAlbum() {
         guard let track = environment.playbackController.snapshot.currentTrack,
-              let ownerViewController = parentViewController,
               let mainController = window?.rootViewController as? MainController
         else {
             return
         }
-
-        ownerViewController.popupPresentationContainer?.closePopup(animated: true)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            let navigationController: UINavigationController? = if mainController.currentLayoutMode == .compact {
-                mainController.compactTabBarController.selectedViewController as? UINavigationController
-            } else {
-                mainController.activeContentNavigationController
-            }
-            guard let navigationController else { return }
-            let helper = AlbumNavigationHelper(
-                environment: mainController.environment,
-                viewController: navigationController.topViewController,
-            )
-            helper.pushAlbumDetail(
-                songID: track.id,
-                albumID: track.albumID,
-                albumName: track.albumName ?? "",
-                artistName: track.artistName,
-            )
-        }
+        mainController.openFromNowPlaying(.album(AlbumReference(playbackTrack: track)))
     }
 }

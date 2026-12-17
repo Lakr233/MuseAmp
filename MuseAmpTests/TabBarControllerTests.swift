@@ -28,6 +28,20 @@ struct TabBarControllerTests {
     }
 
     @Test
+    func `The selected tab is not selected again`() throws {
+        guard #available(iOS 18.0, *) else { return }
+        let sandbox = TestLibrarySandbox()
+        let tabBar = TabBarController(environment: sandbox.makeEnvironment())
+        tabBar.loadViewIfNeeded()
+        let selected = try #require(tabBar.selectedTab ?? tabBar.tabs.first)
+        tabBar.selectedTab = selected
+        let other = try #require(tabBar.tabs.last)
+
+        #expect(!tabBar.tabBarController(tabBar, shouldSelectTab: selected))
+        #expect(tabBar.tabBarController(tabBar, shouldSelectTab: other))
+    }
+
+    @Test
     func `Reselecting a nested tab pops to root then scrolls to top`() {
         let sandbox = TestLibrarySandbox()
         let tabBar = TabBarController(environment: sandbox.makeEnvironment())
@@ -62,13 +76,14 @@ struct TabBarControllerTests {
         #expect(tabBar.tabBar.accessibilityIdentifier == "main.tabbar")
 
         if #available(iOS 18.0, *) {
-            #expect(tabBar.tabs.map(\.identifier) == expectedTabIdentifiersForUITab())
+            #expect(tabBar.tabs.dropLast().map(\.identifier) == ["albums", "artists", "songs", "playlist"])
+            #expect(tabBar.tabs.last is UISearchTab)
             return
         }
 
         let vcs = try #require(tabBar.viewControllers)
         let tabIDs = vcs.map(\.tabBarItem.accessibilityIdentifier)
-        #expect(tabIDs == ["tab.albums", "tab.songs", "tab.playlist", "tab.settings"])
+        #expect(tabIDs == ["tab.albums", "tab.artists", "tab.songs", "tab.playlist", "tab.search"])
     }
 
     @Test
@@ -79,12 +94,12 @@ struct TabBarControllerTests {
 
         if #available(iOS 18.0, *) {
             let selectedControllers = materializedControllers(from: tabBar)
-            #expect(selectedControllers.count == 4)
+            #expect(selectedControllers.count == 5)
 
             let navControllers = try selectedControllers.map { controller in
                 try #require(controller as? UINavigationController)
             }
-            #expect(navControllers.map(\.navigationBar.prefersLargeTitles) == expectedLargeTitlePreferencesForUITab())
+            #expect(navControllers.map(\.navigationBar.prefersLargeTitles) == Array(repeating: true, count: 5))
             return
         }
 
@@ -106,13 +121,72 @@ struct TabBarControllerTests {
                 .map { controller in
                     try #require((controller as? UINavigationController)?.navigationBar.accessibilityIdentifier)
                 }
-            #expect(navIDs == expectedNavigationIDsForUITab())
+            #expect(navIDs == ["nav.albums", "nav.artists", "nav.songs", "nav.playlist", "nav.search"])
             return
         }
 
         let vcs = try #require(tabBar.viewControllers)
         let navIDs = vcs.compactMap { ($0 as? UINavigationController)?.navigationBar.accessibilityIdentifier }
-        #expect(navIDs == ["nav.albums", "nav.songs", "nav.playlist", "nav.settings"])
+        #expect(navIDs == ["nav.albums", "nav.artists", "nav.songs", "nav.playlist", "nav.search"])
+    }
+
+    @Test
+    func `Browse roots open Settings from a gear that carries the download count`() throws {
+        guard #available(iOS 18.0, *) else { return }
+        let sandbox = TestLibrarySandbox()
+        let tabBar = TabBarController(environment: sandbox.makeEnvironment())
+        tabBar.loadViewIfNeeded()
+        let roots = materializedControllers(from: tabBar).compactMap { controller in
+            (controller as? UINavigationController)?.viewControllers.first
+        }
+        let browse = roots.compactMap { $0 as? LibraryListViewController }
+        #expect(browse.count == TabBarController.leadingDestinations.count)
+        func gears() throws -> [UIBarButtonItem] {
+            try browse.map { root in
+                root.loadViewIfNeeded()
+                return try #require(root.navigationItem.leftBarButtonItem)
+            }
+        }
+        for gear in try gears() {
+            #expect(gear.accessibilityLabel == String(localized: "Settings"))
+            #expect(gear.accessibilityValue == nil)
+        }
+        // Its bar belongs to the search field.
+        let search = try #require(roots.first { $0 is SearchViewController })
+        #expect(search.navigationItem.leftBarButtonItem == nil)
+
+        tabBar.showActiveDownloads(count: 3)
+        for gear in try gears() {
+            #expect(gear.accessibilityValue == String(localized: "\(3) downloads in progress"))
+            if #available(iOS 26.0, *) {
+                #expect(gear.badge == .count(3))
+            }
+        }
+        tabBar.showActiveDownloads(count: 0)
+        for gear in try gears() {
+            #expect(gear.accessibilityValue == nil)
+            if #available(iOS 26.0, *) {
+                #expect(gear.badge == nil)
+            }
+        }
+        // The symbol the gear wears before iOS 26 exists.
+        #expect(UIImage(systemName: "gear.badge") != nil)
+    }
+
+    @Test
+    func `Select mode takes the gear's place until it ends`() throws {
+        let sandbox = TestLibrarySandbox()
+        let tabBar = TabBarController(environment: sandbox.makeEnvironment())
+        tabBar.loadViewIfNeeded()
+        let navigationController = try #require(tabBar.navigationController(for: .albums, creating: true))
+        let albums = try #require(navigationController.viewControllers.first as? LibraryListViewController)
+        albums.loadViewIfNeeded()
+        let gear = try #require(albums.navigationItem.leftBarButtonItem)
+
+        albums.setEditing(true, animated: false)
+        #expect(albums.navigationItem.leftBarButtonItem !== gear)
+        albums.setEditing(false, animated: false)
+        #expect(albums.navigationItem.leftBarButtonItem === gear)
     }
 
     @Test
@@ -192,21 +266,6 @@ struct TabBarControllerTests {
             tabBar.view.layoutIfNeeded()
             return tabBar.selectedViewController
         }
-    }
-
-    @available(iOS 18.0, *)
-    private func expectedTabIdentifiersForUITab() -> [String] {
-        ["albums", "songs", "playlist", "settings"]
-    }
-
-    @available(iOS 18.0, *)
-    private func expectedLargeTitlePreferencesForUITab() -> [Bool] {
-        [true, true, true, true]
-    }
-
-    @available(iOS 18.0, *)
-    private func expectedNavigationIDsForUITab() -> [String] {
-        ["nav.albums", "nav.songs", "nav.playlist", "nav.settings"]
     }
 
     private func findScrollView(in view: UIView) -> UIScrollView? {

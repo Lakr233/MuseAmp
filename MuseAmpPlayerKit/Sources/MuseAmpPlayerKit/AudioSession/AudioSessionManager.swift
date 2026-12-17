@@ -19,13 +19,36 @@ final class AudioSessionManager {
 
     private let logger: any MusicPlayerLogger
 
+    /// Whether this manager turned the session on and nothing has turned it
+    /// off since. The playback category does not mix with other apps, so
+    /// turning it on stops their audio: only a path that starts sound may
+    /// call `activateIfNeeded()`.
+    private(set) var isActive = false
+
     init(logger: any MusicPlayerLogger = NoopMusicPlayerLogger()) {
         self.logger = logger
     }
 
+    func activateIfNeeded() {
+        guard !isActive else { return }
+        isActive = true
+        setActive(true)
+    }
+
+    func deactivate() {
+        isActive = false
+        setActive(false)
+    }
+
+    /// The system turns the session off when an interruption begins, so the
+    /// next start has to turn it on again.
+    func noteDeactivatedBySystem() {
+        isActive = false
+    }
+
     func configure(
         onInterruptionBegan: @escaping @Sendable () -> Void,
-        onInterruptionEndedShouldResume: @escaping @Sendable () -> Void,
+        onInterruptionEnded: @escaping @Sendable (_ shouldResume: Bool) -> Void,
         onRouteOldDeviceUnavailable: @escaping @Sendable () -> Void,
     ) {
         #if os(iOS) || os(tvOS) || os(watchOS)
@@ -69,12 +92,9 @@ final class AudioSessionManager {
                 case .began:
                     onInterruptionBegan()
                 case .ended:
-                    if let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt {
-                        let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
-                        if options.contains(.shouldResume) {
-                            onInterruptionEndedShouldResume()
-                        }
-                    }
+                    let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                    let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
+                    onInterruptionEnded(options.contains(.shouldResume))
                 @unknown default:
                     break
                 }
@@ -97,7 +117,7 @@ final class AudioSessionManager {
         #endif
     }
 
-    func setActive(_ active: Bool) {
+    private func setActive(_ active: Bool) {
         #if os(iOS) || os(tvOS) || os(watchOS)
             let logger = logger
             Self.sessionQueue.async {
@@ -112,6 +132,11 @@ final class AudioSessionManager {
                         component: "AudioSessionManager",
                         message: "failed to \(active ? "activate" : "deactivate") audio session error=\(error.localizedDescription)",
                     )
+                    guard active else { return }
+                    // Let the next start try again.
+                    Task { @MainActor [weak self] in
+                        self?.isActive = false
+                    }
                 }
             }
         #endif
