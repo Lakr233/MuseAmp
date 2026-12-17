@@ -79,8 +79,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             Interface.transition(with: window, duration: 0.25) {
                 window.rootViewController = mc
             }
+            // The menu bar and the keyboard shortcuts follow the player now.
+            mc.menuCommands.start()
             drainPendingImports()
             drainPendingReceiverInfo()
+            // Like the imports: once MainController is in the window.
+            DispatchQueue.main.async { [weak mc] in
+                guard let mc else { return }
+                AppDelegate.intentRoutes.attach(mc)
+            }
         }
         window.rootViewController = bootController
         window.makeKeyAndVisible()

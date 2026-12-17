@@ -65,11 +65,13 @@ enum PlaybackFeedbackPresenter {
         )
     }
 
-    static func presentPlayHistoryCleared() {
+    /// A queue row's pick that found another song at its place: the queue
+    /// moved while the menu was open, so nothing was done.
+    static func presentQueueMoved(title: String) {
         SPIndicator.present(
-            title: String(localized: "Play History Cleared"),
-            message: "",
-            preset: .done,
+            title: title,
+            message: String(localized: "The queue changed. Try again."),
+            preset: .error,
         )
     }
 

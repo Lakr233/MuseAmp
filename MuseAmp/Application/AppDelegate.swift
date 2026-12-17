@@ -16,7 +16,7 @@ import MuseAmpPlayerKit
 import UIKit
 
 @objc(AppDelegate)
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, MenuCommandResponder {
     /// Shared by the app window and the CarPlay screen, so both use one
     /// library and one player.
     let environmentLoader = AppEnvironmentLoader()
@@ -27,6 +27,31 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             return AppEnvironmentLoader()
         }
         return delegate.environmentLoader
+    }
+
+    /// Screens App Intents and Spotlight results open; they wait here for
+    /// the window when the app is still launching.
+    let intentRoutes = IntentRoutes()
+
+    static var intentRoutes: IntentRoutes {
+        guard let delegate = UIApplication.shared.delegate as? AppDelegate else {
+            AppLog.error("AppDelegate", "intentRoutes requested without an AppDelegate")
+            return IntentRoutes()
+        }
+        return delegate.intentRoutes
+    }
+
+    /// App Shortcut phrases follow library changes (iOS 17 and later).
+    /// Never set while the app hosts the unit tests (`isHostingTests`).
+    private(set) var intentsSystemSync: AnyObject?
+
+    /// The app hosts the unit tests. Their library must not reach the
+    /// system's App Shortcuts and Spotlight, and test runners may have no
+    /// linkd to ask, which logs an error.
+    static var isHostingTests: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return ["XCTestConfigurationFilePath", "XCTestBundlePath", "XCTestSessionIdentifier"]
+            .contains { environment[$0] != nil }
     }
 
     #if targetEnvironment(macCatalyst)
@@ -41,6 +66,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // No transfer can be running yet, so any scratch directory left by
         // a crash or kill is stale.
         SyncTransferSession.removeStaleTemporaryDirectories()
+        if #available(iOS 17.0, *), !Self.isHostingTests {
+            let sync = AppIntentsSystemSync()
+            sync.start(environmentLoader: environmentLoader)
+            intentsSystemSync = sync
+        }
         return true
     }
 
@@ -84,13 +114,70 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
     #endif
 
-    #if targetEnvironment(macCatalyst)
-        override func buildMenu(with builder: any UIMenuBuilder) {
-            super.buildMenu(with: builder)
-            guard builder.system === UIMenuSystem.main else {
-                return
-            }
+    // MARK: - Menu bar and keyboard commands
 
+    /// The Mac menu bar, and on iPad and the Duo the commands a hardware
+    /// keyboard offers (hold ⌘ for the list), built from the menu
+    /// catalogue by `MenuCommands`.
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system === UIMenuSystem.main else {
+            return
+        }
+        #if targetEnvironment(macCatalyst)
+            buildCatalystExitMenu(with: builder)
+        #endif
+        if let center = menuCommandCenter {
+            center.build(builder)
+        } else {
+            // Still booting: the commands show, off.
+            MenuCommands.build(builder) { entry in
+                (nil, MenuCommands.state(of: entry, node: nil, facts: MenuFacts(), context: MenuCommandContext()))
+            }
+        }
+    }
+
+    /// The window's commands, once the library is open.
+    private var menuCommandCenter: MenuCommandCenter? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        let window = windows.first(where: \.isKeyWindow) ?? windows.first
+        return (window?.rootViewController as? MainController)?.menuCommands
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if let decision = menuCommandCenter?.canPerform(action, sender: sender) {
+            return decision
+        }
+        if action == MenuCommands.performSelector || MenuCommands.editAction(for: action) != nil {
+            return false
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        menuCommandCenter?.validate(command)
+    }
+
+    @objc func performMenuCommand(_ sender: UICommand) {
+        menuCommandCenter?.perform(sender)
+    }
+
+    /// Edit › Select All in Select mode; a text field with focus answers
+    /// before this does.
+    override func selectAll(_: Any?) {
+        menuCommandCenter?.performEdit(MenuCommands.selectAllSelector)
+    }
+
+    /// Edit › Delete in Select mode, with the page's own question.
+    override func delete(_: Any?) {
+        menuCommandCenter?.performEdit(MenuCommands.deleteSelector)
+    }
+
+    #if targetEnvironment(macCatalyst)
+        private func buildCatalystExitMenu(with builder: any UIMenuBuilder) {
             func replaceMenu(_ identifier: UIMenu.Identifier, input: String, title: String) {
                 let command = UIKeyCommand(
                     input: input,

@@ -43,6 +43,6 @@ final class NowPlayingCompactTransportView: NowPlayingTransportView {
 
     override func setSongMenu(_ menu: UIMenu?) {
         super.setSongMenu(menu)
-        moreButton.menu = menu
+        MenuHost.show(menu, on: moreButton)
     }
 }

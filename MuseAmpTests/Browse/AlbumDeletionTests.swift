@@ -15,6 +15,8 @@ struct AlbumDeletionTests {
 
             delete.handler(delete, UIView()) { _ in }
 
+            // The alert counts the album's songs, which are read first.
+            await waitUntil("the alert shows", timeout: .seconds(60)) { controller.presentedViewController is UIAlertController }
             let alert = try #require(controller.presentedViewController as? UIAlertController)
             #expect(alert.preferredAction?.style == .destructive)
             let remainingTracks = try environment.libraryDatabase.allTracks()
@@ -23,15 +25,45 @@ struct AlbumDeletionTests {
     }
 
     @Test
-    func `deleting selected albums asks first and stays in editing mode`() async throws {
+    func `deleting an album removes a song whose file is gone too (review-p3 M5)`() async throws {
         try await withAlbumList { controller, environment in
-            controller.setEditing(true, animated: false)
+            let missing = try #require(environment.libraryDatabase.allTracks().first)
+            try FileManager.default.removeItem(at: environment.paths.absoluteAudioURL(for: missing.relativePath))
+            let album = try #require(controller.albums.first)
+            let configuration = try #require(controller.buildTrailingSwipeActions(for: .primary(album.id)))
+            let delete = try #require(configuration.actions.first)
+
+            delete.handler(delete, UIView()) { _ in }
+
+            await waitUntil("the alert shows", timeout: .seconds(60)) { controller.presentedViewController is UIAlertController }
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            // The question counts both songs, and Delete removes both.
+            #expect(alert.message?.contains("2") == true)
+            await tap(String(localized: "Delete from Library"), in: alert)
+            await waitUntil("the album's songs are gone", timeout: .seconds(60)) {
+                (try? environment.libraryDatabase.allTracks().isEmpty) == true
+            }
+            #expect(try environment.libraryDatabase.allTracks().isEmpty)
+        }
+    }
+
+    /// Select mode's "…" hands Delete to the host, which counts the songs
+    /// it deletes before it asks (plan §6.3).
+    @Test
+    func `deleting selected albums asks first with their songs and stays in Select mode`() async throws {
+        try await withAlbumList { controller, environment in
+            controller.performPageCommand(.select)
+            #expect(controller.isEditing)
             controller.tableView.selectRow(at: IndexPath(row: 0, section: 0), animated: false, scrollPosition: .none)
+            let selection = try #require(controller.currentSelection())
+            #expect(selection.count == 1)
 
-            controller.deleteSelectedTapped()
+            #expect(controller.menus.performFirstOffered([.deleteFromLibrary], on: .selection(selection)))
 
+            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
             let alert = try #require(controller.presentedViewController as? UIAlertController)
             #expect(alert.preferredAction?.style == .destructive)
+            #expect(alert.message?.contains("2") == true, "\(alert.message ?? "")")
             #expect(controller.isEditing)
             let remainingTracks = try environment.libraryDatabase.allTracks()
             #expect(remainingTracks.count == 2)
@@ -39,7 +71,7 @@ struct AlbumDeletionTests {
     }
 
     private func withAlbumList(
-        _ body: @MainActor (SongLibraryViewController, AppEnvironment) throws -> Void,
+        _ body: @MainActor (SongLibraryViewController, AppEnvironment) async throws -> Void,
     ) async throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
@@ -53,9 +85,9 @@ struct AlbumDeletionTests {
         let controller = SongLibraryViewController(environment: environment)
         try await withWindow(showing: UINavigationController(rootViewController: controller)) { window in
             controller.reloadAlbums(animatingDifferences: false)
-            await waitUntil("the album is listed") { controller.tableView.numberOfSections > 0 }
+            await waitUntil("the album is listed", timeout: .seconds(60)) { controller.tableView.numberOfSections > 0 }
             window.layoutIfNeeded()
-            try body(controller, environment)
+            try await body(controller, environment)
         }
         withExtendedLifetime(sandbox) {}
     }

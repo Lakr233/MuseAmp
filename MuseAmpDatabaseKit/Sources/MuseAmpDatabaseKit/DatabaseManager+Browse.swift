@@ -19,17 +19,20 @@ import Foundation
 public extension DatabaseManager {
     // MARK: - Lists
 
-    func songs(order: LibrarySongOrder, scope: LibrarySongScope = .all) throws -> LibraryList<LibrarySongRow> {
+    /// `limit` keeps the first rows of the order (the most recently added,
+    /// say) and reads only those once the browse index is ready.
+    func songs(order: LibrarySongOrder, scope: LibrarySongScope = .all, limit: Int? = nil) throws -> LibraryList<LibrarySongRow> {
         let store = try requireIndexStore()
         guard isBrowseReady(store) else {
             let rows = try BrowseFallback.songs(store.tracks(in: scope), order: order)
-            return LibraryList(rows: rows, sections: [], isComplete: false)
+            return LibraryList(rows: Array(rows.prefix(limit ?? rows.count)), sections: [], isComplete: false)
         }
-        let result = try store.songRows(order: order, scope: scope)
+        let result = try store.songRows(order: order, scope: scope, limit: limit)
         return LibraryList(rows: result.rows, sections: result.sections, isComplete: true)
     }
 
-    func albums(order: LibraryAlbumOrder, scope: LibraryAlbumScope = .all) throws -> LibraryList<AlbumGroup> {
+    /// `limit` as for `songs`.
+    func albums(order: LibraryAlbumOrder, scope: LibraryAlbumScope = .all, limit: Int? = nil) throws -> LibraryList<AlbumGroup> {
         let store = try requireIndexStore()
         guard isBrowseReady(store) else {
             let albums: [AlbumGroup] = switch scope {
@@ -38,13 +41,14 @@ public extension DatabaseManager {
             case .ownedBy, .appearsOn:
                 store.browseEnabled ? try store.albumRows(order: .title, scope: scope).albums : []
             }
+            let rows = BrowseFallback.albums(albums, order: order)
             return LibraryList(
-                rows: BrowseFallback.albums(albums, order: order),
+                rows: Array(rows.prefix(limit ?? rows.count)),
                 sections: [],
                 isComplete: false,
             )
         }
-        let result = try store.albumRows(order: order, scope: scope)
+        let result = try store.albumRows(order: order, scope: scope, limit: limit)
         return LibraryList(rows: result.albums, sections: result.sections, isComplete: true)
     }
 
@@ -63,6 +67,17 @@ public extension DatabaseManager {
             sections: ready ? result.sections : [],
             isComplete: ready,
         )
+    }
+
+    /// Listed artists with the most songs first (then by name), without
+    /// the unknown artist; at most `limit`, read with the song-count index.
+    /// Empty until the browse index exists.
+    func artistsBySongCount(limit: Int) throws -> [LibraryArtist] {
+        let store = try requireIndexStore()
+        guard store.browseEnabled else {
+            return []
+        }
+        return try store.artistRowsBySongCount(limit: limit)
     }
 
     // MARK: - Single entities

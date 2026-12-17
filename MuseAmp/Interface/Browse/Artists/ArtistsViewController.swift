@@ -17,18 +17,6 @@ final class ArtistsViewController: LibraryListViewController {
     private var loadToken = 0
     private var needsReload = true
 
-    lazy var importPresenter = AudioImportPresenter(
-        viewController: self,
-        importer: environment.audioFileImporter,
-    )
-    lazy var artistMenuProvider = ArtistContextMenuProvider(environment: environment, menus: menus)
-    lazy var importButton = UIBarButtonItem(
-        image: UIImage(systemName: "plus"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.importPresenter.presentPicker()
-        },
-    )
-
     init(environment: AppEnvironment) {
         super.init(
             environment: environment,
@@ -37,8 +25,9 @@ final class ArtistsViewController: LibraryListViewController {
                 emptyTitle: String(localized: "No Artists Yet"),
                 emptySubtitle: String(localized: "Artists will appear here when you add music to your library"),
                 estimatedRowHeight: 60,
+                menuPlace: MenuPlace(.artists),
+                menuPage: .artists,
                 observesLibraryNotifications: true,
-                allowsEditingRows: false,
             ),
         )
         title = String(localized: "Artists")
@@ -60,6 +49,11 @@ final class ArtistsViewController: LibraryListViewController {
 
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: AmMediaCell.reuseID, for: indexPath) as! AmMediaCell
+        // The row's menu for VoiceOver and Switch Control (review-p3 M3).
+        menus.applyAccessibilityActions(
+            to: cell,
+            for: artistsByKey[item.identifier].map { MenuSubject.artist(ArtistRowContent(artist: $0).reference) },
+        )
         guard let artist = artistsByKey[item.identifier] else { return cell }
         cell.configure(
             artist: ArtistRowContent(artist: artist),
@@ -75,13 +69,25 @@ final class ArtistsViewController: LibraryListViewController {
         reloadArtists(animatingDifferences: animatingDifferences)
     }
 
-    /// No sort options: the base list leaves out an empty menu.
-    override func makePrimaryMenu() -> UIMenu {
-        UIMenu(children: [])
+    /// Artists gets a Select mode (decision 5); it has no Sort By.
+    override func menuSelection(for identifiers: [String]) -> MenuSelection? {
+        .artists(identifiers.compactMap { artistsByKey[$0] }.map { ArtistRowContent(artist: $0).reference })
     }
 
-    override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
-        [importButton]
+    /// Play in the "…" plays every artist's songs, each in its page's
+    /// order, a song two of them share once; read off the main thread.
+    override func listSongs() async -> [SongRef] {
+        let keys = artists.map(\.key)
+        do {
+            let rows = try await environment.databaseManager.read { manager in
+                try keys.flatMap { try manager.artistPlaybackQueue(key: $0) }
+            }
+            var seen = Set<String>()
+            return rows.filter { seen.insert($0.trackID).inserted }.map(SongRef.init)
+        } catch {
+            AppLog.error("ArtistsViewController", "listSongs failed count=\(keys.count) error=\(error)")
+            return []
+        }
     }
 
     override func didSelectItem(_ item: LibraryListItem) {
@@ -89,13 +95,18 @@ final class ArtistsViewController: LibraryListViewController {
         open(artist)
     }
 
-    override func contextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+    override func contextMenuConfiguration(for item: LibraryListItem, at _: IndexPath) -> UIContextMenuConfiguration? {
         guard let artist = artistsByKey[item.identifier] else { return nil }
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            guard let self else { return nil }
-            let reference = ArtistRowContent(artist: artist).reference
-            return artistMenuProvider.menu(for: reference) { [weak self] in self?.open(artist) }
-        }
+        return menus.contextMenu(.artist(ArtistRowContent(artist: artist).reference), rowKey: item.identifier)
+    }
+
+    override func dragSubject(for item: LibraryListItem) -> MenuSubject? {
+        artistsByKey[item.identifier].map { .artist(ArtistRowContent(artist: $0).reference) }
+    }
+
+    /// Artists come from the songs' tags: nothing goes on them.
+    override func dropTarget(for _: LibraryListItem?) -> MenuDropTarget {
+        .refusing
     }
 
     override func libraryDidSync() {

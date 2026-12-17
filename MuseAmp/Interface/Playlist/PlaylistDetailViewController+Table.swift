@@ -21,6 +21,15 @@ extension PlaylistDetailViewController {
         playSong(at: songIndex)
     }
 
+    /// Reorder mode shows only the grip: no delete control, no indent (B7).
+    func tableView(_: UITableView, editingStyleForRowAt _: IndexPath) -> UITableViewCell.EditingStyle {
+        .none
+    }
+
+    func tableView(_: UITableView, shouldIndentWhileEditingRowAt _: IndexPath) -> Bool {
+        false
+    }
+
     func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         guard let item = dataSource.itemIdentifier(for: indexPath) else { return false }
         if case .song = item {
@@ -29,102 +38,55 @@ extension PlaylistDetailViewController {
         return false
     }
 
+    /// The song menu, named by the row's entry ID: a playlist can hold the
+    /// same song twice.
     func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard let item = dataSource.itemIdentifier(for: indexPath),
-              case let .song(entryID, _) = item,
-              let songs = playlist?.songs,
-              let song = songs.first(where: { $0.entryID == entryID })
-        else { return nil }
-
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            guard let self else { return nil }
-            let removeAction = UIAction(
-                title: String(localized: "Move Out"),
-                image: UIImage(systemName: "minus.circle"),
-            ) { [weak self] _ in
-                self?.confirmRemove(song: song)
-            }
-
-            let deleteAction = UIAction(
-                title: String(localized: "Delete Song"),
-                image: UIImage(systemName: "trash"),
-                attributes: .destructive,
-            ) { [weak self] _ in
-                self?.confirmDeleteSong(song)
-            }
-            let repairAction = LibraryUI.repairArtworkAction(
-                forTrackID: song.trackID,
-                on: self,
-                environment: environment,
-            )
-
-            return menus.songContext.menu(
-                title: song.title,
-                for: song,
-                configuration: .init(
-                    availablePlaylists: { [weak self] in self?.availableTargetPlaylists(for: song) ?? [] },
-                    showInAlbum: { [weak self] in self?.openAlbum(for: song) },
-                    goToArtist: ArtistMenuProvider.goToArtist(
-                        forTrackID: song.trackID,
-                        artistName: song.artistName,
-                        environment: environment,
-                    ) { [weak self] artist in
-                        self?.menus.navigator.open(.artist(artist))
-                    },
-                    exportItems: { [weak self] in
-                        guard let item = self?.exportItem(for: song) else { return [] }
-                        return [item]
-                    },
-                    primaryActions: menus.playback.songPrimaryActions(
-                        trackProvider: { [weak self] in self?.playbackTrack(for: song) },
-                        queueProvider: { [weak self] in self?.playlistPlaybackTracks() ?? [] },
-                        sourceProvider: { [weak self] in .playlist(self?.playlistID ?? UUID()) },
-                    ),
-                    secondaryActions: repairAction.map { [$0] } ?? [],
-                    destructiveActions: [removeAction, deleteAction],
-                ),
-            )
-        }
+        guard let song = song(at: indexPath), let entryID = song.entryID else { return nil }
+        return menus.contextMenu(.song(song), rowKey: entryID, playContext: playlistSongs)
     }
 
     func tableView(
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        contextMenuTargetedPreview(for: configuration)
+        songPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        contextMenuTargetedPreview(for: configuration)
+        songPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator _: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillDisplay(configuration)
+    }
+
+    func tableView(
+        _: UITableView,
+        willEndContextMenuInteraction _: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillEnd(animator: animator)
+    }
+
+    /// Remove from Playlist. A full swipe only opens its alert, so it stays
+    /// on (plan §8.5).
+    func tableView(
+        _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard let item = dataSource.itemIdentifier(for: indexPath),
-              case let .song(entryID, _) = item,
-              let song = playlist?.songs.first(where: { $0.entryID == entryID })
-        else { return nil }
-
-        let moveOutAction = UIContextualAction(
-            style: .destructive,
-            title: String(localized: "Move Out"),
-        ) { [weak self] _, _, completion in
-            self?.confirmRemove(song: song)
-            completion(true)
-        }
-
-        let configuration = UISwipeActionsConfiguration(actions: [moveOutAction])
-        configuration.performsFirstActionWithFullSwipe = false
-        return configuration
+        guard let song = song(at: indexPath) else { return nil }
+        return menus.trailingSwipe(.song(song))
     }
 
     func tableView(
@@ -146,35 +108,27 @@ extension PlaylistDetailViewController {
     }
 }
 
-// MARK: - UITableViewDragDelegate
+// MARK: - Songs for the menus
 
 extension PlaylistDetailViewController {
-    func tableView(_: UITableView, itemsForBeginning _: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
-        guard let item = dataSource.itemIdentifier(for: indexPath),
-              case let .song(entryID, _) = item,
-              let songs = playlist?.songs,
-              let song = songs.first(where: { $0.entryID == entryID }),
-              let exportItem = exportItem(for: song)
-        else { return [] }
+    func song(at indexPath: IndexPath) -> SongRef? {
+        guard case let .song(entryID, _) = dataSource.itemIdentifier(for: indexPath),
+              let entry = playlist?.songs.first(where: { $0.entryID == entryID })
+        else { return nil }
+        return SongRef(entry)
+    }
 
-        let fileExtension = exportItem.sourceURL.pathExtension
-        let fileName = fileExtension.isEmpty
-            ? exportItem.preferredFileBaseName
-            : "\(exportItem.preferredFileBaseName).\(fileExtension)"
+    /// The playlist's songs, read when Play is tapped.
+    var playlistSongs: @MainActor () -> [SongRef] {
+        { [weak self] in self?.playlist?.songs.map(SongRef.init) ?? [] }
+    }
 
-        let provider = NSItemProvider()
-        provider.suggestedName = fileName
-        provider.registerFileRepresentation(
-            forTypeIdentifier: "public.audio",
-            fileOptions: [],
-            visibility: .all,
-        ) { completion in
-            completion(exportItem.sourceURL, false, nil)
-            return nil
+    private func songPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        contextMenuTargetedPreview(for: configuration) { [weak self] itemID in
+            guard let self, let entryID = itemID.rowKey,
+                  let entry = playlist?.songs.first(where: { $0.entryID == entryID })
+            else { return nil }
+            return dataSource.indexPath(for: .song(entryID: entryID, trackID: entry.trackID))
         }
-
-        let dragItem = UIDragItem(itemProvider: provider)
-        dragItem.localObject = song
-        return [dragItem]
     }
 }

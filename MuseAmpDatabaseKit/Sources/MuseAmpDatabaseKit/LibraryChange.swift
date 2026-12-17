@@ -13,7 +13,8 @@ import Foundation
 /// Writes are coalesced at the source: the first write after a quiet period
 /// schedules a delivery 250 ms later, batch commands (`removeTracks`,
 /// rebuild, tag backfill, `deletePlaylists`, `addPlaylistEntries`,
-/// `replacePlaylistEntries`) deliver when they finish, and
+/// `insertPlaylistEntries`, `replacePlaylistEntries`) deliver when they
+/// finish, and
 /// `DatabaseManager.withChangeBatch` holds deliveries until its body returns
 /// (at most 2 s at a time).
 ///

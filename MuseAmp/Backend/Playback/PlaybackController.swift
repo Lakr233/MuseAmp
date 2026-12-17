@@ -82,6 +82,10 @@ final class PlaybackController {
         visibleInterfaces.isEmpty
     }
 
+    /// Opens Now Playing the way a tap on the mini player does. The app's
+    /// root registers it once; a tap on the current song in a list uses it.
+    var presentNowPlaying: (@MainActor () -> Void)?
+
     init(
         apiClient _: APIClient? = nil,
         database: MusicLibraryDatabase,
@@ -292,16 +296,24 @@ final class PlaybackController {
         }
 
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            pendingSeekSnapshotTime = 0
-            await player.seek(to: 0)
-            if pendingSeekSnapshotTime == 0 {
-                pendingSeekSnapshotTime = nil
-            }
-            beginPlayHistoryPlay(for: player.currentItem)
-            player.play()
-            refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
+            await self?.restartCurrentTrackAndPlay()
         }
+    }
+
+    /// Starts the current song again from the top and plays it. Returns
+    /// once the seek has landed.
+    func restartCurrentTrackAndPlay() async {
+        guard player.currentItem != nil else {
+            return
+        }
+        pendingSeekSnapshotTime = 0
+        await player.seek(to: 0)
+        if pendingSeekSnapshotTime == 0 {
+            pendingSeekSnapshotTime = nil
+        }
+        beginPlayHistoryPlay(for: player.currentItem)
+        player.play()
+        refreshSnapshot(currentTime: 0, duration: player.duration, persistState: true)
     }
 
     /// Takes the tracks out of the whole queue, played songs included, as
@@ -460,9 +472,27 @@ final class PlaybackController {
 
     @discardableResult
     func toggleLiked(_ track: PlaybackTrack) -> LikedToggleResult {
-        let result = playlistStore.toggleLiked(track.playlistEntry)
+        toggleLiked(entry: track.playlistEntry)
+    }
+
+    /// Likes or unlikes with an entry the caller built from the song's own
+    /// record, so Liked Songs keeps what that record knows (album, cover).
+    @discardableResult
+    func toggleLiked(entry: PlaylistEntry) -> LikedToggleResult {
+        let result = playlistStore.toggleLiked(entry)
         refreshSnapshot(persistState: true)
         return result
+    }
+
+    /// Likes these entries in one write and refreshes the snapshot once;
+    /// see `PlaylistStore.like(_:)`. Returns the entries liked now.
+    @discardableResult
+    func like(entries: [PlaylistEntry]) -> [PlaylistEntry]? {
+        let liked = playlistStore.like(entries)
+        if liked?.isEmpty != true {
+            refreshSnapshot(persistState: true)
+        }
+        return liked
     }
 
     @discardableResult

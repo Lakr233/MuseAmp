@@ -100,6 +100,22 @@ final nonisolated class MusicLibraryDatabase: @unchecked Sendable {
         }
     }
 
+    /// Removes the tracks as `removeTracks(trackIDs:)` does, on the
+    /// database's own executor: deleting thousands of files and rows does
+    /// not hold the main thread (review-p4 M2).
+    func removeTracksInBackground(trackIDs: [String]) async {
+        guard !trackIDs.isEmpty else {
+            return
+        }
+
+        AppLog.info(self, "removeTracksInBackground count=\(trackIDs.count)")
+        do {
+            _ = try await databaseManager.send(.removeTracks(trackIDs: trackIDs))
+        } catch {
+            AppLog.error(self, "removeTracksInBackground failed count=\(trackIDs.count) error=\(error)")
+        }
+    }
+
     @discardableResult
     func syncLibrary(
         forceArtwork: Bool = false,

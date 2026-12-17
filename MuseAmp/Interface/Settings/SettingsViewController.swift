@@ -17,13 +17,14 @@ final class SettingsViewController: SafeAreaStackScrollController {
     /// pushing from the page that is on screen.
     enum Page {
         case main
-        case diagnostics
+        case advanced
     }
 
     let environment: AppEnvironment
     let page: Page
     private var downloadsObject: ConfigurableObject?
     private var downloadsRowViews: [UIView] = []
+    private var songsInBackupObject: ConfigurableObject?
     private var cancellables: Set<AnyCancellable> = []
     private nonisolated(unsafe) var serverConfigurationObserver: (any NSObjectProtocol)?
     var serverProfileView: ConfigurableInfoView?
@@ -42,8 +43,8 @@ final class SettingsViewController: SafeAreaStackScrollController {
         switch page {
         case .main:
             title = String(localized: "Settings")
-        case .diagnostics:
-            title = String(localized: "Diagnostics")
+        case .advanced:
+            title = String(localized: "Advanced")
         }
     }
 
@@ -69,47 +70,52 @@ final class SettingsViewController: SafeAreaStackScrollController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadsExplain()
+        refreshSongsInBackupExplain()
         refreshServerProfile()
     }
 
     override func setupContentViews() {
         super.setupContentViews()
 
-        if page == .diagnostics {
-            addSection(rows: [
-                makeLogsObject().createView(),
-                makeRebuildDatabaseObject().createView(),
-                makeRebuildAllLyricsIndexObject().createView(),
-            ])
+        if page == .advanced {
+            setupAdvancedContentViews()
             return
         }
 
         addSection(String(localized: "Server"), rows: [makeServerConfigurationView()])
 
-        var transferRows: [UIView] = [makeTransferObject().createView()]
-        if #available(iOS 16.0, macCatalyst 17.0, *) {
-            transferRows.append(makeAppleMusicImportObject().createView())
-        }
-        addSection(String(localized: "Transfer"), rows: transferRows)
+        addSection(String(localized: "Transfer"), rows: [makeTransferObject().createView()])
 
         let downloads = makeDownloadsObject()
         downloadsObject = downloads
         downloadsRowViews = addRow(downloads.createView())
         updateDownloadsRowVisibility()
 
+        let songsInBackup = makeSongsInBackupObject()
+        songsInBackupObject = songsInBackup
+        _ = addRow(songsInBackup.createView())
+
         addSection(String(localized: "Tweaks"), rows: [
             makeLyricsAutoConvertChineseObject().createView(),
             makeCleanSongTitleObject().createView(),
-            makeClearPlayHistoryObject().createView(),
-            makeDiagnosticsPageObject().createView(),
+            makeAdvancedPageObject().createView(),
         ])
+
+        buildFooter()
+    }
+
+    func setupAdvancedContentViews() {
+        addSection(String(localized: "History"), rows: [
+            makePlayHistoryObject().createView(),
+            makeSearchHistoryObject().createView(),
+        ])
+
+        addSection(String(localized: "Troubleshooting"), rows: [makeLogsObject().createView()])
 
         addSection(String(localized: "About"), rows: [
             makePrivacyPolicyObject().createView(),
             makeOpenSourceLicensesObject().createView(),
         ])
-
-        buildFooter()
     }
 }
 
@@ -143,6 +149,19 @@ private extension SettingsViewController {
 
     func refreshDownloadsExplain() {
         downloadsObject?.explain = downloadsExplain()
+    }
+
+    /// The store counts the songs off the main thread; the text shows the
+    /// size once it is known.
+    func refreshSongsInBackupExplain() {
+        guard songsInBackupObject != nil else {
+            return
+        }
+        let store = environment.libraryBackupStore
+        Task { [weak self] in
+            let size = await store.measureSongsSize()
+            self?.songsInBackupObject?.explain = store.footer(songsSize: size)
+        }
     }
 
     /// The Downloads row shows only while the download queue has tasks,
@@ -192,14 +211,20 @@ extension SettingsViewController {
         )
     }
 
-    func makeDiagnosticsPageObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "stethoscope",
-            title: "Diagnostics",
-            explain: "Logs, database rebuild, and lyrics index rebuild for troubleshooting.",
-            ephemeralAnnotation: .page { [environment] in
-                SettingsViewController(environment: environment, page: .diagnostics)
-            },
+    func makeSongsInBackupObject() -> ConfigurableObject {
+        let store = environment.libraryBackupStore
+        #if targetEnvironment(macCatalyst)
+            let icon = "externaldrive.badge.timemachine"
+        #else
+            let icon = "externaldrive.badge.icloud"
+        #endif
+        return ConfigurableObject(
+            icon: icon,
+            title: "Include Songs in Backups",
+            explain: store.footer(songsSize: store.songsSize),
+            key: store.enabledKey,
+            defaultValue: false,
+            annotation: .toggle,
         )
     }
 

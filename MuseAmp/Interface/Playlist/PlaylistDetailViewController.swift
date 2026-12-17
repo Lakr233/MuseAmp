@@ -23,7 +23,7 @@ nonisolated enum PlaylistDetailItem: Hashable {
 }
 
 @MainActor
-final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate, UITableViewDragDelegate {
+final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate {
     private static let headerCoverSideLength: CGFloat = 200
 
     let playlistID: UUID
@@ -44,8 +44,9 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     var localArtworkPrefetchTask: Task<Void, Never>?
     private(set) var headerArtworkImage: UIImage?
     private var headerCoverData: Data?
+    private var isHoldingSnapshot = false
 
-    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
+    lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.playlist(id: playlistID)))
     lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
     lazy var coverPreviewPresenter = ImageQuickLookPreviewPresenter(viewController: self)
 
@@ -124,6 +125,18 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadStateUI()
+    }
+
+    // A menu open when the screen goes or changes size may never report its
+    // end: held updates go through now (L4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 
     override func setEditing(_ editing: Bool, animated: Bool) {
@@ -245,8 +258,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
         tableView.sectionHeaderTopPadding = 0
-        tableView.dragInteractionEnabled = true
-        tableView.dragDelegate = self
+        configureDragAndDrop()
 
         configureDetailTableView(backgroundColor: .systemBackground)
     }
@@ -263,8 +275,9 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             tableView: tableView,
             playlistID: playlistID,
             store: store,
-            onDeleteSong: { [weak self] song in
-                self?.removeSongFromPlaylist(song)
+            onMoveSong: { [weak self] entryID, source, destination in
+                guard let self else { return }
+                menus.moveRow(entryID, in: playlistID, from: source, to: destination)
             },
         ) { [weak self] tableView, indexPath, item -> UITableViewCell? in
             guard let self else { return UITableViewCell() }
@@ -292,6 +305,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
                 cell.configure(content: SongRowContent(playlistEntry: song, artworkURL: artworkURL(for: song)))
                 cell.setDownloadedIndicatorVisible(environment.downloadStore.isDownloaded(trackID: song.trackID))
                 cell.setNowPlaying(trackID == environment.playbackController.latestSnapshot.currentTrack?.id)
+                menus.applyAccessibilityActions(to: cell, for: .song(SongRef(song)), playContext: playlistSongs)
                 return cell
 
             case .footer:
@@ -323,6 +337,20 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     }
 
     func applySnapshot() {
+        // The rows stay put under an open long-press menu; the newest list
+        // applies once it has gone (plan §8.1).
+        guard !menus.isShowingContextMenu else {
+            if !isHoldingSnapshot {
+                isHoldingSnapshot = true
+                menus.afterContextMenuCloses { [weak self] in
+                    self?.isHoldingSnapshot = false
+                    self?.applySnapshot()
+                }
+            }
+            let songs = playlist?.songs ?? []
+            menus.dismissContextMenu(in: tableView) { entryID in songs.contains { $0.entryID == entryID } }
+            return
+        }
         let current = dataSource.snapshot()
         let snapshot = makeSnapshot(replacing: current)
 
@@ -392,21 +420,25 @@ extension PlaylistDetailViewController: UIImagePickerControllerDelegate, UINavig
 final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<PlaylistDetailSection, PlaylistDetailItem> {
     private let playlistID: UUID
     private let store: PlaylistStore
-    private let onDeleteSong: (PlaylistEntry) -> Void
+    /// A song row the table moved: its entry ID, and where it was and is
+    /// among the songs. The page hands it to its menu host.
+    private let onMoveSong: (_ entryID: String, _ source: Int, _ destination: Int) -> Void
 
     init(
         tableView: UITableView,
         playlistID: UUID,
         store: PlaylistStore,
-        onDeleteSong: @escaping (PlaylistEntry) -> Void,
+        onMoveSong: @escaping (_ entryID: String, _ source: Int, _ destination: Int) -> Void,
         cellProvider: @escaping UITableViewDiffableDataSource<PlaylistDetailSection, PlaylistDetailItem>.CellProvider,
     ) {
         self.playlistID = playlistID
         self.store = store
-        self.onDeleteSong = onDeleteSong
+        self.onMoveSong = onMoveSong
         super.init(tableView: tableView, cellProvider: cellProvider)
     }
 
+    /// Reorder mode moves songs only; removing one is its menu's or its
+    /// swipe's, which ask first (B7).
     override func tableView(_: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
         isSongItem(at: indexPath)
     }
@@ -415,6 +447,8 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
         isSongItem(at: indexPath)
     }
 
+    /// A drag of one song row within the page, or a move in Reorder mode.
+    /// The move goes to the menu host, as a drop of several rows does.
     override func tableView(_: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
         guard let sourceItem = itemIdentifier(for: sourceIndexPath),
               case let .song(entryID, _) = sourceItem
@@ -424,22 +458,8 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
 
         let destTrackIndex = itemIdentifier(for: destinationIndexPath).flatMap { tracksSnapshot.firstIndex(of: $0) }
             ?? max(tracksSnapshot.count - 1, 0)
-        AppLog.info("PlaylistDetailViewController", "moveSong from=\(sourceTrackIndex) to=\(destTrackIndex) playlistID=\(playlistID)")
         // By entry ID: a stale row index can never move the wrong song.
-        store.moveSong(entryID: entryID, in: playlistID, to: destTrackIndex)
-    }
-
-    override func tableView(
-        _: UITableView,
-        commit editingStyle: UITableViewCell.EditingStyle,
-        forRowAt indexPath: IndexPath,
-    ) {
-        guard editingStyle == .delete,
-              let item = itemIdentifier(for: indexPath),
-              case let .song(entryID, _) = item,
-              let song = store.playlist(for: playlistID)?.songs.first(where: { $0.entryID == entryID })
-        else { return }
-        onDeleteSong(song)
+        onMoveSong(entryID, sourceTrackIndex, destTrackIndex)
     }
 
     private func isSongItem(at indexPath: IndexPath) -> Bool {

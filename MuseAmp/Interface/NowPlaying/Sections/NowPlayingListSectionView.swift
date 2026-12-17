@@ -20,8 +20,11 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
         static let activeRowAnchorFraction: CGFloat = 1.0 / 3.0
         static let footerSpacerHeight: CGFloat = 100
         static let programmaticScrollBlockDuration: TimeInterval = 1.0
-        static let maxVisibleHistoryTracks = 3
-        static let maxVisibleQueueTracks = 10
+        /// Played songs listed above the current one.
+        static let maxVisibleHistoryTracks = 10
+        /// Songs listed after the current one, which is not counted. When
+        /// more follow, the footer counts every song after the current one.
+        static let maxVisibleUpcomingTracks = 100
         static let footerRowHeight: CGFloat = 44
         static let queueRowInsets = UIEdgeInsets(
             top: 6,
@@ -45,11 +48,10 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
     var onToggleShuffle: () -> Void = {}
     var onCycleRepeatMode: () -> Void = {}
     var onSelectQueueTrack: (Int) -> Void = { _ in }
-    var onRemoveQueueTrack: (Int) -> Void = { _ in }
-    var onRestartCurrentTrack: () -> Void = {}
-    var onPlayFromHere: (Int) -> Void = { _ in }
-    var onPlayNext: (Int) -> Void = { _ in }
-    var pendingContextMenuRemoval: Int?
+    /// The queue rows' menus and swipes (plan §4.2).
+    var menus: MenuHost?
+    /// The latest queue, waiting while a row's menu is open.
+    private var heldQueue: (queue: [PlaybackTrack], playerIndex: Int?, repeatMode: RepeatMode)?
 
     let queueTableView: UITableView = {
         let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
@@ -121,13 +123,43 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
         fatalError()
     }
 
+    /// Now Playing closing with a row's menu open (L4).
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil {
+            menus?.releaseContextMenuHold()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         updateSpacerFramesIfNeeded()
         performPendingAutoScrollIfNeeded(animated: true)
     }
 
+    /// A change under an open row menu waits until the menu has gone, so
+    /// the rows do not move under it (plan §8.1, review L9). Only the latest
+    /// queue waits.
     func updateQueue(
+        queue: [PlaybackTrack],
+        playerIndex: Int?,
+        repeatMode: RepeatMode,
+    ) {
+        guard let menus, menus.isShowingContextMenu else {
+            applyQueue(queue: queue, playerIndex: playerIndex, repeatMode: repeatMode)
+            return
+        }
+        let isFirstHeld = heldQueue == nil
+        heldQueue = (queue, playerIndex, repeatMode)
+        guard isFirstHeld else { return }
+        menus.afterContextMenuCloses { [weak self] in
+            guard let self, let held = heldQueue else { return }
+            heldQueue = nil
+            applyQueue(queue: held.queue, playerIndex: held.playerIndex, repeatMode: held.repeatMode)
+        }
+    }
+
+    private func applyQueue(
         queue: [PlaybackTrack],
         playerIndex: Int?,
         repeatMode: RepeatMode,
@@ -326,6 +358,7 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
             cell.contentView.alpha = item.isPlayed ? 0.58 : 1
             cell.separatorInset = .zero
             cell.layoutMargins = .zero
+            applyMenuAccessibilityActions(to: cell, at: indexPath)
             return cell
         }
     }

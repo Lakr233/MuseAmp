@@ -26,11 +26,15 @@ final class AudioImportPresenter: NSObject {
         viewController.presentOnTop(picker, animated: true)
     }
 
+    /// Imports the files with progress, then says what came in.
+    /// `onImported` gets the result first (a drop on a playlist adds the
+    /// songs) and returns whether the summary still shows.
     static func presentImport(
         on viewController: UIViewController,
         importer: AudioFileImporter,
         urls: [URL],
         afterImport: (@MainActor () -> Void)? = nil,
+        onImported: (@MainActor (AudioImportResult) -> Bool)? = nil,
     ) {
         guard !urls.isEmpty else { return }
         ProgressActionPresenter.runWithProgress(
@@ -45,7 +49,7 @@ final class AudioImportPresenter: NSObject {
                 return result
             },
             onSuccess: { [weak viewController] result in
-                guard let viewController else { return }
+                guard onImported?(result) ?? true, let viewController else { return }
                 showImportResult(result, on: viewController)
             },
         )

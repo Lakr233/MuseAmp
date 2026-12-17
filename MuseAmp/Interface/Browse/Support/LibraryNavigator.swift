@@ -37,6 +37,27 @@ final class LibraryNavigator {
         Self.open(destination, in: navigationController, environment: environment, animated: animated)
     }
 
+    /// From Now Playing, which has no stack of its own: the root closes Now
+    /// Playing when it is open, then opens the page in the stack on screen.
+    func openFromPlayer(_ destination: Destination) {
+        let root = viewController?.view.window?.rootViewController
+            ?? viewController?.presentingViewController?.view.window?.rootViewController
+        guard let main = root as? MainController else {
+            AppLog.warning(self, "openFromPlayer skipped: no main controller")
+            return
+        }
+        main.openFromNowPlaying(destination)
+    }
+
+    /// The Downloads page, where a song being downloaded shows its progress.
+    func openDownloads() {
+        guard let navigationController = viewController?.navigationController else {
+            AppLog.warning(self, "openDownloads skipped: no navigation controller")
+            return
+        }
+        navigationController.pushViewController(DownloadsViewController(environment: environment), animated: true)
+    }
+
     /// For callers outside a navigation stack of their own (Now Playing,
     /// the popup bar), which find the visible one first.
     static func open(

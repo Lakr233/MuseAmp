@@ -38,10 +38,26 @@ nonisolated struct JSONFileStore<Value: Codable> {
                 withIntermediateDirectories: true,
             )
             try data.write(to: fileURL, options: .atomic)
+            excludeFromBackup(logOwner: logOwner)
             return true
         } catch {
             AppLog.error(logOwner, "save failed error=\(error)")
             return false
+        }
+    }
+
+    /// These files stay on this device. The library folder they sit in no
+    /// longer carries the backup flag itself (see
+    /// `LibraryPaths.applyBackupExclusion(includingSongs:)`), and an atomic
+    /// write replaces the file without its flag, so every save sets it again.
+    private func excludeFromBackup(logOwner: Any) {
+        var url = fileURL
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        do {
+            try url.setResourceValues(resourceValues)
+        } catch {
+            AppLog.error(logOwner, "excludeFromBackup failed error=\(error)")
         }
     }
 

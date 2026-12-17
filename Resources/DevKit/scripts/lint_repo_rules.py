@@ -533,7 +533,11 @@ def check_regex_on_swift(
     exempt: frozenset[str] = frozenset(),
     allowlist: dict[str, tuple[int, str]] | None = None,
     use_no_comments: bool = False,
+    exact_allowlist: bool = False,
 ) -> list[Violation]:
+    """`exact_allowlist`: an allowlisted file must hold exactly its count, so
+    an entry that is too high (or a file down to 0) fails until it is
+    lowered; allowlists that may only shrink use it."""
     violations: list[Violation] = []
     for rel_path in files:
         if rel_path in exempt:
@@ -541,11 +545,20 @@ def check_regex_on_swift(
         st = ctx.swift(rel_path)
         haystack = st.no_comments if use_no_comments else st.code_only
         matches = list(pattern.finditer(haystack))
-        if not matches:
-            continue
         if allowlist and rel_path in allowlist:
             max_count, _reason = allowlist[rel_path]
-            if len(matches) <= max_count:
+            if len(matches) == max_count or (len(matches) < max_count and not exact_allowlist):
+                continue
+            if len(matches) < max_count:
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        1,
+                        f"Stale allowlist entry: found {len(matches)}, allowlist says {max_count}; "
+                        "lower the entry, or remove it at 0.",
+                    )
+                )
                 continue
             violations.append(
                 Violation(
@@ -555,6 +568,8 @@ def check_regex_on_swift(
                     f"{message} (found {len(matches)}, allowlist cap is {max_count})",
                 )
             )
+            continue
+        if not matches:
             continue
         for m in matches:
             violations.append(Violation(rule, rel_path, st.line_of(m.start()), message))
@@ -1163,7 +1178,7 @@ def rule_no_deferred_menu_cached(ctx: RepoContext) -> list[Violation]:
     )
 
 
-TARGETED_PREVIEW_HELPER = "MuseAmp/Backend/MenuProviders/MenuProviderHelpers.swift"
+TARGETED_PREVIEW_HELPER = "MuseAmp/Backend/Menus/MenuPreview.swift"
 
 
 def rule_targeted_preview_in_helper(ctx: RepoContext) -> list[Violation]:
@@ -1175,9 +1190,68 @@ def rule_targeted_preview_in_helper(ctx: RepoContext) -> list[Violation]:
         "targeted-preview-in-helper",
         ctx.swift_files(*APP_TARGETS),
         re.compile(r"\bUITargetedPreview\s*(?:\.\s*init\s*)?\("),
-        "Build context menu previews with `CellContextMenuPreviewHelper.targetedPreview`, "
+        "Build context menu previews with `MenuPreview.targetedPreview`, "
         "which returns nil for a view that is no longer in a window.",
         exempt=frozenset({TARGETED_PREVIEW_HELPER}),
+    )
+
+
+MENUS_DIR = "MuseAmp/Backend/Menus/"
+MENU_HOST = "MuseAmp/Backend/Menus/MenuHost.swift"
+
+# Call sites from before the menu core, with exactly how many each file
+# keeps. Every later phase moves screens to `MenuHost` and lowers or removes
+# their entries; nothing may be added, and an entry above its file's count
+# fails until it is lowered.
+MENUS_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
+    "MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": (1, "lyric lines keep their own menu (plan 4.4)"),
+}
+
+BAR_MENU_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
+    "MuseAmp/Interface/Settings/ConfigurableInfoView.swift": (1, "settings value copy, not a media menu"),
+    "MuseAmp/Interface/Settings/LogViewerController.swift": (1, "log viewer, not a media menu"),
+    "MuseAmp/Interface/Sync/SyncContentPickerViewController.swift": (1, "sync picker, not a media menu"),
+    "MuseAmpTV/Interface/Pairing/TVQRPairingView.swift": (2, "tvOS pairing device picker, not a media menu"),
+}
+
+
+def rule_menus_through_host(ctx: RepoContext) -> list[Violation]:
+    # Menus, swipes and drags are built from the catalogue by `MenuHost`,
+    # so an action has one name, symbol and confirmation everywhere.
+    files = [f for f in ctx.swift_files(*APP_TARGETS) if not f.startswith(MENUS_DIR)]
+    return check_regex_on_swift(
+        ctx,
+        "menus-through-host",
+        files,
+        re.compile(
+            r"\b(?:UIContextMenuConfiguration|UISwipeActionsConfiguration|UIContextualAction|UIDragItem)"
+            r"\s*(?:\.\s*init\s*)?\("
+        ),
+        "Build context menus, swipe actions and drag items through `MenuHost` "
+        "(MuseAmp/Backend/Menus/), from the menu catalogue.",
+        allowlist=MENUS_THROUGH_HOST_ALLOWLIST,
+        exact_allowlist=True,
+    )
+
+
+def rule_bar_menu_through_host(ctx: RepoContext) -> list[Violation]:
+    # A page's "…" is `MenuHost.pageButton`: titled, deferred, created once.
+    # Any other button shows a menu the host made (`buttonMenu`), handed in;
+    # a `.menu =` built on the spot is the eager menu the host replaces.
+    return check_regex_on_swift(
+        ctx,
+        "bar-menu-through-host",
+        ctx.swift_files(*APP_TARGETS),
+        re.compile(
+            r"\bUIBarButtonItem\s*(?:\.\s*init\s*)?\("
+            r"(?:[^()]|\((?:[^()]|\([^()]*\))*\))*?\bmenu\s*:"
+            r"|\.menu\s*=(?!=)"
+        ),
+        "Give a bar button or button its menu through `MenuHost` "
+        "(`pageButton`, `buttonMenu`).",
+        exempt=frozenset({MENU_HOST}),
+        allowlist=BAR_MENU_THROUGH_HOST_ALLOWLIST,
+        exact_allowlist=True,
     )
 
 
@@ -2169,12 +2243,22 @@ def rule_fold_api_through_helper(ctx: RepoContext) -> list[Violation]:
     # Both APIs misbehave on a view that has left its window while folding;
     # the helper holds the checks for that.
     helper = "MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift"
+    # The bar APIs of iOS 27 (plan §9.2) need the same SDK flag and
+    # availability checks; their helper sets them in one place.
+    bar_helper = "MuseAmp/Interface/Common/Helpers/UIBarButtonItem+Duo.swift"
+    files = ctx.swift_files(*APP_TARGETS)
     return check_regex_on_swift(
         ctx,
         "fold-api-through-helper",
-        [p for p in ctx.swift_files(*APP_TARGETS) if p != helper],
+        [p for p in files if p != helper],
         re.compile(r"\breservedRegions\s*\(|\bUIHingeInteraction\b"),
         "Use `activeVerticalFold()` and `observeHinge(_:)` from UIView+VerticalFold.swift for the iPhone Duo fold.",
+    ) + check_regex_on_swift(
+        ctx,
+        "fold-api-through-helper",
+        [p for p in files if p != bar_helper],
+        re.compile(r"\bvisibilityPriority\b|\baxisBehavior\b|\bpreferredVerticalBarBehavior\b|\bverticalBarEdge\b"),
+        "Set bar item priorities with `keepsOutOfOverflow()` and `yieldsToOverflow()` from UIBarButtonItem+Duo.swift.",
     )
 
 
@@ -2232,6 +2316,8 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("no-reload-items", rule_no_reload_items),
     ("no-deferred-menu-cached", rule_no_deferred_menu_cached),
     ("targeted-preview-in-helper", rule_targeted_preview_in_helper),
+    ("menus-through-host", rule_menus_through_host),
+    ("bar-menu-through-host", rule_bar_menu_through_host),
     ("present-from-topmost", rule_present_from_topmost),
     ("notification-namespace", rule_notification_namespace),
     ("notification-name-nonisolated", rule_notification_name_nonisolated),
@@ -2507,8 +2593,48 @@ def run_self_test() -> int:
     check("deferred-menu-ok", "no-deferred-menu-cached", {"MuseAmp/A.swift": "UIDeferredMenuElement.uncached { $0([]) }\n"}, False)
     check("targeted-preview-bad", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "return UITargetedPreview(view: cell)\n"}, True)
     check("targeted-preview-init-bad", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "return UITargetedPreview.init(view: cell)\n"}, True)
-    check("targeted-preview-helper-ok", "targeted-preview-in-helper", {"MuseAmp/Backend/MenuProviders/MenuProviderHelpers.swift": "return UITargetedPreview(view: cell)\n"}, False)
+    check("targeted-preview-helper-ok", "targeted-preview-in-helper", {"MuseAmp/Backend/Menus/MenuPreview.swift": "return UITargetedPreview(view: cell)\n"}, False)
     check("targeted-preview-type-ok", "targeted-preview-in-helper", {"MuseAmp/Interface/A.swift": "func f() -> UITargetedPreview? { nil }\n"}, False)
+    check("menus-config-bad", "menus-through-host", {"MuseAmp/Interface/A.swift": "return UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"}, True)
+    check("menus-swipe-bad", "menus-through-host", {"MuseAmp/Interface/A.swift": "let c = UISwipeActionsConfiguration(actions: [])\n"}, True)
+    check("menus-contextual-bad", "menus-through-host", {"MuseAmp/Interface/A.swift": "let a = UIContextualAction(style: .normal, title: t) { _, _, done in done(true) }\n"}, True)
+    check("menus-drag-init-bad", "menus-through-host", {"MuseAmp/Interface/A.swift": "let d = UIDragItem.init(itemProvider: p)\n"}, True)
+    check("menus-host-ok", "menus-through-host", {"MuseAmp/Backend/Menus/MenuRenderer.swift": "return UISwipeActionsConfiguration(actions: [a])\n"}, False)
+    check("menus-type-ok", "menus-through-host", {"MuseAmp/Interface/A.swift": "func f() -> UIContextMenuConfiguration? { nil }\n"}, False)
+    check("menus-comment-ok", "menus-through-host", {"MuseAmp/Interface/A.swift": "// UIDragItem(itemProvider: p)\nlet s = \"UIDragItem(\"\n"}, False)
+    check(
+        "menus-allowlisted-ok",
+        "menus-through-host",
+        {"MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": "UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"},
+        False,
+    )
+    check(
+        "menus-allowlist-cap-bad",
+        "menus-through-host",
+        {"MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": "UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\nUIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"},
+        True,
+    )
+    check(
+        "menus-allowlist-stale-bad",
+        "menus-through-host",
+        {"MuseAmp/Interface/Search/SearchViewController+Table.swift": "UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"},
+        True,
+    )
+    check(
+        "menus-allowlist-zero-bad",
+        "menus-through-host",
+        {"MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": "let x = 1\n"},
+        True,
+    )
+    check("bar-menu-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(\n    image: UIImage(systemName: \"ellipsis.circle\"),\n    menu: menu,\n)\n"}, True)
+    check("bar-menu-title-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(title: t, image: nil, primaryAction: nil, menu: m)\n"}, True)
+    check("bar-menu-host-ok", "bar-menu-through-host", {"MuseAmp/Backend/Menus/MenuHost.swift": "let b = UIBarButtonItem(title: t, image: i, menu: m)\n"}, False)
+    check("bar-menu-action-ok", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(image: UIImage(systemName: \"plus\"), primaryAction: UIAction { _ in go(1) })\n"}, False)
+    check("bar-menu-later-menu-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(image: i)\nlet m = UIMenu(title: t, children: [])\nb.menu = m\n"}, True)
+    check("bar-menu-optional-assign-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "navigationItem.rightBarButtonItem?.menu = buildMenu()\n"}, True)
+    check("bar-menu-compare-ok", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "if button.menu == nil { return }\n"}, False)
+    check("bar-menu-host-menu-ok", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIButton(type: .system)\nb.showsMenuAsPrimaryAction = true\n"}, False)
+    check("bar-menu-allowlisted-ok", "bar-menu-through-host", {"MuseAmp/Interface/Settings/LogViewerController.swift": "let b = UIBarButtonItem(image: i, menu: m)\n"}, False)
     check("present-handed-in-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "viewController.present(alert, animated: true)\n"}, True)
     check("present-optional-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "presenter?.present(nav, animated: false)\n"}, True)
     check("present-on-top-ok", "present-from-topmost", {"MuseAmp/Interface/A.swift": "viewController.presentOnTop(alert, animated: true)\n"}, False)
@@ -2698,6 +2824,13 @@ def run_self_test() -> int:
     )
     check("fold-api-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "for r in view.reservedRegions(kind: .division) {}\n"}, True)
     check("fold-hinge-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "let i = UIHingeInteraction { _, _ in }\n"}, True)
+    check("fold-bar-priority-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "item.visibilityPriority = .high\n"}, True)
+    check(
+        "fold-bar-priority-helper-ok",
+        "fold-api-through-helper",
+        {"MuseAmp/Interface/Common/Helpers/UIBarButtonItem+Duo.swift": "visibilityPriority = .high\n"},
+        False,
+    )
     check(
         "fold-api-helper-ok",
         "fold-api-through-helper",

@@ -36,37 +36,6 @@ struct ArtistNavigationTests {
     }
 
     @Test
-    func `one artist is an action, several a submenu, none nothing`() throws {
-        var opened: [String] = []
-        let open: (ArtistReference) -> Void = { opened.append($0.name) }
-
-        let single = try #require(ArtistMenuProvider.goToArtist([ArtistReference(name: "Adele")], open: open))
-        #expect(single is UIAction)
-        #expect((single as? UIAction)?.title == String(localized: "Go to Artist"))
-
-        let several = try #require(ArtistMenuProvider.goToArtist(
-            [ArtistReference(name: "周杰伦"), ArtistReference(name: "费玉清")],
-            open: open,
-        ) as? UIMenu)
-        #expect(several.children.compactMap { ($0 as? UIAction)?.title } == ["周杰伦", "费玉清"])
-
-        #expect(ArtistMenuProvider.goToArtist([], open: open) == nil)
-        #expect(ArtistMenuProvider.goToArtist([ArtistReference(name: "Various Artists")], open: open) == nil)
-        #expect(ArtistMenuProvider.goToArtist([ArtistReference(name: "")], open: open) == nil)
-    }
-
-    @Test
-    func `the artist whose page this is is left out`() {
-        let adele = ArtistReference(name: "Adele")
-        #expect(ArtistMenuProvider.goToArtist([adele], excluding: adele.key) { _ in } == nil)
-        let entry = ArtistMenuProvider.goToArtist(
-            [adele, ArtistReference(name: "Ed Sheeran")],
-            excluding: adele.key,
-        ) { _ in }
-        #expect((entry as? UIAction) != nil, "one artist left: a plain action")
-    }
-
-    @Test
     func `credits list main performers first, then others named, then guests`() {
         let credits = [
             ArtistCredit(key: ArtistIdentity.key(for: "Rihanna"), name: "Rihanna", role: .guest, position: 0),

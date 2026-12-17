@@ -5,10 +5,21 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import Foundation
 import SPIndicator
+import UIKit
 
 enum DownloadSubmissionFeedbackPresenter {
+    /// Download All has songs to look up on the server before they can be
+    /// queued; the usual toast follows once they are. A drop on a playlist
+    /// shows it too, under its own title, while its lists are read.
+    static func presentPreparing(title: String = String(localized: "Download All Songs")) {
+        SPIndicator.present(
+            title: title,
+            message: String(localized: "Preparing…"),
+            preset: .spin(.medium),
+        )
+    }
+
     static func present(_ result: DownloadManager.SubmitResult) {
         var parts: [String] = []
         if result.queued > 0 {

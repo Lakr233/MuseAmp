@@ -13,7 +13,7 @@ extension AppEnvironment {
     /// Opens the journal in the default library at launch, so work that runs
     /// before the library boots is written to it instead of dropped.
     static func bootstrapLogging() {
-        AppLog.bootstrap(with: LibraryPaths())
+        AppLog.bootstrap(with: LibraryPaths(includesSongsInBackup: AppPreferences.isSongsInBackupEnabled()))
     }
 
     static func initializeDatabaseManagerSynchronously(
@@ -27,11 +27,15 @@ extension AppEnvironment {
     /// The manager, not opened yet: `initialize()` opens the databases and
     /// runs any upgrade or recovery on the database actor.
     static func makeDatabaseManager(baseDirectory: URL? = nil) -> DatabaseManager {
-        let paths = LibraryPaths(baseDirectory: baseDirectory)
+        let paths = LibraryPaths(
+            baseDirectory: baseDirectory,
+            includesSongsInBackup: AppPreferences.isSongsInBackupEnabled(),
+        )
         AppLog.bootstrap(with: paths)
         let metadataReader = EmbeddedMetadataReader()
         return DatabaseManager(
             baseDirectory: paths.baseDirectory,
+            includesSongsInBackup: paths.includesSongsInBackup,
             dependencies: makeRuntimeDependencies(
                 metadataReader: metadataReader,
                 paths: paths,
@@ -133,8 +137,22 @@ extension AppEnvironment {
 @MainActor
 final class AppEnvironmentLoader {
     private var loadTask: Task<AppEnvironment, any Error>?
+    /// Restores the queue saved by the last session. Set together with
+    /// `environment`.
+    private var playbackRestoreTask: Task<Void, Never>?
+    private let makeEnvironment: @MainActor () async throws -> AppEnvironment
+    private let restorePlayback: @MainActor (AppEnvironment) async -> Void
 
     private(set) var environment: AppEnvironment?
+
+    /// Tests pass their own environment and restore.
+    init(
+        makeEnvironment: @escaping @MainActor () async throws -> AppEnvironment = AppEnvironmentLoader.makeLaunchEnvironment,
+        restorePlayback: @escaping @MainActor (AppEnvironment) async -> Void = AppEnvironmentLoader.restoreSavedPlayback(in:),
+    ) {
+        self.makeEnvironment = makeEnvironment
+        self.restorePlayback = restorePlayback
+    }
 
     func load() async throws -> AppEnvironment {
         if let environment {
@@ -152,22 +170,45 @@ final class AppEnvironmentLoader {
         }
     }
 
+    /// The environment once the queue of the last session is restored.
+    /// App Intents read or replace the queue, and launch restores it in
+    /// the background: a queue an intent starts before the restore ends
+    /// would be replaced by the old one, and the current song would read
+    /// as nothing.
+    func loadRestoringPlayback() async throws -> AppEnvironment {
+        let environment = try await load()
+        await playbackRestoreTask?.value
+        return environment
+    }
+
     private func makeLoadTask() -> Task<AppEnvironment, any Error> {
-        Task { @MainActor [weak self] in
-            let manager = AppEnvironment.makeDatabaseManager()
-            // Opening, upgrading and any recovery run on the database actor,
-            // off the main thread.
-            try await manager.initialize()
-            let environment = AppEnvironment(databaseManager: manager)
+        Task { @MainActor [weak self, makeEnvironment, restorePlayback] in
+            let environment = try await makeEnvironment()
+            let restoreTask = Task { @MainActor [environment] in
+                await restorePlayback(environment)
+            }
             self?.environment = environment
+            self?.playbackRestoreTask = restoreTask
             AppLog.info("AppEnvironmentLoader", "environment ready")
             Task { @MainActor [environment] in
-                _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
+                await restoreTask.value
                 environment.downloadManager.reconcileOnLaunch()
                 environment.backfillTrackTagsIfNeeded()
                 environment.libraryDatabase.startBrowseIndexMaintenance()
             }
             return environment
         }
+    }
+
+    static func makeLaunchEnvironment() async throws -> AppEnvironment {
+        let manager = AppEnvironment.makeDatabaseManager()
+        // Opening, upgrading and any recovery run on the database actor,
+        // off the main thread.
+        try await manager.initialize()
+        return AppEnvironment(databaseManager: manager)
+    }
+
+    static func restoreSavedPlayback(in environment: AppEnvironment) async {
+        _ = await environment.playbackController.restorePersistedPlaybackIfNeeded()
     }
 }

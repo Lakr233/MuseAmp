@@ -198,7 +198,7 @@ struct SearchViewControllerTests {
             #expect(serverSong.reference.albumID == "server-album")
             #expect(serverSong.reference.highlightSongIDs == ["server-song"])
 
-            // Songs and lyrics play when tapped; Show in Album opens them.
+            // Songs and lyrics play when tapped; Go to Album opens them.
             // No embedded cover, so the page loads no artwork file the
             // sandbox does not have.
             let track = AudioTrackRecord(
@@ -216,11 +216,12 @@ struct SearchViewControllerTests {
             let passage = LyricsPassage(index: 0, lines: [
                 LyricsSnippetLine(text: HighlightedText(text: "carry your lantern"), time: 84, isMatch: true),
             ])
-            let showInAlbum = try #require(
-                controller.accessibilityActions(track: track, passage: passage)
-                    .first { $0.name == String(localized: "Show in Album") },
+            let line = LyricLineRef(song: SongRef(track), time: passage.startTime, text: passage.copyText)
+            let goToAlbum = try #require(
+                controller.menus.accessibilityActions(.lyricLine(line))
+                    .first { $0.name == String(localized: "Go to Album") },
             )
-            let lyrics = try await opened { _ = showInAlbum.actionHandler?(showInAlbum) }
+            let lyrics = try await opened { _ = goToAlbum.actionHandler?(goToAlbum) }
             #expect(lyrics.reference.songID == "song-3")
             #expect(lyrics.reference.albumID == "album-3")
         }
@@ -254,7 +255,7 @@ struct SearchViewControllerTests {
     func `Song, album, server song and server album menus offer Go to Artist`() async throws {
         try await withSearchScreen { controller, _ in
             // Go to Artist reads the credits when the menu opens, so it is a
-            // deferred element beside Show in Album or Open.
+            // deferred element beside Go to Album or Open.
             func sectionHoldsDeferredElement(beside title: String, in menu: UIMenu) -> Bool {
                 for case let section as UIMenu in menu.children {
                     let titles = section.children.compactMap { ($0 as? UIAction)?.title }
@@ -268,14 +269,22 @@ struct SearchViewControllerTests {
                 return false
             }
             let cases: [(SearchRow, String)] = [
-                (songSection().rows[0], String(localized: "Show in Album")),
-                (serverSongRow(), String(localized: "Show in Album")),
-                (serverAlbumRow(), String(localized: "Open")),
-                (albumRow(), String(localized: "Open Album")),
+                (songSection().rows[0], String(localized: "Go to Album")),
+                (serverSongRow(), String(localized: "Go to Album")),
             ]
             for (row, anchor) in cases {
                 let menu = try #require(controller.contextMenu(for: row))
                 #expect(sectionHoldsDeferredElement(beside: anchor, in: menu), "\(row.id)")
+            }
+            // An album's Go to Artist is a section of its own, and no row
+            // opens its album from the menu: a tap does (plan §4.5).
+            for row in [serverAlbumRow(), albumRow()] {
+                let menu = try #require(controller.contextMenu(for: row))
+                let sections = menu.children.compactMap { $0 as? UIMenu }
+                #expect(sections.contains { $0.children.count == 1 && $0.children.first is UIDeferredMenuElement }, "\(row.id)")
+                let titles = sections.flatMap(\.children).compactMap { ($0 as? UIAction)?.title }
+                #expect(!titles.contains("Open Album"), "\(row.id)")
+                #expect(titles.contains(String(localized: "Save as Playlist")), "\(row.id)")
             }
         }
     }

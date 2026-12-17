@@ -99,7 +99,7 @@ final class SearchSession {
         self.catalogCache = catalogCache
         self.serverDelay = serverDelay
         self.notificationCenter = notificationCenter
-        subject = CurrentValueSubject(SearchViewState(history: history.load()))
+        subject = CurrentValueSubject(SearchViewState(history: history.shownHistory()))
 
         observeIndexUpdates()
         availability.availabilityPublisher
@@ -112,6 +112,12 @@ final class SearchSession {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 self?.refreshResults()
+            }
+            .store(in: &cancellables)
+        history.enabledChanges
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.historySettingDidChange()
             }
             .store(in: &cancellables)
         observers.append(notificationCenter.addObserver(
@@ -188,8 +194,9 @@ final class SearchSession {
         runLocal()
     }
 
-    /// The Search key, or a result was opened: keeps the query in history,
-    /// and sends a server request that is still waiting or failed.
+    /// The Search key, or a result was opened: keeps the query in history
+    /// (unless Search History is off), and sends a server request that is
+    /// still waiting or failed.
     func commit() {
         guard let query = state.query else {
             return
@@ -356,6 +363,12 @@ private extension SearchSession {
         }
     }
 
+    /// Search History was turned off or on: the stored entries hide or show
+    /// again; none are deleted.
+    func historySettingDidChange() {
+        update { $0.history = historyStore.shownHistory() }
+    }
+
     /// A newer snapshot is in use: search again and check server rows
     /// against it; the rows change in place.
     func indexDidUpdate() {
@@ -367,6 +380,9 @@ private extension SearchSession {
     }
 
     func recordHistory(_ query: SearchQuery) {
+        guard historyStore.isEnabled else {
+            return
+        }
         var history = state.history.filter { SearchQuery($0)?.foldedKey != query.foldedKey }
         history.insert(query.text, at: 0)
         history = Array(history.prefix(Self.historyLimit))

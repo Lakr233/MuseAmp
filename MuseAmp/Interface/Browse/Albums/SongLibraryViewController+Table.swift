@@ -17,48 +17,22 @@ extension SongLibraryViewController {
         }
     }
 
+    /// Delete from Library, which asks first: the row slides back while
+    /// the alert shows.
     func buildTrailingSwipeActions(for item: LibraryListItem) -> UISwipeActionsConfiguration? {
-        guard !isEditing,
-              case let .primary(id) = item,
+        guard case let .primary(id) = item,
               let album = albumsByID[id]
         else { return nil }
-
-        let delete = UIContextualAction(style: .destructive, title: String(localized: "Delete")) { [weak self] _, _, completion in
-            self?.confirmDeleteAlbums([album])
-            completion(true)
-        }
-        return UISwipeActionsConfiguration(actions: [delete])
+        return menus.trailingSwipe(.album(AlbumRef(album)))
     }
 
-    func buildContextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+    func buildContextMenuConfiguration(for item: LibraryListItem, at _: IndexPath) -> UIContextMenuConfiguration? {
         guard let album = albumsByID[item.identifier] else { return nil }
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            self?.buildMenu(for: album) ?? UIMenu()
-        }
-    }
-
-    func buildMenu(for album: AlbumGroup) -> UIMenu {
-        albumMenuProvider.menu(
-            for: album,
-            onOpen: { [weak self] album in self?.openAlbum(album) },
-            onDelete: { [weak self] album in
-                guard let self, let album = albumsByID[album.id] else { return }
-                confirmDeleteAlbums([album])
-            },
-        )
+        return menus.contextMenu(.album(AlbumRef(album)), rowKey: item.identifier)
     }
 
     func openAlbum(_ album: AlbumGroup) {
         menus.navigator.open(.album(AlbumReference(album: album)))
-    }
-
-    func playbackTracksForVisibleList() -> [PlaybackTrack] {
-        albums.flatMap(playbackTracks(for:))
-    }
-
-    func playbackTracks(for album: AlbumGroup) -> [PlaybackTrack] {
-        localTracks(inAlbumID: album.albumID, context: "playbackTracks")
-            .map { $0.playbackTrack(paths: environment.paths) }
     }
 
     func albumSubtitle(for album: AlbumGroup) -> String {

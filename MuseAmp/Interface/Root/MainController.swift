@@ -183,9 +183,8 @@ class MainController: UIViewController {
             activeNavigationController: { [weak self] in
                 self?.activeContentNavigationController
             },
-            extraLyricsActions: { [weak self] in
-                guard let self else { return [] }
-                return [makePopupShowLyricsAction()]
+            showLyrics: { [weak self] in
+                self?.presentPopupLyrics()
             },
             onOpenStateChanged: { [weak self] isOpen, isFinished in
                 guard let self else { return }
@@ -218,15 +217,31 @@ class MainController: UIViewController {
             environment: environment,
         )
         coordinator.onImportCompleted = { [weak self] playlist in
-            self?.showImportedPlaylist(playlist.id)
+            self?.showPlaylist(playlist.id)
         }
         return coordinator
+    }()
+
+    /// Imports files dropped on the window (`MenuHost+Drag`).
+    private lazy var windowDrop: MenuWindowDropDelegate = {
+        let host = MenuHost(environment: environment, viewController: self, place: MenuPlace(.albums))
+        host.onImportPlaylistFiles = { [weak self] urls, completion in
+            guard let self else {
+                completion()
+                return
+            }
+            performPlaylistImport(urls: urls, completion: completion)
+        }
+        return MenuWindowDropDelegate(host: host)
     }()
 
     lazy var serverProfileImportCoordinator = ServerProfileImportCoordinator(
         viewController: self,
         environment: environment,
     )
+
+    /// The menu bar and keyboard commands of this window (`AppDelegate`).
+    private(set) lazy var menuCommands = makeMenuCommandCenter()
 
     // MARK: - Init
 
@@ -253,13 +268,17 @@ class MainController: UIViewController {
         sidebarViewController.onPlaylistsDidReload = { [weak self] playlistIDs in
             self?.cleanupStalePlaylistControllers(activeIDs: Set(playlistIDs))
         }
-        sidebarViewController.onImportPlaylistRequested = { [weak self] in
-            self?.playlistTransferCoordinator.presentImportPicker()
+        environment.playbackController.presentNowPlaying = { [weak self] in
+            self?.openNowPlayingAsMiniPlayerTap()
         }
+        view.addInteraction(UIDropInteraction(delegate: windowDrop))
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        (super.keyCommands ?? []) + [makeSearchKeyCommand()]
+        // The player's bare keys (Space, ⌘←, ⌘→) live here, not in the
+        // menu bar, so they give way to a text field while the Controls
+        // menu's items stay on.
+        (super.keyCommands ?? []) + [makeSearchKeyCommand()] + menuCommands.keyCommands()
     }
 
     override func viewDidLayoutSubviews() {
@@ -422,6 +441,18 @@ class MainController: UIViewController {
             image: UIImage(systemName: "text.quote"),
         ) { [weak self] _ in
             self?.presentPopupLyrics()
+        }
+    }
+
+    /// Opens Now Playing full screen in any layout, as tapping its bar
+    /// does. Nothing opens with an empty queue.
+    func openNowPlaying() {
+        guard environment.playbackController.latestSnapshot.currentTrack != nil else { return }
+        if currentLayoutMode == .compact {
+            compactTabBarController.openNowPlaying()
+        } else {
+            popupCoordinator.prepareContent()
+            popupCoordinator.present(openFullscreen: true, animated: true)
         }
     }
 
@@ -716,12 +747,15 @@ class MainController: UIViewController {
         }
     }
 
-    func performPlaylistImport(urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        revealPlaylistImportSurface()
-        for url in urls {
-            playlistTransferCoordinator.handleImportedFile(url)
+    /// The files one at a time (`PlaylistTransferCoordinator`); then
+    /// `completion`.
+    func performPlaylistImport(urls: [URL], completion: @escaping @MainActor () -> Void = {}) {
+        guard !urls.isEmpty else {
+            completion()
+            return
         }
+        revealPlaylistImportSurface()
+        playlistTransferCoordinator.handleImportedFiles(urls, completion: completion)
     }
 
     func performServerProfileImport(url: URL) {
@@ -757,7 +791,8 @@ class MainController: UIViewController {
         }
     }
 
-    private func showImportedPlaylist(_ playlistID: UUID) {
+    /// Opens a playlist's page: in the Playlists tab, or the sidebar.
+    func showPlaylist(_ playlistID: UUID) {
         switch currentLayoutMode {
         case .compact:
             revealPlaylistImportSurface()

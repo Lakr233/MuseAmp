@@ -1,4 +1,5 @@
 import Combine
+import ConfigurableKit
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
@@ -53,6 +54,8 @@ final class SearchSessionTests {
     let availability = FakeSearchAvailability()
     let cache = FakeSearchCatalogCache()
     let historyKey = "SearchSessionTests-\(UUID().uuidString)"
+    /// The Search History switch these sessions read.
+    let historyEnabledKey = "SearchSessionTests-enabled-\(UUID().uuidString)"
     /// Other suites change the server preferences in parallel; the session
     /// listens here instead of on the default center.
     let notificationCenter = NotificationCenter()
@@ -71,6 +74,7 @@ final class SearchSessionTests {
 
     deinit {
         UserDefaults.standard.removeObject(forKey: historyKey)
+        UserDefaults.standard.removeObject(forKey: historyEnabledKey)
     }
 
     private func makeSession(serverDelay: Duration = .milliseconds(10)) async -> SearchSession {
@@ -81,7 +85,7 @@ final class SearchSessionTests {
             client: client,
             serverKey: { [unowned self] in serverKey },
             availability: availability,
-            history: SearchHistoryStore(key: historyKey),
+            history: SearchHistoryStore(key: historyKey, enabledKey: historyEnabledKey),
             catalogCache: cache,
             notificationCenter: notificationCenter,
             serverDelay: serverDelay,
@@ -422,5 +426,38 @@ final class SearchSessionTests {
 
         session.removeHistory("RAIN")
         #expect(session.state.history.isEmpty)
+    }
+
+    @Test
+    func `with search history off nothing is kept or shown, and kept entries show again when it is back on`() async {
+        SearchHistoryStore(key: historyKey).save(["lantern"])
+        ConfigurableKit.set(value: false, forKey: historyEnabledKey)
+        let session = await makeSession()
+        #expect(session.state.history.isEmpty)
+
+        session.updateText("rain", isComposing: false)
+        #expect(await settle(session) { $0.hasAnswer })
+        session.commit()
+        #expect(session.state.history.isEmpty)
+        #expect(SearchHistoryStore(key: historyKey).load() == ["lantern"])
+
+        ConfigurableKit.set(value: true, forKey: historyEnabledKey)
+        #expect(await settle(session) { $0.history == ["lantern"] })
+
+        session.commit()
+        #expect(session.state.history == ["rain", "lantern"])
+    }
+
+    @Test
+    func `turning search history off hides the shown entries without deleting them`() async {
+        let session = await makeSession()
+        session.updateText("rain", isComposing: false)
+        #expect(await settle(session) { $0.hasAnswer })
+        session.commit()
+        #expect(session.state.history == ["rain"])
+
+        ConfigurableKit.set(value: false, forKey: historyEnabledKey)
+        #expect(await settle(session) { $0.history.isEmpty })
+        #expect(SearchHistoryStore(key: historyKey).load() == ["rain"])
     }
 }

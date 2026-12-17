@@ -6,10 +6,19 @@ class TableBaseCell: UITableViewCell {
         String(describing: self)
     }
 
+    /// The cell's and its content view's background, set once in `init`.
+    /// A cell drawn over something else returns `.clear` here instead of
+    /// clearing the colour after `super.init`: a table can create a cell
+    /// inside an animation block (a list scrolled with a spring), and the
+    /// change would then animate from this opaque colour to clear.
+    class var initialBackgroundColor: UIColor {
+        .systemBackground
+    }
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = .systemBackground
-        contentView.backgroundColor = .systemBackground
+        backgroundColor = Self.initialBackgroundColor
+        contentView.backgroundColor = Self.initialBackgroundColor
         selectionStyle = .none
         selectedBackgroundView = UIView()
         clipsToBounds = true

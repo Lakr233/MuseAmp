@@ -24,6 +24,8 @@ extension SearchViewController {
         guard let row = rowsByID[id] else { return nil }
         let cell = tableView.dequeueReusableCell(withIdentifier: row.cellReuseID, for: indexPath)
         configure(cell, with: row)
+        // nil clears a reused cell's actions.
+        menus.applyAccessibilityActions(to: cell, for: menuSubject(for: row), playContext: playContext(for: row))
         if case let .results(kind) = resultsDataSource.sectionIdentifier(for: indexPath.section) {
             cell.accessibilityIdentifier = "search.result.\(kind.rawValue).\(indexPath.row)"
         }
@@ -86,11 +88,9 @@ extension SearchViewController {
                 artworkURL: environment.paths.cachedArtworkURL(for: hit.track.trackID),
                 lineWidth: lyricsLineWidth,
             )
-            cell.accessibilityCustomActions = accessibilityActions(track: hit.track, passage: hit.best)
 
-        case let (.lyricsPassage(track, passage), cell as SearchLyricsPassageCell):
+        case let (.lyricsPassage(_, passage), cell as SearchLyricsPassageCell):
             cell.configure(passage: passage, lineWidth: lyricsLineWidth)
-            cell.accessibilityCustomActions = accessibilityActions(track: track, passage: passage)
 
         case let (.moreLyrics(_, count), cell as SearchMoreLyricsCell):
             cell.configure(count: count)
@@ -241,8 +241,9 @@ extension SearchViewController: UITableViewDelegate {
             withIdentifier: SearchSectionHeaderView.reuseID,
         ) as? SearchSectionHeaderView else { return nil }
         if tableView === historyTableView {
+            // Clear asks first (plan §6.3).
             header.configure(title: String(localized: "Recent"), accessoryTitle: String(localized: "Clear")) { [weak self] in
-                self?.session.clearHistory()
+                self?.menus.performFirstOffered([.clearSearches], on: .page(.search))
             }
             return header
         }
@@ -299,14 +300,7 @@ extension SearchViewController: UITableViewDelegate {
     ) -> UISwipeActionsConfiguration? {
         guard tableView === historyTableView, let query = historyDataSource.itemIdentifier(for: indexPath)
         else { return nil }
-        let delete = UIContextualAction(
-            style: .destructive,
-            title: String(localized: "Delete"),
-        ) { [weak self] _, _, completion in
-            self?.session.removeHistory(query)
-            completion(true)
-        }
-        return UISwipeActionsConfiguration(actions: [delete])
+        return menus.trailingSwipe(.searchHistory(query: query))
     }
 
     func tableView(
@@ -314,33 +308,62 @@ extension SearchViewController: UITableViewDelegate {
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        let identifier = indexPath as NSIndexPath
         if tableView === historyTableView {
             guard let query = historyDataSource.itemIdentifier(for: indexPath) else { return nil }
-            return UIContextMenuConfiguration(identifier: identifier, previewProvider: nil) { [weak self] _ in
-                self?.historyMenu(for: query)
-            }
+            return menus.contextMenu(.searchHistory(query: query), rowKey: Self.historyRowKey(query))
         }
+        // Every result row but "more lyrics": the host's menu, named by
+        // the row.
         guard case let .row(id) = resultsDataSource.itemIdentifier(for: indexPath), let row = rowsByID[id],
-              hasContextMenu(for: row)
+              let subject = menuSubject(for: row)
         else { return nil }
-        return UIContextMenuConfiguration(identifier: identifier, previewProvider: nil) { [weak self] _ in
-            self?.contextMenu(for: row)
-        }
+        return menus.contextMenu(subject, rowKey: id.menuKey, playContext: playContext(for: row))
     }
 
     func tableView(
         _ tableView: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        menuPreview(for: configuration, in: tableView)
     }
 
     func tableView(
         _ tableView: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        menuPreview(for: configuration, in: tableView)
+    }
+
+    func tableView(
+        _: UITableView,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator _: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillDisplay(configuration)
+    }
+
+    func tableView(
+        _: UITableView,
+        willEndContextMenuInteraction _: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillEnd(animator: animator)
+    }
+
+    /// A song menu names its row, which may have moved since it opened.
+    private func menuPreview(for configuration: UIContextMenuConfiguration, in tableView: UITableView) -> UITargetedPreview? {
+        MenuPreview.targetedPreview(for: configuration, in: tableView) { [weak self] itemID in
+            guard let self, let key = itemID.rowKey else { return nil }
+            if tableView === historyTableView {
+                return key.hasPrefix(Self.historyRowKeyPrefix)
+                    ? historyDataSource.indexPath(for: String(key.dropFirst(Self.historyRowKeyPrefix.count)))
+                    : nil
+            }
+            guard tableView === resultsTableView,
+                  let row = presented.sections.lazy.flatMap(\.rows).first(where: { $0.id.menuKey == key })
+            else { return nil }
+            return resultsDataSource.indexPath(for: .row(row.id))
+        }
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -379,9 +402,9 @@ extension SearchViewController {
         case let .playlist(hit):
             openPlaylist(hit.playlistID)
         case let .lyrics(hit):
-            play(hit.track, from: hit.best)
+            playTapped(hit.track, from: hit.best)
         case let .lyricsPassage(track, passage):
-            play(track, from: passage)
+            playTapped(track, from: passage)
         case .moreLyrics:
             break
         case let .serverSong(hit):
@@ -413,11 +436,24 @@ extension SearchViewController {
     private func play(_ track: AudioTrackRecord) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await LibraryUI.handleTrackTap(
-                track.playbackTrack(paths: environment.paths),
+            await environment.playbackController.performPrimaryAction(
+                on: track.playbackTrack(paths: environment.paths),
                 in: { self.visibleSongs() },
                 source: playbackSource,
-                playbackController: environment.playbackController,
+            )
+        }
+    }
+
+    /// A tap on a lyrics row: a song other than the current one starts at
+    /// the line. Play from Here in the row's menu always does.
+    private func playTapped(_ track: AudioTrackRecord, from passage: LyricsPassage) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await environment.playbackController.performPrimaryAction(
+                on: track.playbackTrack(paths: environment.paths),
+                in: { self.visibleLyricsSongs() },
+                source: playbackSource,
+                start: .lyricLine(passage.startTime ?? 0),
             )
         }
     }
@@ -443,6 +479,20 @@ extension SearchViewController {
         .search(query: presented.query?.text)
     }
 
+    /// The songs of one section, for the menus' Play.
+    func shownSongs(in kind: SearchSectionKind) -> [SongRef] {
+        presented.sections
+            .filter { $0.kind == kind }
+            .flatMap(\.rows)
+            .compactMap { row in
+                switch row {
+                case let .song(hit): SongRef(hit.track)
+                case let .lyrics(hit): SongRef(hit.track)
+                default: nil
+                }
+            }
+    }
+
     func visibleSongs() -> [PlaybackTrack] {
         playbackTracks(in: .songs) { row in
             guard case let .song(hit) = row else { return nil }
@@ -466,5 +516,23 @@ extension SearchViewController {
             .flatMap(\.rows)
             .compactMap(track)
             .map { $0.playbackTrack(paths: environment.paths) }
+    }
+}
+
+extension SearchRowID {
+    /// The row's key in a menu's identifier.
+    var menuKey: String {
+        switch self {
+        case let .song(id): "song:\(id)"
+        case let .album(id): "album:\(id)"
+        case let .artist(key): "artist:\(key)"
+        case let .playlist(id): "playlist:\(id.uuidString)"
+        case let .lyrics(id): "lyrics:\(id)"
+        case let .lyricsPassage(id, index): "lyricsPassage:\(index):\(id)"
+        case let .moreLyrics(id): "moreLyrics:\(id)"
+        case let .serverSong(id): "serverSong:\(id)"
+        case let .serverAlbum(id): "serverAlbum:\(id)"
+        case let .serverArtist(id): "serverArtist:\(id)"
+        }
     }
 }

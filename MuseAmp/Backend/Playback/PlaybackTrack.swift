@@ -39,31 +39,18 @@ nonisolated struct PlaybackTrack: Identifiable, Hashable {
         self.localFileURL = localFileURL
     }
 
+    /// What a playlist or Liked Songs stores for this track. The album is
+    /// kept so the saved song still opens its album. The artwork URL is
+    /// not: it is a file on this device or a signed server URL, and the
+    /// library shows the cover by track ID.
     var playlistEntry: PlaylistEntry {
         PlaylistEntry(
             trackID: id,
             title: title,
             artistName: artistName,
+            albumID: albumID,
             albumTitle: albumName,
             durationMillis: durationInSeconds.map { Int(($0 * 1000).rounded()) },
-        )
-    }
-}
-
-extension CatalogSong {
-    /// `cachedArtworkURL` stands in when the song has no server cover, as
-    /// the artwork cache does for a restored queue. Album pages keep device
-    /// covers out of their songs, so a saved playlist stores no file URL,
-    /// and pass the cached cover here.
-    func playbackTrack(apiClient: APIClient, cachedArtworkURL: URL?) -> PlaybackTrack {
-        PlaybackTrack(
-            id: id,
-            title: attributes.name,
-            artistName: attributes.artistName,
-            albumName: attributes.albumName,
-            albumID: relationships?.albums?.data.first?.id,
-            artworkURL: apiClient.mediaURL(from: attributes.artwork?.url, width: 600, height: 600) ?? cachedArtworkURL,
-            durationInSeconds: attributes.durationInMillis.map { TimeInterval($0) / 1000 },
         )
     }
 }

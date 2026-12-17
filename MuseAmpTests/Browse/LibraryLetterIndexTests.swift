@@ -109,14 +109,31 @@ struct LibraryLetterIndexTests {
                 page.showsLetterIndex && tableView.numberOfSections == 3
             }
             tableView.layoutIfNeeded()
-            let headerB = tableView.rectForHeader(inSection: 1)
+            // Rows no layout has shown yet keep their estimated height, so
+            // the B header moves once scrolling sizes them. Scroll until
+            // its place holds still.
+            var headerB = tableView.rectForHeader(inSection: 1)
+            for _ in 0 ..< 4 {
+                // The top of the list is halfway down the B header.
+                tableView.contentOffset.y = headerB.midY - tableView.adjustedContentInset.top
+                tableView.layoutIfNeeded()
+                let measured = tableView.rectForHeader(inSection: 1)
+                if measured == headerB {
+                    break
+                }
+                headerB = measured
+            }
             #expect(headerB.height > 0)
 
-            // The top of the list is halfway down the B header.
-            tableView.contentOffset.y = headerB.midY - tableView.adjustedContentInset.top
-            tableView.layoutIfNeeded()
+            // A header pinned to the top would start there instead of at
+            // its own place.
             let shown = try #require(tableView.headerView(forSection: 1))
-            #expect(shown.frame.minY == headerB.minY)
+            let shownTop = tableView.contentOffset.y + tableView.adjustedContentInset.top
+            #expect(
+                shown.frame.minY == headerB.minY,
+                "header at \(shown.frame), its place \(headerB), top \(shownTop)",
+            )
+            #expect(shown.frame.minY < shownTop)
 
             // The top is among the B rows: the B header has left the top.
             tableView.contentOffset.y = headerB.maxY + 100 - tableView.adjustedContentInset.top

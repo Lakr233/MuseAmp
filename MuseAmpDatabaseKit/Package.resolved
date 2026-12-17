@@ -1,13 +1,13 @@
 {
-  "originHash" : "d51a8d2c7f8b3669255e24f3bff044684d6a26fc02bccac6d322d3c28539b4b7",
+  "originHash" : "20be838449cc73e0cac304bf90fbdfc9327781fdfdff41226cb13098bd08b81b",
   "pins" : [
     {
       "identity" : "wcdb-spm-prebuilt",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/wcdb-spm-prebuilt",
       "state" : {
-        "revision" : "9077e295997fd8cc1e0c0f669a40b2314af20a1a",
-        "version" : "2.1.15"
+        "revision" : "1d6f5c5389bfb86d08976b69d1eb3d7ef4672f53",
+        "version" : "2.1.26102501"
       }
     }
   ],

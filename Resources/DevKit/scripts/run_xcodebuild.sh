@@ -42,7 +42,13 @@ ERR_RE='(^|[[:space:]])error:|^\*\* (BUILD|TEST|ARCHIVE|CLEAN|ANALYZE) FAILED \*
 #   - "<date> <time> MuseAmp[pid:tid] [AXLoading] Failed to load item ...
 #     error: Error Domain=AXLoading ..." when an accessibility bundle such as
 #     RealityFoundation or ScreenTimeUI is missing from /System/iOSSupport.
-IGNORED_ERR_RE='[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+[+-][0-9]{4} [^[:space:]]+\[[0-9]+:[0-9]+\] \[AXLoading\] Failed to load item .* error: Error Domain=AXLoading '
+#   - The app's own log (AppLog, Dog's "* |<level>| <yyyy-MM-dd_HH-mm-ss>| ..."
+#     lines), which the test host prints. Tests that feed the app bad input
+#     on purpose (a dropped file that is not a playlist, MenuDragDropTests)
+#     make it log the failure, and a message that quotes an NSError carries
+#     "error:". A failing test still fails the run through xcodebuild's exit
+#     status and "Failing tests:". Matched with grep -n's "<line>:" prefix.
+IGNORED_ERR_RE='[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+[+-][0-9]{4} [^[:space:]]+\[[0-9]+:[0-9]+\] \[AXLoading\] Failed to load item .* error: Error Domain=AXLoading |^[0-9]+:\* \|[a-z]+\| [0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\| '
 
 # Prints the "line:text" of every error line in the given log, or nothing.
 error_lines() {

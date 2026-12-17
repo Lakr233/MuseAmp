@@ -54,6 +54,22 @@ nonisolated struct PlaylistTransferDocument: Codable, Equatable {
         "\(sanitizeDisplayFileName(name, fallback: "Playlist"))\(PlaylistTransferFileType.fileExtension)"
     }
 
+    /// The `.musiclist` file's contents, as Share Playlist writes them and
+    /// a dragged playlist carries them.
+    func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(self)
+    }
+
+    /// A `.musiclist` file read back.
+    static func decoded(from data: Data) throws -> PlaylistTransferDocument {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(PlaylistTransferDocument.self, from: data)
+    }
+
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1

@@ -15,6 +15,10 @@ nonisolated struct AudioImportResult {
     let duplicates: Int
     let noMetadata: Int
     let errors: Int
+    /// The songs the files are in the library now, in file order: each
+    /// imported file's, and a duplicate's copy already there. A drop on a
+    /// playlist adds these.
+    var trackIDs: [String] = []
 }
 
 final class AudioFileImporter: @unchecked Sendable {
@@ -61,6 +65,7 @@ final class AudioFileImporter: @unchecked Sendable {
         var noMetadata = 0
         var errors = missingURLs.count
         var importedTracks: [ImportedTrack] = []
+        var trackIDs: [String] = []
 
         var existingTracks: [AudioTrackRecord]
         do {
@@ -85,8 +90,12 @@ final class AudioFileImporter: @unchecked Sendable {
                     case let .success(importedTrack):
                         succeeded += 1
                         importedTracks.append(importedTrack)
-                    case .duplicate:
+                        trackIDs.append(importedTrack.trackID)
+                    case let .duplicate(existingTrackID):
                         duplicates += 1
+                        if let existingTrackID {
+                            trackIDs.append(existingTrackID)
+                        }
                     case .noMetadata:
                         noMetadata += 1
                     }
@@ -102,7 +111,7 @@ final class AudioFileImporter: @unchecked Sendable {
         }
 
         let result = AudioImportResult(
-            succeeded: succeeded, duplicates: duplicates, noMetadata: noMetadata, errors: errors,
+            succeeded: succeeded, duplicates: duplicates, noMetadata: noMetadata, errors: errors, trackIDs: trackIDs,
         )
         AppLog.info(
             self,
@@ -115,7 +124,8 @@ final class AudioFileImporter: @unchecked Sendable {
 private extension AudioFileImporter {
     enum SingleImportResult {
         case success(ImportedTrack)
-        case duplicate
+        /// The song is in the library already, under this ID when known.
+        case duplicate(trackID: String?)
         case noMetadata
     }
 
@@ -178,11 +188,11 @@ private extension AudioFileImporter {
         }
 
         let albumName = album ?? String(localized: "Unknown Album")
-        if isDuplicate(
+        if let existing = duplicate(
             title: title, artist: artist, album: albumName, duration: durationSeconds, in: existingTracks,
         ) {
             AppLog.verbose(self, "importSingleFile duplicate title='\(title)' artist='\(artist)'")
-            return .duplicate
+            return .duplicate(trackID: existing.trackID)
         }
 
         let destinationRelativePath =
@@ -192,7 +202,7 @@ private extension AudioFileImporter {
             AppLog.verbose(
                 self, "importSingleFile file already exists trackID=\(trackID) albumID=\(albumID)",
             )
-            return .duplicate
+            return .duplicate(trackID: trackID)
         }
 
         let sourceAttributes = try initialAttributes ?? FileManager.default.attributesOfItem(atPath: fileURL.path)
@@ -276,10 +286,12 @@ private extension AudioFileImporter {
         return EmbeddedCatalogIDs(trackID: trackID, albumID: albumID, artworkURL: artworkURL)
     }
 
-    func isDuplicate(
+    /// The library's copy of the song, matched by title, artist, album and
+    /// length.
+    func duplicate(
         title: String, artist: String, album: String, duration: Double, in tracks: [AudioTrackRecord],
-    ) -> Bool {
-        tracks.contains { track in
+    ) -> AudioTrackRecord? {
+        tracks.first { track in
             track.title.caseInsensitiveCompare(title) == .orderedSame
                 && track.artistName.caseInsensitiveCompare(artist) == .orderedSame
                 && track.albumTitle.caseInsensitiveCompare(album) == .orderedSame

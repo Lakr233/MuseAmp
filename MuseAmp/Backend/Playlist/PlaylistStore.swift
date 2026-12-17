@@ -60,6 +60,13 @@ final class PlaylistStore {
         return importPlaylist(id: id, name: name, coverImageData: coverImageData, entries: [])
     }
 
+    /// A new playlist holding these songs, written once (B15). Each song
+    /// gets a new entry ID, as `addSongs` gives it.
+    @discardableResult
+    func createPlaylist(name: String, songs: [PlaylistEntry]) -> Playlist {
+        importPlaylist(name: name, entries: songs.map { $0.withFreshEntryID() })
+    }
+
     @discardableResult
     func importPlaylist(
         id: UUID = UUID(),
@@ -83,8 +90,10 @@ final class PlaylistStore {
         deletePlaylists(ids: [id])
     }
 
-    /// Deletes the playlists in one transaction.
+    /// Deletes the playlists in one transaction. Liked Songs is never
+    /// deleted, whatever a selection held (B6).
     func deletePlaylists(ids: [UUID]) {
+        let ids = ids.filter { $0 != Playlist.likedSongsPlaylistID }
         guard !ids.isEmpty else {
             return
         }
@@ -169,7 +178,7 @@ final class PlaylistStore {
                 artistName: catalogSong.attributes.artistName,
                 albumID: catalogSong.relationships?.albums?.data.first?.id,
                 albumTitle: catalogSong.attributes.albumName,
-                artworkURL: catalogSong.attributes.artwork?.url,
+                artworkURL: catalogSong.attributes.artwork?.storableURL,
                 durationMillis: catalogSong.attributes.durationInMillis,
                 trackNumber: catalogSong.attributes.trackNumber,
             )
@@ -345,6 +354,27 @@ final class PlaylistStore {
         }
         _ = addSong(song, to: likedPlaylist.id)
         return .liked
+    }
+
+    /// Likes these songs in one write: one `addSongs`, one reload, one
+    /// notification however many there are. Songs liked already, and
+    /// repeats within the list, are left out, so a song is never liked
+    /// twice. Returns the entries liked now, empty when there was nothing
+    /// to like, or nil when Liked Songs could not be made or written.
+    @discardableResult
+    func like(_ entries: [PlaylistEntry]) -> [PlaylistEntry]? {
+        guard !entries.isEmpty else {
+            return []
+        }
+        guard let likedPlaylist = ensureLikedSongsPlaylist() else {
+            return nil
+        }
+        var known = Set(likedPlaylist.songs.map(\.trackID))
+        let fresh = entries.filter { known.insert($0.trackID).inserted }
+        guard !fresh.isEmpty else {
+            return []
+        }
+        return addSongs(fresh, to: likedPlaylist.id) ? fresh : nil
     }
 
     func reload() {

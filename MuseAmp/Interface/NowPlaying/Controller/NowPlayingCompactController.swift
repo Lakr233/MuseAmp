@@ -133,32 +133,10 @@ class NowPlayingCompactController: NowPlayingBaseViewController {
         updateTransportSongMenu(for: track)
     }
 
+    /// The playing song's menu on the "…" and the title, the same as the
+    /// mini player's and relaxed Now Playing's.
     private func updateTransportSongMenu(for track: PlaybackTrack?) {
-        guard let track else {
-            pageViewController.compactTransportView.setSongMenu(nil)
-            return
-        }
-
-        let favoriteSection = UIDeferredMenuElement.uncached { [weak self] completion in
-            guard let self else {
-                completion([])
-                return
-            }
-            let isLiked = currentPresentation.isCurrentTrackLiked
-            let action = UIAction(
-                title: isLiked ? String(localized: "Unlike") : String(localized: "Like"),
-                image: UIImage(systemName: isLiked ? "heart.fill" : "heart"),
-            ) { [weak self] _ in
-                _ = self?.environment.playbackController.toggleLikedCurrentTrack()
-            }
-            completion([UIMenu(options: .displayInline, children: [action])])
-        }
-
-        let baseMenu = makeBaseTransportSongMenu(for: track)
-        let children: [UIMenuElement] = [favoriteSection] + baseMenu.children
-        pageViewController.compactTransportView.setSongMenu(
-            UIMenu(title: baseMenu.title, children: children),
-        )
+        pageViewController.compactTransportView.setSongMenu(track == nil ? nil : transportSongMenu)
     }
 
     private func resetTransformsAndRelayout() {

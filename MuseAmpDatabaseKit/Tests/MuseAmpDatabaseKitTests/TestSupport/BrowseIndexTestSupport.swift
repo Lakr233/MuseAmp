@@ -28,7 +28,9 @@ enum LibraryFixture: String {
         }
     }
 
-    /// Copies the fixture's database files into a library.
+    /// Copies the fixture's database files into a library. The library is
+    /// one this build wrote, not one restored from a backup, so opening it
+    /// does not check its rows against song files the fixture lacks.
     func install(into paths: LibraryPaths) throws {
         try FileManager.default.createDirectory(at: paths.databaseDirectory, withIntermediateDirectories: true)
         for name in ["library_index.sqlite", "library_state.sqlite"] {
@@ -36,6 +38,7 @@ enum LibraryFixture: String {
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.copyItem(at: directory.appendingPathComponent(name), to: target)
         }
+        paths.finishRestoreCheck()
     }
 }
 

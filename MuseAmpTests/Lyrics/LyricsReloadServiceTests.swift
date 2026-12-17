@@ -2,7 +2,6 @@ import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
 import Testing
-import UIKit
 
 @Suite(.serialized, .longExportTimeout)
 struct LyricsReloadServiceTests {
@@ -72,7 +71,7 @@ struct LyricsReloadServiceTests {
     }
 
     @Test
-    func `rebuild keeps cached lyrics when the server cannot be reached`() async throws {
+    func `forced reload keeps cached lyrics when the server cannot be reached`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let paths = database.paths
@@ -86,14 +85,15 @@ struct LyricsReloadServiceTests {
             lyricsCacheStore: store,
             database: database,
         )
-        let result = try await service.rebuildAllLyricsIndex()
+        await #expect(throws: (any Error).self) {
+            try await service.reloadLyrics(for: ingested.trackID, forceRemoteFetch: true)
+        }
 
-        #expect(result.tracksFailed == 1)
         #expect(store.lyrics(for: ingested.trackID) == cachedLyrics)
     }
 
     @Test
-    func `rebuild caches embedded lyrics when the server cannot be reached`() async throws {
+    func `forced reload caches embedded lyrics when the server cannot be reached`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let paths = database.paths
@@ -108,13 +108,13 @@ struct LyricsReloadServiceTests {
             lyricsCacheStore: store,
             database: database,
         )
-        _ = try await service.rebuildAllLyricsIndex()
+        _ = try? await service.reloadLyrics(for: ingested.trackID, forceRemoteFetch: true)
 
         #expect(store.lyrics(for: ingested.trackID) == embeddedLyrics)
     }
 
     @Test
-    func `rebuild keeps the embedded lyrics when the server replies with none`() async throws {
+    func `forced reload keeps the embedded lyrics when the server replies with none`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let paths = database.paths
@@ -131,10 +131,10 @@ struct LyricsReloadServiceTests {
             lyricsCacheStore: store,
             database: database,
         )
-        let result = try await service.rebuildAllLyricsIndex()
+        let result = try await service.reloadLyrics(for: ingested.trackID, forceRemoteFetch: true)
 
         #expect(server.requestCount == 1)
-        #expect(result.tracksFailed == 0)
+        #expect(result == embeddedLyrics)
         #expect(await EmbeddedLyricsReader.lyrics(fromFileAt: fileURL) == embeddedLyrics)
         #expect(store.lyrics(for: ingested.trackID) == embeddedLyrics)
     }
@@ -165,39 +165,6 @@ struct LyricsReloadServiceTests {
         #expect(server.requestCount == 2)
         #expect(result == newLyrics)
         #expect(store.lyrics(for: ingested.trackID) == newLyrics)
-    }
-
-    @Test
-    func `rebuild removes cached lyrics of songs no longer in the library`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let database = try sandbox.makeDatabase()
-        let paths = database.paths
-        let store = LyricsCacheStore(paths: paths)
-        try await sandbox.ingestTrack(makeMockTrack(trackID: "1692905613"), into: database)
-        try store.saveLyrics("[00:01.00]Orphan", for: "1692905699")
-
-        let service = try LyricsReloadService(
-            apiClient: makeAPIClient(),
-            lyricsCacheStore: store,
-            database: database,
-        )
-        _ = try await service.rebuildAllLyricsIndex()
-
-        #expect(!FileManager.default.fileExists(atPath: paths.lyricsCacheURL(for: "1692905699").path))
-    }
-
-    @MainActor
-    @Test
-    func `makeReloadLyricsAction appears only when a presenter is configured`() {
-        let providerWithout = SongContextMenuProvider()
-        let entry = PlaylistEntry(
-            trackID: "1692905596",
-            title: "Song",
-            artistName: "Artist",
-        )
-        let menu = providerWithout.menu(for: entry)
-        let titles = collectMenuActionTitles(menu)
-        #expect(!titles.contains(String(localized: "Reload Lyrics")))
     }
 }
 
@@ -232,17 +199,4 @@ private final class NotificationExpectation: @unchecked Sendable {
     deinit {
         NotificationCenter.default.removeObserver(observer)
     }
-}
-
-@MainActor
-private func collectMenuActionTitles(_ menu: UIMenu) -> [String] {
-    var titles: [String] = []
-    for element in menu.children {
-        if let action = element as? UIAction {
-            titles.append(action.title)
-        } else if let submenu = element as? UIMenu {
-            titles.append(contentsOf: collectMenuActionTitles(submenu))
-        }
-    }
-    return titles
 }

@@ -26,6 +26,11 @@ public enum LibraryCommand: Sendable {
     /// (in any playlist, or earlier in the list) is replaced by a new one.
     /// Throws `PlaylistWriteError.playlistNotFound` for an unknown playlist.
     case addPlaylistEntries([PlaylistEntry], playlistID: UUID)
+    /// Inserts entries at `index` in one transaction, each under a new ID;
+    /// the entries from `index` on move down. An index out of range is
+    /// clamped to `0 ... count` (the end). Throws
+    /// `PlaylistWriteError.playlistNotFound` for an unknown playlist.
+    case insertPlaylistEntries([PlaylistEntry], at: Int, playlistID: UUID)
     case removePlaylistEntry(index: Int, playlistID: UUID)
     /// Removes the entries with these IDs from the playlist; IDs it does not
     /// hold are ignored.

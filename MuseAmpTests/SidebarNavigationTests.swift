@@ -89,6 +89,25 @@ struct SidebarNavigationTests {
         sidebar.selectItem(.destination(.albums))
         #expect(!sidebar.listedItems.contains(.destination(.downloads)))
     }
+
+    @Test
+    func `a menu open when the sidebar goes lets its held playlist updates through (review-p3 M4)`() {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let sidebar = SidebarViewController(environment: environment)
+        sidebar.loadViewIfNeeded()
+
+        // A playlist added while a row's menu shows waits for the menu.
+        sidebar.menus.contextMenuWillDisplay()
+        let playlist = environment.playlistStore.createPlaylist(name: "Held", songs: [])
+        sidebar.reloadPlaylistsSection()
+        #expect(!sidebar.listedItems.contains(.playlist(playlist.id)))
+
+        // The menu's end never comes (a fold, a resize): leaving lets it in.
+        sidebar.viewWillDisappear(false)
+        #expect(sidebar.listedItems.contains(.playlist(playlist.id)))
+        withExtendedLifetime(sandbox) {}
+    }
 }
 
 // MARK: - Helpers

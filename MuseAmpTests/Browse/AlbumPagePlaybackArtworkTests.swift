@@ -59,18 +59,23 @@ struct AlbumPagePlaybackArtworkTests {
         #expect(page.tracks.allSatisfy { $0.attributes.artwork == nil })
 
         // Play and Shuffle (and Play Next, Add to Queue on the album menu).
-        let played = page.downloadedAlbumPlaybackTracks()
+        let played = page.menus.playableTracks(for: page.albumSongs())
         #expect(played.count == songIDs.count)
         for track in played {
             #expect(track.artworkURL == environment.paths.artworkCacheURL(for: track.id), "\(track.id)")
         }
         // A row tap, and a row's menu with the album queue behind it.
-        let tapped = try #require(page.tracks.last)
-        #expect(page.downloadedPlaybackTrack(for: tapped)?.artworkURL == environment.paths.artworkCacheURL(for: tapped.id))
-        #expect(page.albumPlaybackTracks().map(\.artworkURL) == page.tracks.map { environment.paths.artworkCacheURL(for: $0.id) })
+        let tapped = try #require(page.albumSongs().last)
+        #expect(page.menus.playbackTrack(for: tapped).artworkURL == environment.paths.artworkCacheURL(for: tapped.trackID))
+        // A downloaded row brings its file to the host.
+        #expect(page.albumSongs().allSatisfy { $0.relativePath != nil })
+        #expect(
+            page.albumSongs().map { page.menus.playbackTrack(for: $0) }.map(\.artworkURL)
+                == page.tracks.map { environment.paths.artworkCacheURL(for: $0.id) },
+        )
 
         // Save as Playlist, read back from the database.
-        page.saveAlbumAsPlaylist()
+        page.menus.saveAsPlaylist(page.albumSongs(), name: page.album.attributes.name)
         let saved = try #require(
             PlaylistStore(database: environment.libraryDatabase).playlists.first { $0.name == page.album.attributes.name },
         )

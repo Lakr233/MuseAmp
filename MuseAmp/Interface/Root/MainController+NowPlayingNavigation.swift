@@ -30,4 +30,19 @@ extension MainController {
         }
         container.closePopup(animated: true, completion: push)
     }
+
+    /// Opens Now Playing as a tap on the mini player does, in the layout on
+    /// screen: the tab bar in the tab layout, the split view in the sidebar
+    /// layouts. The playback controller calls it for a tap on the current
+    /// song in a list.
+    func openNowPlayingAsMiniPlayerTap() {
+        let container: UIViewController? = currentLayoutMode == .compact
+            ? compactTabBarControllerIfLoaded
+            : popupContainerController
+        guard let container, container.popupPresentationState == .barPresented else {
+            AppLog.info(self, "openNowPlayingAsMiniPlayerTap skipped, no closed mini player")
+            return
+        }
+        container.openPopup(animated: true)
+    }
 }

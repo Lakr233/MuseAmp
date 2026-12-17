@@ -9,16 +9,24 @@ import MuseAmpDatabaseKit
 import UIKit
 
 extension PlaylistViewController {
-    func buildContextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+    /// The playlist's menu over a preview of its page. The configuration
+    /// names the row by its playlist, so the preview and a tap on it find
+    /// that playlist wherever the list moved meanwhile (B12).
+    func buildContextMenuConfiguration(for item: LibraryListItem, at _: IndexPath) -> UIContextMenuConfiguration? {
         guard let id = UUID(uuidString: item.identifier), playlistsByID[id] != nil else { return nil }
-        return UIContextMenuConfiguration(
-            identifier: indexPath as NSIndexPath,
+        return menus.contextMenu(
+            .playlist(id),
+            rowKey: item.identifier,
             previewProvider: { [weak self] in
                 self?.makePlaylistDetailViewController(for: id)
             },
-        ) { [weak self] _ in
-            self?.contextMenu(for: id)
-        }
+        )
+    }
+
+    /// Delete Playlist, which asks first; Liked Songs has no swipe.
+    func buildTrailingSwipeActions(for item: LibraryListItem) -> UISwipeActionsConfiguration? {
+        guard !isEditing, let id = UUID(uuidString: item.identifier), playlistsByID[id] != nil else { return nil }
+        return menus.trailingSwipe(.playlist(id))
     }
 
     func openPlaylistDetail(for playlistID: UUID) {
@@ -29,14 +37,9 @@ extension PlaylistViewController {
         PlaylistDetailViewController(playlistID: playlistID, environment: environment)
     }
 
-    func contextMenu(for playlistID: UUID) -> UIMenu? {
-        playlistContextMenuProvider.menu(
-            playlistProvider: { [weak self] in self?.store.playlist(for: playlistID) },
-            onOpen: { [weak self] playlist in self?.openPlaylistDetail(for: playlist.id) },
-            onImport: { [weak self] in self?.playlistTransferCoordinator.presentImportPicker() },
-            onShare: { [weak self] playlist in self?.playlistTransferCoordinator.share(playlist: playlist) },
-            onDidChange: { [weak self] in self?.reloadPlaylists() },
-        )
+    /// The playlist a context menu was opened on, from its row key.
+    static func playlistID(of configuration: UIContextMenuConfiguration) -> UUID? {
+        MenuItemID(identifier: configuration.identifier)?.rowKey.flatMap(UUID.init(uuidString:))
     }
 }
 

@@ -22,8 +22,11 @@ struct NowPlayingQueueHeaderContent: Equatable {
     let isShuffleEnabled: Bool
 }
 
+/// Every song after the current one to the end of the queue, listed or not.
 struct NowPlayingQueueFooterContent: Equatable {
+    /// How many songs follow the current one.
     let remainingCount: Int
+    /// Their total length in whole minutes; a song without a duration adds 0.
     let totalMinutes: Int
 }
 
@@ -42,7 +45,9 @@ struct NowPlayingQueueItemContent: Hashable, Identifiable {
 }
 
 struct NowPlayingQueueSnapshot: Equatable {
+    /// Played songs just before the current one, oldest first.
     let historyItems: [NowPlayingQueueItemContent]
+    /// The current song, then the songs after it.
     let upcomingItems: [NowPlayingQueueItemContent]
     let headerContent: NowPlayingQueueHeaderContent
     let footerContent: NowPlayingQueueFooterContent?
@@ -59,6 +64,11 @@ struct NowPlayingQueueSnapshot: Equatable {
         footerContent: nil,
     )
 
+    /// Shows up to `historyLimit` played songs before the current one and
+    /// `upcomingLimit` songs after it. When more songs follow those, a footer
+    /// gives the count and total minutes of every song after the current one,
+    /// to the end of the queue. Rows are built only for the songs shown, so a
+    /// long queue costs a pass over its IDs, not a row for every song.
     static func make(
         queue: [PlaybackTrack],
         playerIndex: Int?,
@@ -66,20 +76,31 @@ struct NowPlayingQueueSnapshot: Equatable {
         isShuffleFeedbackActive: Bool,
         title: String,
         historyLimit: Int = NowPlayingListSectionView.Layout.maxVisibleHistoryTracks,
-        queueLimit: Int = NowPlayingListSectionView.Layout.maxVisibleQueueTracks,
+        upcomingLimit: Int = NowPlayingListSectionView.Layout.maxVisibleUpcomingTracks,
     ) -> NowPlayingQueueSnapshot {
+        let queueStart = playerIndex.map { min(max($0, 0), queue.count) } ?? 0
+        let currentCount = playerIndex.map { queue.indices.contains($0) ? 1 : 0 } ?? 0
+        let historyStart = max(queueStart - max(historyLimit, 0), 0)
+        let queueEnd = min(queueStart + currentCount + max(upcomingLimit, 0), queue.count)
+
+        // A row is told apart from other plays of the same song by how many
+        // came before it, so songs ahead of the visible window still count.
         var occurrences: [String: Int] = [:]
-        var allHistory: [NowPlayingQueueItemContent] = []
-        var allQueue: [NowPlayingQueueItemContent] = []
+        for track in queue[..<historyStart] {
+            occurrences[track.id, default: 0] += 1
+        }
 
-        allHistory.reserveCapacity(playerIndex ?? 0)
-        allQueue.reserveCapacity(queue.count)
+        var historyItems: [NowPlayingQueueItemContent] = []
+        var upcomingItems: [NowPlayingQueueItemContent] = []
+        historyItems.reserveCapacity(queueStart - historyStart)
+        upcomingItems.reserveCapacity(queueEnd - queueStart)
 
-        for (queueIndex, track) in queue.enumerated() {
+        for queueIndex in historyStart ..< queueEnd {
+            let track = queue[queueIndex]
             let occurrence = occurrences[track.id, default: 0]
             occurrences[track.id] = occurrence + 1
 
-            let isHistoryTrack = playerIndex.map { queueIndex < $0 } ?? false
+            let isHistoryTrack = queueIndex < queueStart
             let item = NowPlayingQueueItemContent(
                 id: .track(trackID: track.id, occurrence: occurrence),
                 title: track.title.sanitizedTrackTitle,
@@ -91,9 +112,9 @@ struct NowPlayingQueueSnapshot: Equatable {
             )
 
             if isHistoryTrack {
-                allHistory.append(item)
+                historyItems.append(item)
             } else {
-                allQueue.append(item)
+                upcomingItems.append(item)
             }
         }
 
@@ -102,8 +123,8 @@ struct NowPlayingQueueSnapshot: Equatable {
         let upcomingCount = playerIndex.map { queue.count - $0 - 1 } ?? 0
 
         return NowPlayingQueueSnapshot(
-            historyItems: Array(allHistory.suffix(historyLimit)),
-            upcomingItems: Array(allQueue.prefix(queueLimit)),
+            historyItems: historyItems,
+            upcomingItems: upcomingItems,
             headerContent: NowPlayingQueueHeaderContent(
                 title: title,
                 repeatMode: repeatMode,
@@ -113,7 +134,7 @@ struct NowPlayingQueueSnapshot: Equatable {
             footerContent: makeFooterContent(
                 queue: queue,
                 playerIndex: playerIndex,
-                queueLimit: queueLimit,
+                upcomingLimit: upcomingLimit,
             ),
         )
     }
@@ -121,14 +142,15 @@ struct NowPlayingQueueSnapshot: Equatable {
     private static func makeFooterContent(
         queue: [PlaybackTrack],
         playerIndex: Int?,
-        queueLimit: Int,
+        upcomingLimit: Int,
     ) -> NowPlayingQueueFooterContent? {
-        guard let playerIndex else { return nil }
-        let totalUpcoming = queue.count - playerIndex
-        guard totalUpcoming > queueLimit else { return nil }
-        let totalSeconds = queue[playerIndex...].reduce(0.0) { $0 + ($1.durationInSeconds ?? 0) }
+        guard let playerIndex, queue.indices.contains(playerIndex) else { return nil }
+        let remainingTracks = queue[(playerIndex + 1)...]
+        // The footer shows only when songs follow the last listed one.
+        guard remainingTracks.count > max(upcomingLimit, 0) else { return nil }
+        let totalSeconds = remainingTracks.reduce(0.0) { $0 + ($1.durationInSeconds ?? 0) }
         return NowPlayingQueueFooterContent(
-            remainingCount: totalUpcoming - queueLimit,
+            remainingCount: remainingTracks.count,
             totalMinutes: Int((totalSeconds / 60).rounded()),
         )
     }

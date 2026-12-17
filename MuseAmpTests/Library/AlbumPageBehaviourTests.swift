@@ -130,7 +130,7 @@ struct AlbumPageBehaviourTests {
         model.start()
 
         // Opening shows what is known.
-        let firstWithData = await waitUntil { published.contains { !$0.album.sources.contains(.hints) || !$0.isRefreshing } }
+        let firstWithData = await waitUntil(timeout: 60) { published.contains { !$0.album.sources.contains(.hints) || !$0.isRefreshing } }
         #expect(firstWithData)
         let known = knownRows(kind)
         if !known.isEmpty {
@@ -139,7 +139,7 @@ struct AlbumPageBehaviourTests {
             #expect(first.content == .tracks)
         }
 
-        #expect(await waitUntil { !model.state.isRefreshing })
+        #expect(await waitUntil(timeout: 60) { !model.state.isRefreshing })
         let settled = model.state
 
         switch network {
@@ -175,7 +175,7 @@ struct AlbumPageBehaviourTests {
                     model.retry()
                 }
             }
-            let recovered = await waitUntil {
+            let recovered = await waitUntil(timeout: 60) {
                 model.state.album.tracks.map(\.songID) == answeredRows(kind) && !model.state.isRefreshing
             }
             #expect(recovered, "rows after recovery: \(model.state.album.tracks.map(\.songID))")

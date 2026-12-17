@@ -6,7 +6,6 @@
 //
 
 import Combine
-import ConfigurableKit
 import MuseAmpDatabaseKit
 import SnapKit
 import UIKit
@@ -34,10 +33,14 @@ final class DownloadsViewController: UIViewController {
     private var currentTasks: [ActiveDownloadTask] = []
     private var tasksByTrackID: [String: ActiveDownloadTask] = [:]
     private var hasAppliedInitialSnapshot = false
-    private var isShowingRowContextMenu = false
     private var hasPendingUIRefresh = false
     private lazy var diffableDataSource = makeDataSource()
-    private lazy var menus = MediaMenuDependencies(environment: environment, viewController: self, includesExport: false)
+    private lazy var menus = MenuHost(
+        environment: environment,
+        viewController: self,
+        place: MenuPlace(.downloads),
+        includesExport: false,
+    )
 
     private var downloadManager: DownloadManager {
         environment.downloadManager
@@ -60,10 +63,7 @@ final class DownloadsViewController: UIViewController {
 
         configureTableView()
         configureEmptyState()
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis"),
-            menu: makeBarButtonMenu(),
-        )
+        navigationItem.rightBarButtonItem = menus.pageButton(.downloads)
         bindToManager()
 
         LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
@@ -74,6 +74,18 @@ final class DownloadsViewController: UIViewController {
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         tableView.updateSoftEdgeClearance(in: self)
+    }
+
+    // A menu open when the screen goes or changes size may never report its
+    // end: held updates go through now (L4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 }
 
@@ -95,84 +107,6 @@ private extension DownloadsViewController {
             make.center.equalTo(view.safeAreaLayoutGuide)
             make.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(InterfaceStyle.Spacing.large)
         }
-    }
-
-    func makeBarButtonMenu() -> UIMenu {
-        UIMenu(children: [
-            UIDeferredMenuElement.uncached { [weak self] completion in
-                completion(self?.buildMenuElements() ?? [])
-            },
-        ])
-    }
-
-    func buildMenuElements() -> [UIMenuElement] {
-        var groups: [[UIMenuElement]] = []
-        groups.append([makeConcurrentDownloadsMenu()])
-
-        let hasActiveTasks = currentTasks.contains { $0.state != .failed }
-        if hasActiveTasks {
-            let paused = downloadManager.isPausedAll
-            let toggleAction = if paused {
-                UIAction(
-                    title: String(localized: "Resume All"),
-                    image: UIImage(systemName: "play"),
-                ) { [weak self] _ in
-                    self?.downloadManager.resumeAll()
-                }
-            } else {
-                UIAction(
-                    title: String(localized: "Pause All"),
-                    image: UIImage(systemName: "pause"),
-                ) { [weak self] _ in
-                    self?.downloadManager.pauseAll()
-                }
-            }
-            groups.append([toggleAction])
-        }
-
-        let hasWaitingForNetwork = currentTasks.contains { $0.state == .waitingForNetwork }
-        if hasWaitingForNetwork, downloadManager.isPausedForNetwork {
-            let cellularAction = UIAction(
-                title: String(localized: "Download Now (Use Cellular)"),
-                image: UIImage(systemName: "antenna.radiowaves.left.and.right"),
-            ) { [weak self] _ in
-                guard let self else { return }
-                for task in currentTasks where task.state == .waitingForNetwork {
-                    downloadManager.allowCellularDownload(trackID: task.trackID)
-                }
-            }
-            groups.append([cellularAction])
-        }
-
-        if !currentTasks.isEmpty {
-            let clearAction = UIAction(
-                title: String(localized: "Clear Download List"),
-                image: UIImage(systemName: "trash"),
-                attributes: .destructive,
-            ) { [weak self] _ in
-                self?.downloadManager.cancelAllTasks()
-            }
-            groups.append([clearAction])
-        }
-
-        return groups.map { UIMenu(options: .displayInline, children: $0) }
-    }
-
-    func makeConcurrentDownloadsMenu() -> UIMenu {
-        let currentValue = AppPreferences.maxConcurrentDownloads
-        let actions = (1 ... 8).map { count in
-            UIAction(
-                title: "\(count)",
-                state: currentValue == count ? .on : .off,
-            ) { _ in
-                ConfigurableKit.set(value: count, forKey: AppPreferences.maxConcurrentDownloadsKey)
-            }
-        }
-        return UIMenu(
-            title: String(localized: "Concurrent Downloads"),
-            options: .singleSelection,
-            children: actions,
-        )
     }
 
     func bindToManager() {
@@ -198,6 +132,7 @@ private extension DownloadsViewController {
                 return UITableViewCell()
             }
             cell.update(with: task)
+            menus.applyAccessibilityActions(to: cell, for: .download(trackID: trackID))
             return cell
         }
     }
@@ -208,8 +143,18 @@ private extension DownloadsViewController {
 
         currentTasks = newTasks
         tasksByTrackID = Dictionary(uniqueKeysWithValues: newTasks.map { ($0.trackID, $0) })
-        guard !isShowingRowContextMenu else {
-            hasPendingUIRefresh = true
+        // The rows stay put under an open long-press menu; the list catches
+        // up once it has gone. A finished or cancelled task takes its menu
+        // with it.
+        guard !menus.isShowingContextMenu else {
+            if !hasPendingUIRefresh {
+                hasPendingUIRefresh = true
+                menus.afterContextMenuCloses { [weak self] in
+                    self?.flushPendingUIRefreshIfNeeded()
+                }
+            }
+            let tasks = tasksByTrackID
+            menus.dismissContextMenu(in: tableView) { tasks[$0] != nil }
             return
         }
 
@@ -266,158 +211,73 @@ private extension DownloadsViewController {
 }
 
 extension DownloadsViewController: UITableViewDelegate {
+    /// A tap does what the row's menu offers first: Retry Download, or
+    /// Allow Cellular Download, which asks first in both places.
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard currentTasks.indices.contains(indexPath.row) else { return }
-        let task = currentTasks[indexPath.row]
-
-        if task.state == .failed {
-            downloadManager.retryFailed(trackID: task.trackID)
-            return
-        }
-
-        guard task.state == .waitingForNetwork,
-              downloadManager.isPausedForNetwork
-        else {
-            return
-        }
-
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: task.title,
-            message: downloadConfirmationMessage(),
-            confirmTitle: String(localized: "Download"),
-        ) { [weak self] in
-            self?.downloadManager.allowCellularDownload(trackID: task.trackID)
-        }
+        menus.performFirstOffered(
+            [.retryDownload, .allowCellular],
+            on: .download(trackID: currentTasks[indexPath.row].trackID),
+        )
     }
 
-    private func downloadConfirmationMessage() -> String {
-        var messageComponents = [String(localized: "Are you sure you want to download now?")]
-        if environment.networkMonitor.connectionType == .cellular {
-            messageComponents.append(String(localized: "This will use cellular data."))
-        }
-        return messageComponents.joined(separator: "\n\n")
-    }
-
+    /// The download's menu (plan §4.3), named by its song.
     func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard currentTasks.indices.contains(indexPath.row) else { return nil }
-        let task = currentTasks[indexPath.row]
-
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            guard let self else { return nil }
-            let entry = PlaylistEntry(
-                trackID: task.trackID,
-                title: task.title,
-                artistName: task.artistName,
-                albumID: task.albumID,
-                artworkURL: task.artworkURL?.absoluteString,
-            )
-            var primaryActions: [UIMenuElement] = []
-            if task.state == .waitingForNetwork,
-               downloadManager.isPausedForNetwork
-            {
-                primaryActions.append(UIAction(
-                    title: String(localized: "Allow Cellular Download"),
-                    image: UIImage(systemName: "antenna.radiowaves.left.and.right"),
-                ) { [weak self] _ in
-                    self?.downloadManager.allowCellularDownload(trackID: task.trackID)
-                })
-            }
-
-            let cancelTitle = task.state == .failed
-                ? String(localized: "Delete")
-                : String(localized: "Cancel Download")
-            let cancelAction = UIAction(
-                title: cancelTitle,
-                image: UIImage(systemName: task.state == .failed ? "trash" : "xmark.circle"),
-                attributes: .destructive,
-            ) { [weak self] _ in
-                self?.downloadManager.cancelTask(trackID: task.trackID)
-            }
-
-            return menus.songContext.menu(
-                title: task.title,
-                for: entry,
-                configuration: .init(
-                    availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                    showInAlbum: { [weak self] in
-                        self?.openAlbum(for: task)
-                    },
-                    goToArtist: ArtistMenuProvider.goToArtist(
-                        forTrackID: task.trackID,
-                        artistName: task.artistName,
-                        environment: environment,
-                    ) { [weak self] artist in
-                        self?.menus.navigator.open(.artist(artist))
-                    },
-                    primaryActions: primaryActions,
-                    destructiveActions: [cancelAction],
-                ),
-            )
+        guard let trackID = diffableDataSource.itemIdentifier(for: indexPath), tasksByTrackID[trackID] != nil else {
+            return nil
         }
+        return menus.contextMenu(.download(trackID: trackID), rowKey: trackID)
     }
 
     func tableView(
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        taskPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        taskPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
-        willDisplayContextMenu _: UIContextMenuConfiguration,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
         animator _: (any UIContextMenuInteractionAnimating)?,
     ) {
-        isShowingRowContextMenu = true
+        menus.contextMenuWillDisplay(configuration)
     }
 
+    /// Cancel Download waits for the menu to go (plan §4.2), then the held
+    /// list update applies.
     func tableView(
         _: UITableView,
         willEndContextMenuInteraction _: UIContextMenuConfiguration,
         animator: (any UIContextMenuInteractionAnimating)?,
     ) {
-        let completeDismissal = { [weak self] in
-            self?.isShowingRowContextMenu = false
-            self?.flushPendingUIRefreshIfNeeded()
-        }
-
-        if let animator {
-            animator.addCompletion(completeDismissal)
-        } else {
-            completeDismissal()
-        }
+        menus.contextMenuWillEnd(animator: animator)
     }
 
+    /// Cancel, without asking: the song can be downloaded again.
     func tableView(
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard currentTasks.indices.contains(indexPath.row) else { return nil }
-        let task = currentTasks[indexPath.row]
-        let title = task.state == .failed
-            ? String(localized: "Delete")
-            : String(localized: "Cancel")
-        let action = UIContextualAction(style: .destructive, title: title) { [weak self] _, _, completion in
-            self?.downloadManager.cancelTask(trackID: task.trackID)
-            completion(true)
-        }
-        return UISwipeActionsConfiguration(actions: [action])
+        guard let trackID = diffableDataSource.itemIdentifier(for: indexPath) else { return nil }
+        return menus.trailingSwipe(.download(trackID: trackID))
     }
 
-    private func openAlbum(for task: ActiveDownloadTask) {
-        menus.navigator.open(.album(AlbumReference(downloadTask: task)))
+    private func taskPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        menus.preview(for: configuration, in: tableView) { [weak self] itemID in
+            itemID.rowKey.flatMap { self?.diffableDataSource.indexPath(for: $0) }
+        }
     }
 }
