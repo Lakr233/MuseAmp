@@ -37,9 +37,7 @@ final class PlaylistTransferCoordinator: NSObject {
         }
 
         do {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let document = try decoder.decode(PlaylistTransferDocument.self, from: Data(contentsOf: url))
+            let document = try PlaylistTransferDocument.decoded(from: Data(contentsOf: url))
             let playlistName = document.name.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
                 ?? String(localized: "Imported Playlist")
 
@@ -212,10 +210,7 @@ private extension PlaylistTransferCoordinator {
 
         let document = PlaylistTransferDocument(playlist: playlist)
         let fileURL = directoryURL.appendingPathComponent(document.exportFileName)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(document).write(to: fileURL)
+        try document.encoded().write(to: fileURL)
         return fileURL
     }
 
