@@ -64,6 +64,24 @@ nonisolated struct MuseAmpShortcuts: AppShortcutsProvider {
             systemImageName: "music.mic",
         )
         AppShortcut(
+            intent: LikeCurrentSongIntent(),
+            phrases: [
+                "Like this song in \(.applicationName)",
+                "Love this song in \(.applicationName)",
+            ],
+            shortTitle: "Like This Song",
+            systemImageName: "heart",
+        )
+        AppShortcut(
+            intent: AddCurrentSongToPlaylistIntent(),
+            phrases: [
+                "Add this song to \(\.$playlist) in \(.applicationName)",
+                "Add this song to a playlist in \(.applicationName)",
+            ],
+            shortTitle: "Add to Playlist",
+            systemImageName: "text.badge.plus",
+        )
+        AppShortcut(
             intent: TogglePlaybackIntent(),
             phrases: [
                 "Play or pause \(.applicationName)",

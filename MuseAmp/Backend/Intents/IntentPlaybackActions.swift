@@ -127,6 +127,58 @@ struct IntentPlaybackActions {
         playbackController.previous()
     }
 
+    // MARK: - Current Song
+
+    /// What liking the current song did.
+    enum LikeOutcome: Equatable {
+        case liked(title: String)
+        /// Already in Liked Songs: nothing changed.
+        case alreadyLiked(title: String)
+    }
+
+    /// Puts the current song in Liked Songs. Only ever likes: unlike the
+    /// heart button it never takes a liked song out.
+    func likeCurrentSong() throws -> LikeOutcome {
+        guard let track = currentTrack else {
+            throw IntentFailure.nothingPlaying
+        }
+        if playbackController.isLiked(trackID: track.id) {
+            return .alreadyLiked(title: track.title)
+        }
+        // Not liked a moment ago on this actor, so toggling likes it.
+        guard playbackController.toggleLiked(track) == .liked else {
+            throw IntentFailure.likedSongsUnavailable
+        }
+        return .liked(title: track.title)
+    }
+
+    /// What adding the current song to a playlist did.
+    enum AddOutcome: Equatable {
+        case added(song: String, playlist: String)
+        /// Liked Songs was picked and the song is liked now, or already was.
+        case liked(LikeOutcome)
+    }
+
+    /// Appends the current song to a playlist, like Add to Playlist in Now
+    /// Playing: a song already there is added again. Liked Songs likes the
+    /// song instead, since a second copy there would keep it liked after
+    /// unliking it.
+    func addCurrentSong(toPlaylist id: UUID) throws -> AddOutcome {
+        guard let track = currentTrack else {
+            throw IntentFailure.nothingPlaying
+        }
+        if id == Playlist.likedSongsPlaylistID {
+            return try .liked(likeCurrentSong())
+        }
+        guard let playlist = playlistStore.playlist(for: id) else {
+            throw IntentFailure.playlistNotFound
+        }
+        guard playlistStore.addSongs([track.playlistEntry], to: id) else {
+            throw IntentFailure.songNotAdded
+        }
+        return .added(song: track.title, playlist: playlist.name)
+    }
+
     // MARK: - Helpers
 
     private func requireQueue() throws {

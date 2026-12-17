@@ -18,6 +18,8 @@ nonisolated enum IntentFailure: Error, Equatable, CustomLocalizedStringResourceC
     /// None of the songs has a file on this device.
     case notDownloaded
     case nothingPlaying
+    case likedSongsUnavailable
+    case songNotAdded
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -35,6 +37,10 @@ nonisolated enum IntentFailure: Error, Equatable, CustomLocalizedStringResourceC
             "None of these songs is downloaded."
         case .nothingPlaying:
             "Nothing is playing."
+        case .likedSongsUnavailable:
+            "Liked Songs is not available right now."
+        case .songNotAdded:
+            "The song could not be added."
         }
     }
 }

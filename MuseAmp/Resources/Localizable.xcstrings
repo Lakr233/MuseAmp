@@ -577,6 +577,38 @@
         }
       }
     },
+    "Add This Song to a Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add This Song to a Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把这首歌添加到歌单"
+          }
+        }
+      }
+    },
+    "Add this song to ${playlist}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add this song to ${playlist}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把这首歌添加到${playlist}"
+          }
+        }
+      }
+    },
     "Add to Playlist" : {
       "localizations" : {
         "en" : {
@@ -669,6 +701,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已添加到队列"
+          }
+        }
+      }
+    },
+    "Added “%@” to “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added “%@” to “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将“%1$@”添加到“%2$@”。"
+          }
+        }
+      }
+    },
+    "Adds the song that is playing to Liked Songs. A song you already like stays liked." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds the song that is playing to Liked Songs. A song you already like stays liked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把正在播放的歌曲加入“喜欢的歌曲”。已经喜欢的歌曲不会变。"
+          }
+        }
+      }
+    },
+    "Adds the song that is playing to a playlist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds the song that is playing to a playlist."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把正在播放的歌曲添加到歌单。"
           }
         }
       }
@@ -1053,6 +1133,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在播放"
+          }
+        }
+      }
+    },
+    "Already liked." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already liked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经喜欢了"
           }
         }
       }
@@ -3745,6 +3841,22 @@
         }
       }
     },
+    "Like This Song" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Like This Song"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "喜欢这首歌"
+          }
+        }
+      }
+    },
     "Liked Songs" : {
       "localizations" : {
         "en" : {
@@ -3757,6 +3869,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "喜欢的歌曲"
+          }
+        }
+      }
+    },
+    "Liked Songs is not available right now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liked Songs is not available right now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在无法使用“喜欢的歌曲”。"
+          }
+        }
+      }
+    },
+    "Liked “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liked “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已喜欢“%@”。"
           }
         }
       }
@@ -8335,6 +8479,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发送端在传输完成前已停止。"
+          }
+        }
+      }
+    },
+    "The song could not be added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The song could not be added."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加这首歌。"
           }
         }
       }

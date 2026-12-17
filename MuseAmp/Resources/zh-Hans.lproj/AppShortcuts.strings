@@ -11,4 +11,8 @@
 "Play an album in ${applicationName}" = "用${applicationName}播放专辑";
 "Play songs by ${artist} in ${applicationName}" = "用${applicationName}播放${artist}的歌";
 "Play an artist in ${applicationName}" = "用${applicationName}播放艺人的歌";
+"Like this song in ${applicationName}" = "用${applicationName}喜欢这首歌";
+"Love this song in ${applicationName}" = "在${applicationName}里喜欢这首歌";
+"Add this song to ${playlist} in ${applicationName}" = "用${applicationName}把这首歌加到${playlist}";
+"Add this song to a playlist in ${applicationName}" = "用${applicationName}把这首歌加到歌单";
 "Play or pause ${applicationName}" = "在${applicationName}里播放或暂停";
