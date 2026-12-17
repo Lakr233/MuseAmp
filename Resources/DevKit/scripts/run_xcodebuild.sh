@@ -134,7 +134,7 @@ normalize_log() {
         BEGIN { @cut_notices = map { qq{Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named com.apple.$_} } qw(linkd.autoShortcut contactsd.persistence); }
         s{^[^\n]*Unable to re-register with Process Instance Registry, error: (.*?)(?=[0-9]{4}-[0-9]{2}-[0-9]{2})}{my $cut = $1; (grep { index($_, $cut) == 0 } @cut_notices) ? "" : $&}gme;
         # When the Contacts store retries long enough, CoreData prints one block
-        # (addPersistentStoreWithType ... 4097, then userInfo, storeType, URL).
+        # (addPersistentStoreWithType ... 4097, or 134060 on CI, then userInfo, storeType, URL).
         # The block is held and dropped only if it names contactsd or the
         # AddressBook store; any other CoreData block prints as it was.
         if (@held) {
@@ -142,7 +142,7 @@ normalize_log() {
             print @held unless join("", @held) =~ m{com\.apple\.contactsd|AddressBook};
             @held = ();
         }
-        if (m{CoreData: error: addPersistentStoreWithType:configuration:URL:options:error: returned error NSCocoaErrorDomain \(4097\)}) { push @held, $_; next; }
+        if (m{CoreData: error: addPersistentStoreWithType:configuration:URL:options:error: returned error NSCocoaErrorDomain \((?:4097|134060)\)}) { push @held, $_; next; }
         next if m{Metal\.xctoolchain/usr/lib/swift/maccatalyst};
         next if m{CoreData: error: Failed to create NSXPCConnection};
         # The test host reaching for the Contacts store on a Mac where contactsd is unreachable (headless workers).
