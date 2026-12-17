@@ -98,12 +98,14 @@ extension PlaylistDetailViewController {
         let allTracks = playlistPlaybackTracks()
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let didPlay = await environment.playbackController.play(
-                tracks: allTracks,
-                startAt: index,
+            let result = await environment.playbackController.performPrimaryAction(
+                on: allTracks[index],
+                at: index,
+                in: { allTracks },
                 source: .playlist(playlistID),
+                start: .playList,
             )
-            if !didPlay {
+            if result == .unplayable {
                 presentDownloadSongAlert(for: entry)
             }
         }

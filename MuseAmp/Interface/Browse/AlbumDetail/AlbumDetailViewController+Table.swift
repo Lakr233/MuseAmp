@@ -107,11 +107,10 @@ extension AlbumDetailViewController {
         }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await LibraryUI.handleTrackTap(
-                playbackTrack,
+            await environment.playbackController.performPrimaryAction(
+                on: playbackTrack,
                 in: { downloadedAlbumPlaybackTracks() },
                 source: .album(id: album.id),
-                playbackController: environment.playbackController,
             )
         }
     }

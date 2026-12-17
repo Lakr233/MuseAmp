@@ -379,9 +379,9 @@ extension SearchViewController {
         case let .playlist(hit):
             openPlaylist(hit.playlistID)
         case let .lyrics(hit):
-            play(hit.track, from: hit.best)
+            playTapped(hit.track, from: hit.best)
         case let .lyricsPassage(track, passage):
-            play(track, from: passage)
+            playTapped(track, from: passage)
         case .moreLyrics:
             break
         case let .serverSong(hit):
@@ -413,11 +413,24 @@ extension SearchViewController {
     private func play(_ track: AudioTrackRecord) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await LibraryUI.handleTrackTap(
-                track.playbackTrack(paths: environment.paths),
+            await environment.playbackController.performPrimaryAction(
+                on: track.playbackTrack(paths: environment.paths),
                 in: { self.visibleSongs() },
                 source: playbackSource,
-                playbackController: environment.playbackController,
+            )
+        }
+    }
+
+    /// A tap on a lyrics row: a song other than the current one starts at
+    /// the line. Play from Here in the row's menu always does.
+    private func playTapped(_ track: AudioTrackRecord, from passage: LyricsPassage) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await environment.playbackController.performPrimaryAction(
+                on: track.playbackTrack(paths: environment.paths),
+                in: { self.visibleLyricsSongs() },
+                source: playbackSource,
+                start: .lyricLine(passage.startTime ?? 0),
             )
         }
     }

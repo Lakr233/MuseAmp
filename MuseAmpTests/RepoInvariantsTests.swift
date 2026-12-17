@@ -260,14 +260,13 @@ struct RepoInvariantsTests {
         try await withPlaybackHarness(trackCount: 3) { harness, tracks in
             var queueRequested = false
 
-            await LibraryUI.handleTrackTap(
-                tracks[1],
+            await harness.controller.performPrimaryAction(
+                on: tracks[1],
                 in: {
                     queueRequested = true
                     return tracks
                 },
                 source: .album(id: "album-1"),
-                playbackController: harness.controller,
             )
 
             #expect(queueRequested)
@@ -289,11 +288,10 @@ struct RepoInvariantsTests {
             harness.controller.pause()
             try #require(harness.controller.latestSnapshot.state == .paused)
 
-            await LibraryUI.handleTrackTap(
-                tracks[2],
+            await harness.controller.performPrimaryAction(
+                on: tracks[2],
                 in: { [tracks[2], tracks[1]] },
                 source: .library,
-                playbackController: harness.controller,
             )
 
             #expect(harness.controller.latestSnapshot.state == .playing)
@@ -313,14 +311,13 @@ struct RepoInvariantsTests {
             try #require(harness.controller.latestSnapshot.currentTime == 45)
 
             var queueRequested = false
-            await LibraryUI.handleTrackTap(
-                tracks[0],
+            await harness.controller.performPrimaryAction(
+                on: tracks[0],
                 in: {
                     queueRequested = true
                     return []
                 },
                 source: .library,
-                playbackController: harness.controller,
             )
 
             #expect(!queueRequested)
@@ -346,14 +343,13 @@ struct RepoInvariantsTests {
 
             // SPIndicatorView.present returns early when keyWindow is nil on headless hosts.
             var queueRequested = false
-            await LibraryUI.handleTrackTap(
-                tracks[2],
+            await harness.controller.performPrimaryAction(
+                on: tracks[2],
                 in: {
                     queueRequested = true
                     return []
                 },
                 source: .library,
-                playbackController: harness.controller,
             )
 
             #expect(!queueRequested)
@@ -370,14 +366,13 @@ struct RepoInvariantsTests {
             try #require(started)
 
             var queueRequested = false
-            await LibraryUI.handleTrackTap(
-                tracks[1],
+            await harness.controller.performPrimaryAction(
+                on: tracks[1],
                 in: {
                     queueRequested = true
                     return []
                 },
                 source: .library,
-                playbackController: harness.controller,
             )
 
             #expect(!queueRequested)

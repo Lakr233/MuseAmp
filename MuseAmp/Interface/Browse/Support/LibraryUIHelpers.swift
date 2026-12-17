@@ -215,32 +215,6 @@ enum LibraryUI {
             repairService: environment.trackArtworkRepairService,
         )
     }
-
-    static func handleTrackTap(
-        _ playbackTrack: PlaybackTrack,
-        in queue: () -> [PlaybackTrack],
-        source: PlaybackSource,
-        playbackController: PlaybackController,
-    ) async {
-        let snapshot = playbackController.latestSnapshot
-        if snapshot.state == .playing || snapshot.state == .buffering {
-            if playbackTrack.id == snapshot.currentTrack?.id {
-                playbackController.seek(to: 0)
-                return
-            }
-            let result = await playbackController.playNext([playbackTrack])
-            switch result {
-            case .alreadyQueued:
-                playbackController.next()
-            case .queued, .failed:
-                PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: [playbackTrack])
-            default:
-                break
-            }
-        } else if await !playbackController.play(track: playbackTrack, in: queue(), source: source) {
-            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Play"))
-        }
-    }
 }
 
 // MARK: - Cell Tint Highlight
