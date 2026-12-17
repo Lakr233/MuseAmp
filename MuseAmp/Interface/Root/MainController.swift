@@ -256,6 +256,9 @@ class MainController: UIViewController {
         sidebarViewController.onImportPlaylistRequested = { [weak self] in
             self?.playlistTransferCoordinator.presentImportPicker()
         }
+        environment.playbackController.presentNowPlaying = { [weak self] in
+            self?.openNowPlayingAsMiniPlayerTap()
+        }
     }
 
     override var keyCommands: [UIKeyCommand]? {

@@ -59,11 +59,10 @@ extension ArtistDetailViewController {
         let shown = artist.songs
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await LibraryUI.handleTrackTap(
-                song.playbackTrack(paths: paths),
+            await environment.playbackController.performPrimaryAction(
+                on: song.playbackTrack(paths: paths),
                 in: { shown.map { $0.playbackTrack(paths: paths) } },
                 source: playbackSource,
-                playbackController: environment.playbackController,
             )
         }
     }

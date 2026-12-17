@@ -19,11 +19,10 @@ extension SongsViewController {
     }
 
     func playSong(_ track: LibrarySongRow) async {
-        await LibraryUI.handleTrackTap(
-            track.playbackTrack(paths: environment.paths),
+        await environment.playbackController.performPrimaryAction(
+            on: track.playbackTrack(paths: environment.paths),
             in: { visiblePlaybackTracks() },
             source: .library,
-            playbackController: environment.playbackController,
         )
     }
 
