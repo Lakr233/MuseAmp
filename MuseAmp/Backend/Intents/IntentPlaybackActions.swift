@@ -166,6 +166,10 @@ struct IntentPlaybackActions {
         guard let track = currentTrack else {
             throw IntentFailure.nothingPlaying
         }
+        return try like(track)
+    }
+
+    private func like(_ track: PlaybackTrack) throws -> LikeOutcome {
         if playbackController.isLiked(trackID: track.id) {
             return .alreadyLiked(title: track.title)
         }
@@ -181,26 +185,58 @@ struct IntentPlaybackActions {
         case added(song: String, playlist: String)
         /// Liked Songs was picked and the song is liked now, or already was.
         case liked(LikeOutcome)
+        /// The question was answered no: nothing was written.
+        case declined(song: String, playlist: String)
     }
+
+    /// Asks whether to add `song` to `playlist` before anything is
+    /// written. False, or a thrown error (a cancelled question), writes
+    /// nothing.
+    typealias AddConfirmation = @MainActor (_ song: String, _ playlist: String) async throws -> Bool
 
     /// Appends the current song to a playlist, like Add to Playlist in Now
     /// Playing: a song already there is added again. Liked Songs likes the
     /// song instead, since a second copy there would keep it liked after
     /// unliking it.
-    func addCurrentSong(toPlaylist id: UUID) throws -> AddOutcome {
+    ///
+    /// The song and playlist are named to `confirm` first, so a Siri phrase
+    /// or a Spotlight tap never adds without a yes. The song named is the
+    /// one added, even if another starts while the question is open. A
+    /// song already in Liked Songs asks nothing: there is nothing to write.
+    func addCurrentSong(toPlaylist id: UUID, confirm: AddConfirmation) async throws -> AddOutcome {
         guard let track = currentTrack else {
             throw IntentFailure.nothingPlaying
         }
-        if id == Playlist.likedSongsPlaylistID {
-            return try .liked(likeCurrentSong())
+        let isLikedSongs = id == Playlist.likedSongsPlaylistID
+        let playlistName: String
+        if isLikedSongs {
+            if playbackController.isLiked(trackID: track.id) {
+                return .liked(.alreadyLiked(title: track.title))
+            }
+            playlistName = playlistStore.likedSongsPlaylist()?.name ?? playlistStore.likedSongsPlaylistDefaultName
+        } else {
+            guard let playlist = playlistStore.playlist(for: id) else {
+                throw IntentFailure.playlistNotFound
+            }
+            playlistName = playlist.name
         }
-        guard let playlist = playlistStore.playlist(for: id) else {
+
+        guard try await confirm(track.title, playlistName) else {
+            AppLog.info("IntentPlaybackActions", "addCurrentSong declined trackID=\(track.id) playlistID=\(id)")
+            return .declined(song: track.title, playlist: playlistName)
+        }
+
+        if isLikedSongs {
+            return try .liked(like(track))
+        }
+        // The playlist may have gone while the question was open.
+        guard playlistStore.playlist(for: id) != nil else {
             throw IntentFailure.playlistNotFound
         }
         guard playlistStore.addSongs([track.playlistEntry], to: id) else {
             throw IntentFailure.songNotAdded
         }
-        return .added(song: track.title, playlist: playlist.name)
+        return .added(song: track.title, playlist: playlistName)
     }
 
     // MARK: - Helpers

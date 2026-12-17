@@ -657,6 +657,22 @@
         }
       }
     },
+    "Add “%@” to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add “%@” to “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把“%1$@”加到“%2$@”？"
+          }
+        }
+      }
+    },
     "Added %lld Songs to %@" : {
       "localizations" : {
         "en" : {
@@ -4879,6 +4895,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无需导入"
+          }
+        }
+      }
+    },
+    "Nothing was added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was added."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有添加。"
           }
         }
       }
