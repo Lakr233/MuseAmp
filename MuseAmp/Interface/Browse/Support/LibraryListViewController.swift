@@ -62,7 +62,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     }
 
     let environment: AppEnvironment
-    let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
+    let tableView = NonFloatingHeaderTableView(frame: UIScreen.main.bounds, style: .plain)
     var dataSource: LibraryListDiffableDataSource!
     var cancellables: Set<AnyCancellable> = []
 
