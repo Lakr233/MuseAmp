@@ -71,7 +71,8 @@ struct PlaylistDetailRefreshTests {
         try await withPlaylistPage { controller, environment, _ in
             let song = try #require(controller.playlist?.songs.first)
 
-            controller.removeSongFromPlaylist(song)
+            // Remove from Playlist, as the row's menu and swipe do.
+            controller.menus.removeFromPlaylist(SongRef(song), playlistID: controller.playlistID)
 
             let remaining = controller.dataSource.snapshot().itemIdentifiers(inSection: .tracks)
             #expect(remaining.count == 2)

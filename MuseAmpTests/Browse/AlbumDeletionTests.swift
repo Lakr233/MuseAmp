@@ -47,16 +47,23 @@ struct AlbumDeletionTests {
         }
     }
 
+    /// Select mode's "…" hands Delete to the host, which counts the songs
+    /// it deletes before it asks (plan §6.3).
     @Test
-    func `deleting selected albums asks first and stays in editing mode`() async throws {
+    func `deleting selected albums asks first with their songs and stays in Select mode`() async throws {
         try await withAlbumList { controller, environment in
-            controller.setEditing(true, animated: false)
+            controller.performPageCommand(.select)
+            #expect(controller.isEditing)
             controller.tableView.selectRow(at: IndexPath(row: 0, section: 0), animated: false, scrollPosition: .none)
+            let selection = try #require(controller.currentSelection())
+            #expect(selection.count == 1)
 
-            controller.deleteSelectedTapped()
+            #expect(controller.menus.performFirstOffered([.deleteFromLibrary], on: .selection(selection)))
 
+            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
             let alert = try #require(controller.presentedViewController as? UIAlertController)
             #expect(alert.preferredAction?.style == .destructive)
+            #expect(alert.message?.contains("2") == true, "\(alert.message ?? "")")
             #expect(controller.isEditing)
             let remainingTracks = try environment.libraryDatabase.allTracks()
             #expect(remainingTracks.count == 2)

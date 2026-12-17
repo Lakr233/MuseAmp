@@ -18,7 +18,7 @@ extension MenuCatalogue {
             readsListSongs: true,
             availability: hasLocalFile,
             perform: { invocation in
-                invocation.performer.exportSongs(invocation.songs.filter(invocation.facts.isDownloaded))
+                invocation.performer.exportSongs(MenuAction.localSongs(invocation))
             },
         ),
         MenuAction(
@@ -30,7 +30,7 @@ extension MenuCatalogue {
             readsListSongs: true,
             availability: hasLocalFile,
             perform: { invocation in
-                invocation.performer.exportLyrics(invocation.songs.filter(invocation.facts.isDownloaded))
+                invocation.performer.exportLyrics(MenuAction.localSongs(invocation))
             },
         ),
         MenuAction(
@@ -60,8 +60,32 @@ extension MenuCatalogue {
             album.origin == .library ? .shown : .hidden
         case .artist, .playlist:
             .hidden
+        case let .selection(.songs(songs)):
+            // Rows of the library carry their file. Nothing is read per
+            // song until Export is picked.
+            MenuAction.libraryRows(songs).isEmpty ? .hidden : .shown
+        case .selection(.albums):
+            request.subject.selection?.isEmpty == false ? .shown : .hidden
+        case .selection:
+            .hidden
         default:
             facts.songs(of: request.subject).contains(where: facts.isDownloaded) ? .shown : .hidden
+        }
+    }
+}
+
+extension MenuAction {
+    /// The songs Export and Delete from Library act on: a selection's are
+    /// library rows, every one of them (a missing file still has a row to
+    /// remove); otherwise those with a file here.
+    static func localSongs(_ invocation: MenuInvocation) -> [SongRef] {
+        switch invocation.subject {
+        case let .selection(.songs(songs)):
+            libraryRows(songs)
+        case .selection:
+            invocation.songs
+        default:
+            invocation.songs.filter(invocation.facts.isDownloaded)
         }
     }
 }

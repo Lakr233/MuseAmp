@@ -21,6 +21,15 @@ extension PlaylistDetailViewController {
         playSong(at: songIndex)
     }
 
+    /// Reorder mode shows only the grip: no delete control, no indent (B7).
+    func tableView(_: UITableView, editingStyleForRowAt _: IndexPath) -> UITableViewCell.EditingStyle {
+        .none
+    }
+
+    func tableView(_: UITableView, shouldIndentWhileEditingRowAt _: IndexPath) -> Bool {
+        false
+    }
+
     func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         guard let item = dataSource.itemIdentifier(for: indexPath) else { return false }
         if case .song = item {

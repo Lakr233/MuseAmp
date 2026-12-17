@@ -233,12 +233,6 @@ struct MenuPlannerTests {
     }
 
     @Test
-    func `pages and selections have no song menu yet`() {
-        #expect(MenuFixtures.plan(.page(.albums), at: .albums).isEmpty)
-        #expect(MenuFixtures.plan(.selection(.songs([MenuFixtures.hello])), at: .songs(artistKey: nil)).isEmpty)
-    }
-
-    @Test
     func `the menu identifier is the subject`() {
         var row = MenuFixtures.hello
         row.entryID = "e1"

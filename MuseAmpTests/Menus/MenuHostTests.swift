@@ -733,7 +733,7 @@ struct MenuHostLibraryTests {
             await waitUntil("the page shows the song") { page.tracks.map(\.id) == ["so-1"] }
             let song = try #require(page.tracks.first)
 
-            page.menus.deleteFromLibrary([page.songRef(for: song)])
+            page.menus.deleteFromLibrary([page.songRef(for: song, row: page.rows.first)])
 
             await waitUntil("the page closed") { navigation.viewControllers.count == 1 }
         }

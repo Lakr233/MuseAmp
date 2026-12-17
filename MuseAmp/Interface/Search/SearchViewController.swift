@@ -118,9 +118,10 @@ final class SearchViewController: UIViewController {
     lazy var historyDataSource: UITableViewDiffableDataSource<Int, String> = {
         let dataSource = UITableViewDiffableDataSource<Int, String>(
             tableView: historyTableView,
-        ) { tableView, indexPath, query in
+        ) { [weak self] tableView, indexPath, query in
             let cell = tableView.dequeueReusableCell(withIdentifier: SearchHistoryCell.reuseID, for: indexPath)
             (cell as? SearchHistoryCell)?.configure(query: query)
+            self?.menus.applyAccessibilityActions(to: cell, for: .searchHistory(query: query))
             return cell
         }
         dataSource.defaultRowAnimation = .fade

@@ -19,8 +19,9 @@ extension MenuHost {
         let tracks = playableTracks(for: songs)
         guard !tracks.isEmpty else {
             // Nothing downloaded: ask to download the list (decision 1). An
-            // artist has no Download All, and its play items hide then.
-            if songs.isEmpty || subject.songsDecideListItems {
+            // artist has no Download All, and its play items hide then; a
+            // library page or selection holds only songs with files.
+            if songs.isEmpty || !subject.downloadsAllBeforePlaying {
                 PlaybackFeedbackPresenter.presentFailure(title: Self.title(of: mode))
             } else {
                 askToDownloadAll(songs, subject: subject)
@@ -49,7 +50,7 @@ extension MenuHost {
     /// An album's or an artist's rows carry their file; a playlist's are
     /// looked up in one query (review-p3 M1). Songs not downloaded are left
     /// out, so a list plays what it has.
-    private func playableTracks(for songs: [SongRef]) -> [PlaybackTrack] {
+    func playableTracks(for songs: [SongRef]) -> [PlaybackTrack] {
         let missing = songs.filter { $0.relativePath == nil }.map(\.trackID)
         var relativePaths: [String: String] = [:]
         if !missing.isEmpty {
@@ -157,6 +158,18 @@ extension MenuHost {
         DownloadSubmissionFeedbackPresenter.present(environment.downloadManager.submitRequests(requests))
     }
 
+    /// The album page's own tracks: the server's songs with their covers,
+    /// so nothing is looked up (review-p4 L2). Its header Download and a
+    /// row's download button come here.
+    func download(_ tracks: [CatalogSong], albumID: String) {
+        guard !tracks.isEmpty else {
+            return
+        }
+        let apiClient = environment.apiClient
+        let requests = tracks.map { $0.downloadRequest(albumID: albumID, apiClient: apiClient) }
+        DownloadSubmissionFeedbackPresenter.present(environment.downloadManager.submitRequests(requests))
+    }
+
     /// How many songs `downloadRequests(for:)` looks up at once.
     static let downloadLookupWidth = 6
 
@@ -192,7 +205,12 @@ extension MenuHost {
             return
         }
         let anchor = shareAnchor?(.playlist(id))
-        playlistTransfer.share(playlist: playlist, sourceView: anchor, sourceRect: anchor?.bounds)
+        playlistTransfer.share(
+            playlist: playlist,
+            barButtonItem: anchor == nil ? barButtonAnchor : nil,
+            sourceView: anchor,
+            sourceRect: anchor?.bounds,
+        )
     }
 
     /// The alert shows on top of whatever is presented (B14).

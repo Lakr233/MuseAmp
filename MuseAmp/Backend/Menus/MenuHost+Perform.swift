@@ -229,6 +229,8 @@ extension MenuHost: MenuPerforming {
             initialName: name,
             entries: songs.map(\.playlistEntry),
         ) { playlist in
+            // New Playlist… in the Playlists "…" makes an empty one.
+            guard !songs.isEmpty else { return }
             PlaylistFeedbackPresenter.presentAdded(songs, to: playlist.name)
         }
     }
@@ -330,13 +332,13 @@ extension MenuHost: MenuPerforming {
     func exportSongs(_ songs: [SongRef]) {
         let items = exportItems(for: songs)
         guard !items.isEmpty else { return }
-        export.present(items: items)
+        export.present(items: items, barButtonItem: barButtonAnchor)
     }
 
     func exportLyrics(_ songs: [SongRef]) {
         let items = exportItems(for: songs)
         guard !items.isEmpty else { return }
-        export.presentLyricsExport(items: items)
+        export.presentLyricsExport(items: items, barButtonItem: barButtonAnchor)
     }
 
     func reloadLyrics(_ song: SongRef) {
@@ -389,9 +391,21 @@ extension MenuHost: MenuPerforming {
                 environment.playlistStore.removeSong(entryID: entryID, from: playlistID)
             }
         }
-        environment.libraryDatabase.removeTracks(trackIDs: trackIDs)
-        playbackController.removeTracksFromQueue(trackIDs: Set(trackIDs))
-        onLibraryChange?()
+        // Select mode ends once the selection is gone, as before.
+        if place.isSelecting {
+            pageCommand(.endSelecting)
+        }
+        // The files and rows go off the main thread, so a large delete
+        // never holds the screen (review-p4 M2); the queue and the screen
+        // follow once they are gone. The queue keeps every song it did not
+        // name, a streamed one playing included.
+        let database = environment.libraryDatabase
+        let playbackController = playbackController
+        lastDeletion = Task { @MainActor [weak self] in
+            await database.removeTracksInBackground(trackIDs: trackIDs)
+            playbackController.removeTracksFromQueue(trackIDs: Set(trackIDs))
+            self?.onLibraryChange?()
+        }
     }
 }
 

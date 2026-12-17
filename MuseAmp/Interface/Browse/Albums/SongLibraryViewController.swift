@@ -27,17 +27,6 @@ final class SongLibraryViewController: LibraryListViewController {
     /// The order of the rows on screen; nil before the first read.
     private var shownSortOption: SortOption?
 
-    lazy var importPresenter = AudioImportPresenter(
-        viewController: self,
-        importer: environment.audioFileImporter,
-    )
-    lazy var importButton = UIBarButtonItem(
-        image: UIImage(systemName: "plus"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.importPresenter.presentPicker()
-        },
-    )
-
     init(environment: AppEnvironment) {
         super.init(
             environment: environment,
@@ -47,7 +36,7 @@ final class SongLibraryViewController: LibraryListViewController {
                 emptySubtitle: String(localized: "Albums you save will appear here"),
                 estimatedRowHeight: 76,
                 menuPlace: MenuPlace(.albums),
-                menuAccessibilityLabel: String(localized: "Library Actions"),
+                menuPage: .albums,
                 observesLibraryNotifications: true,
                 observesCleanSongTitle: true,
             ),
@@ -95,16 +84,35 @@ final class SongLibraryViewController: LibraryListViewController {
         reloadAlbums(animatingDifferences: animatingDifferences)
     }
 
-    override func makePrimaryMenu() -> UIMenu {
-        buildLibraryMenu()
+    override func menuSelection(for identifiers: [String]) -> MenuSelection? {
+        .albums(identifiers.compactMap { albumsByID[$0] }.map(AlbumRef.init))
     }
 
-    override func makeEditingMenu() -> UIMenu {
-        buildEditingMenu()
+    override var menuSortOptions: [MenuSortOption] {
+        SortOption.allCases.map(\.menuSortOption)
     }
 
-    override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
-        [importButton]
+    override var menuSortOptionID: String? {
+        sortOption.rawValue
+    }
+
+    override func applySortOption(id: String) {
+        guard let option = SortOption(rawValue: id) else { return }
+        sortAlbums(by: option)
+    }
+
+    /// Play in the "…" plays every album (plan §5), read off the main
+    /// thread in one query.
+    override func listSongs() async -> [SongRef] {
+        let ids = albums.map(\.albumID)
+        do {
+            return try await environment.databaseManager.read { manager in
+                try ids.flatMap { try manager.tracks(inAlbumID: $0) }
+            }.map(SongRef.init)
+        } catch {
+            AppLog.error("SongLibraryViewController", "listSongs failed count=\(ids.count) error=\(error)")
+            return []
+        }
     }
 
     override func didSelectItem(_ item: LibraryListItem) {
@@ -221,26 +229,18 @@ final class SongLibraryViewController: LibraryListViewController {
             animatingDifferences: animatingDifferences,
         )
     }
-
-    func localTracks(inAlbumID albumID: String, context: String) -> [AudioTrackRecord] {
-        LibraryUI.localTracks(
-            inAlbumID: albumID,
-            databaseManager: environment.databaseManager,
-            caller: self,
-            context: context,
-        )
-    }
 }
 
 nonisolated extension LibraryAlbumSortOption: LibrarySortOptionDisplayable {
+    /// Sort By's choices drop the "Sort by" prefix (plan §3).
     var title: String {
         switch self {
-        case .album: String(localized: "Sort by Album")
-        case .artist: String(localized: "Sort by Artist")
-        case .recentlyAdded: String(localized: "Sort by Recently Added")
-        case .recentlyPlayed: String(localized: "Sort by Recently Played")
-        case .trackCount: String(localized: "Sort by Track Count")
-        case .duration: String(localized: "Sort by Duration")
+        case .album: String(localized: "Album")
+        case .artist: String(localized: "Artist")
+        case .recentlyAdded: String(localized: "Recently Added")
+        case .recentlyPlayed: String(localized: "Recently Played")
+        case .trackCount: String(localized: "Track Count")
+        case .duration: String(localized: "Duration")
         }
     }
 

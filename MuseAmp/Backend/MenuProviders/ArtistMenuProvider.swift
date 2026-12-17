@@ -5,32 +5,10 @@
 //  Created by @Lakr233 on 2026/12/16.
 //
 
-import MuseAmpDatabaseKit
-import UIKit
+import Foundation
 
-/// "Go to Artist" for the album page "…" until it moves to the menu host
-/// (phase 4): a plain action for one artist, a submenu with one entry per
-/// artist for several (main performers first, then guests), nothing when
-/// the credit names no performer. Menus from the host plan their own.
-@MainActor
-enum ArtistMenuProvider {
+/// The symbol every artist entry shows; the host plans Go to Artist
+/// itself (`MenuCatalogue+GoTo`).
+nonisolated enum ArtistMenuProvider {
     static let symbol = "music.mic"
-
-    static func goToArtist(
-        _ artists: [ArtistReference],
-        open: @escaping (ArtistReference) -> Void,
-    ) -> UIMenuElement? {
-        let artists = artists.filter { ArtistIdentity.kind(forKey: $0.key) == .artist }
-        guard let first = artists.first else {
-            return nil
-        }
-        let title = String(localized: "Go to Artist")
-        let image = UIImage(systemName: symbol)
-        guard artists.count > 1 else {
-            return UIAction(title: title, image: image) { _ in open(first) }
-        }
-        return UIMenu(title: title, image: image, children: artists.map { artist in
-            UIAction(title: artist.name, image: image) { _ in open(artist) }
-        })
-    }
 }

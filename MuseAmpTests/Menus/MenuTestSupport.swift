@@ -15,6 +15,13 @@ nonisolated enum MenuFixtures {
     )
     static let skyfall = SongRef(trackID: "t2", title: "Skyfall", artistName: "Adele", albumID: "al2", albumTitle: "Skyfall")
 
+    /// The song as a library row shows it: with its file.
+    static func libraryRow(_ song: SongRef) -> SongRef {
+        var row = song
+        row.relativePath = "\(song.artistName)/\(song.albumTitle ?? "")/\(song.title).m4a"
+        return row
+    }
+
     static let adele = ArtistReference(name: "Adele")
     static let variousArtists = ArtistReference(name: "Various Artists")
     static let ed = ArtistReference(name: "Ed Sheeran")
@@ -294,6 +301,62 @@ final class RecordingMenuPerformer: MenuPerforming {
     func deletePlaylist(_ id: UUID) {
         record("deletePlaylist \(id.uuidString)")
     }
+
+    func deletePlaylists(_ ids: [UUID]) {
+        record("deletePlaylists \(ids.map(\.uuidString).joined(separator: ","))")
+    }
+
+    func pageCommand(_ command: MenuPageCommand) {
+        record("pageCommand \(command)")
+    }
+
+    func importSongs() {
+        record("importSongs")
+    }
+
+    func importPlaylist() {
+        record("importPlaylist")
+    }
+
+    func newRandomPlaylist(count: Int) {
+        record("newRandomPlaylist \(count)")
+    }
+
+    func refreshLibrary() {
+        record("refreshLibrary")
+    }
+
+    func refreshPlaylist(_ id: UUID) {
+        record("refreshPlaylist \(id.uuidString)")
+    }
+
+    func pauseAllDownloads(_ pause: Bool) {
+        record(pause ? "pauseAllDownloads" : "resumeAllDownloads")
+    }
+
+    func allowCellularForAllDownloads() {
+        record("allowCellularForAllDownloads")
+    }
+
+    func retryFailedDownloads() {
+        record("retryFailedDownloads")
+    }
+
+    func setConcurrentDownloads(_ count: Int) {
+        record("setConcurrentDownloads \(count)")
+    }
+
+    func cancelAllDownloads() {
+        record("cancelAllDownloads")
+    }
+
+    func removeSearch(_ query: String) {
+        record("removeSearch \(query)")
+    }
+
+    func clearSearches() {
+        record("clearSearches")
+    }
 }
 
 /// Hands out fixed facts and counts the loads.
@@ -305,6 +368,9 @@ final class FakeMenuFactsSource: MenuFactsSource {
     var queueTrackIDs: [String]?
     private(set) var quickReads = 0
     private(set) var asyncLoads: [Set<FactKind>] = []
+    /// What `fileBytes` answers, after `fileBytesDelay`.
+    var fileBytes: Int64?
+    var fileBytesDelay: Duration = .zero
 
     init(quick: MenuFacts = MenuFixtures.facts(), loadedLater: MenuFacts = MenuFacts(loaded: [])) {
         self.quick = quick
@@ -326,6 +392,11 @@ final class FakeMenuFactsSource: MenuFactsSource {
     func facts(_ kinds: Set<FactKind>, for _: MenuRequest) async -> MenuFacts {
         asyncLoads.append(kinds)
         return loadedLater
+    }
+
+    func fileBytes(of _: [SongRef]) async -> Int64? {
+        try? await Task.sleep(for: fileBytesDelay)
+        return fileBytes
     }
 }
 

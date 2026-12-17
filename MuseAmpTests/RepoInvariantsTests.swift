@@ -5,7 +5,6 @@ import LNPopupController
 @testable import MuseAmp
 import MuseAmpDatabaseKit
 @testable import MuseAmpPlayerKit
-import ObjectiveC
 import SubsonicClientKit
 import Testing
 import UIKit
@@ -15,19 +14,11 @@ import UIKit
 struct RepoInvariantsTests {
     // MARK: - Album Detail Menu
 
+    /// The album page's "…" is the host's (plan §4.5), planned from the
+    /// songs the page shows: Download All Songs turns into a disabled All
+    /// Downloaded once every song is on this device.
     @Test
-    func `DownloadMenuProvider switches between enabled Download All Songs and disabled All Downloaded`() {
-        let downloadAll = DownloadMenuProvider.downloadAllAction(allDownloaded: false) {}
-        #expect(downloadAll.title == String(localized: "Download All Songs"))
-        #expect(!downloadAll.attributes.contains(.disabled))
-
-        let allDownloaded = DownloadMenuProvider.downloadAllAction(allDownloaded: true) {}
-        #expect(allDownloaded.title == String(localized: "All Downloaded"))
-        #expect(allDownloaded.attributes.contains(.disabled))
-    }
-
-    @Test
-    func `AlbumDetailViewController download action reflects whether every track is downloaded`() async throws {
+    func `the album page's More reflects whether every song is downloaded`() async throws {
         try await withAsyncEnvironment { sandbox, environment in
             let firstSong = makeCatalogSong(id: "track-1", name: "Track 1")
             let secondSong = makeCatalogSong(id: "track-2", name: "Track 2")
@@ -35,50 +26,67 @@ struct RepoInvariantsTests {
                 environment: environment,
                 tracks: [firstSong, secondSong],
             )
+            let downloadAll = {
+                MenuFixtures.item(.downloadAll, in: controller.menus.plan(
+                    controller.albumMenuSubject,
+                    surface: .pageButton,
+                    knownSongs: controller.knownAlbumSongs,
+                ))
+            }
 
-            let initialAction = controller.makeDownloadAllAction()
-            #expect(initialAction.title == String(localized: "Download All Songs"))
-            #expect(!initialAction.attributes.contains(.disabled))
+            #expect(downloadAll()?.title == String(localized: "Download All Songs"))
+            #expect(downloadAll()?.isDisabled == false)
 
-            _ = try await sandbox.ingestTrack(
-                makeMockTrack(
-                    trackID: firstSong.id,
-                    relativePath: "Artist/Album/Track 1.m4a",
-                    title: firstSong.attributes.name,
-                ),
-                into: environment.libraryDatabase,
+            for song in [firstSong, secondSong] {
+                _ = try await sandbox.ingestTrack(
+                    makeMockTrack(
+                        trackID: song.id,
+                        relativePath: "Artist/Album/\(song.attributes.name).m4a",
+                        title: song.attributes.name,
+                    ),
+                    into: environment.libraryDatabase,
+                )
+                let isLast = song.id == secondSong.id
+                #expect(
+                    downloadAll()?.title == (isLast ? String(localized: "All Downloaded") : String(localized: "Download All Songs")),
+                )
+                #expect(downloadAll()?.isDisabled == isLast)
+            }
+        }
+    }
+
+    /// Add to Playlist is planned when the menu opens, so a playlist made
+    /// after the page opened shows; New Playlist… comes last.
+    @Test
+    func `the album page's Add to Playlist lists every playlist, then New Playlist…`() throws {
+        try withEnvironment { _, environment in
+            let controller = makeAlbumDetailController(
+                environment: environment,
+                tracks: [makeCatalogSong(id: "track-1", name: "Track 1")],
             )
+            let playlist = environment.playlistStore.createPlaylist(name: "Road Trip")
+            let later = environment.playlistStore.createPlaylist(name: "Later")
 
-            let partialAction = controller.makeDownloadAllAction()
-            #expect(partialAction.title == String(localized: "Download All Songs"))
-            #expect(!partialAction.attributes.contains(.disabled))
-
-            _ = try await sandbox.ingestTrack(
-                makeMockTrack(
-                    trackID: secondSong.id,
-                    relativePath: "Artist/Album/Track 2.m4a",
-                    title: secondSong.attributes.name,
-                ),
-                into: environment.libraryDatabase,
-            )
-
-            let completeAction = controller.makeDownloadAllAction()
-            #expect(completeAction.title == String(localized: "All Downloaded"))
-            #expect(completeAction.attributes.contains(.disabled))
-
-            let menuDownloadAction = try #require(
-                findAction(titled: String(localized: "All Downloaded"), in: controller.buildAddMenu()),
-            )
-            #expect(menuDownloadAction.attributes.contains(.disabled))
+            let outline = controller.menus.plan(
+                controller.albumMenuSubject,
+                surface: .pageButton,
+                knownSongs: controller.knownAlbumSongs,
+            ).outline(expandingSubmenus: true)
+            #expect(outline.contains(playlist.name))
+            #expect(outline.contains(later.name))
+            #expect(outline.contains("] [\(String(localized: "New Playlist…"))]}"), "\(outline)")
         }
     }
 
     @Test
-    func `AlbumDetailViewController finds the downloaded songs of a partly downloaded album in album order`() async throws {
+    func `the album page plays the downloaded songs of a partly downloaded album in album order`() async throws {
         try await withAsyncEnvironment { sandbox, environment in
             let songs = (1 ... 3).map { makeCatalogSong(id: "track-\($0)", name: "Track \($0)") }
             let controller = makeAlbumDetailController(environment: environment, tracks: songs)
-            #expect(controller.downloadedAlbumPlaybackTracks().isEmpty)
+            // The page hands its songs to the host, which builds the
+            // tracks (review-p3 L5).
+            let playable = { controller.menus.playableTracks(for: controller.albumSongs()).map(\.id) }
+            #expect(playable().isEmpty)
 
             for song in [songs[2], songs[1]] {
                 _ = try await sandbox.ingestTrack(
@@ -91,139 +99,8 @@ struct RepoInvariantsTests {
                 )
             }
 
-            // One query (downloadedTrackIDs(among:)), album order kept.
-            #expect(controller.downloadedAlbumPlaybackTracks().map(\.id) == ["track-2", "track-3"])
-        }
-    }
-
-    @Test
-    func `CopyMenuProvider album menu exposes album, artist, and all song names`() {
-        let menu = CopyMenuProvider.albumMenu(
-            albumName: "Album",
-            artistName: "Artist",
-            songNames: ["Track 1", "Track 2"],
-        )
-        let actions = menu.children.compactMap { $0 as? UIAction }
-
-        #expect(menu.title == String(localized: "Copy"))
-        #expect(actions.map(\.title) == [
-            String(localized: "Copy Album Name"),
-            String(localized: "Copy Artist Name"),
-            String(localized: "Copy All Song Names"),
-        ])
-        #expect(actions.allSatisfy { !$0.attributes.contains(.disabled) })
-    }
-
-    @Test
-    func `AlbumDetailViewController Add to Playlist lists every playlist, then New Playlist…`() throws {
-        try withEnvironment { _, environment in
-            let controller = makeAlbumDetailController(
-                environment: environment,
-                tracks: [makeCatalogSong(id: "track-1", name: "Track 1")],
-            )
-            var providers: [MenuRenderer.DeferredProvider] = []
-            controller.menus.deferredFactory = { provider in
-                providers.append(provider)
-                return UIMenu(children: [])
-            }
-            let playlist = environment.playlistStore.createPlaylist(name: "Road Trip")
-
-            _ = controller.makeAddToPlaylistMenu()
-            // Planned when the menu opens, so a playlist made later shows.
-            let later = environment.playlistStore.createPlaylist(name: "Later")
-            let provider = try #require(providers.first)
-            var resolved: [UIMenuElement] = []
-            provider { resolved = $0 }
-
-            let menu = try #require(resolved.first as? UIMenu)
-            let titles = collectActionTitles(in: menu.children)
-            #expect(menu.title == String(localized: "Add to Playlist"))
-            #expect(titles.contains(playlist.name))
-            #expect(titles.contains(later.name))
-            #expect(titles.last == String(localized: "New Playlist…"))
-        }
-    }
-
-    @Test
-    func `AlbumDetailViewController menu orders download before playlist before copy`() throws {
-        try withEnvironment { _, environment in
-            let controller = makeAlbumDetailController(
-                environment: environment,
-                tracks: [makeCatalogSong(id: "track-1", name: "Track 1")],
-            )
-            _ = environment.playlistStore.createPlaylist(name: "Favorites")
-
-            let sections = controller.buildAddMenu().children.compactMap { $0 as? UIMenu }
-            try #require(!sections.isEmpty)
-            #expect(sections.allSatisfy { $0.options.contains(.displayInline) })
-
-            let downloadTitle = String(localized: "Download All Songs")
-            let allDownloadedTitle = String(localized: "All Downloaded")
-            let saveAsTitle = String(localized: "Save as Playlist")
-            let copyTitle = String(localized: "Copy")
-
-            let downloadIndex = try #require(sections.firstIndex { section in
-                section.children.contains { $0.title == downloadTitle || $0.title == allDownloadedTitle }
-            })
-            let playlistIndex = try #require(sections.firstIndex { section in
-                section.children.contains { $0.title == saveAsTitle }
-            })
-            let copyIndex = try #require(sections.firstIndex { section in
-                section.children.contains { ($0 as? UIMenu)?.title == copyTitle }
-            })
-
-            #expect(downloadIndex < playlistIndex)
-            #expect(playlistIndex < copyIndex)
-            #expect(copyIndex == sections.count - 1)
-
-            let copySubmenu = try #require(
-                sections[copyIndex].children.compactMap { $0 as? UIMenu }.first { $0.title == copyTitle },
-            )
-            #expect(copySubmenu.children.compactMap { $0 as? UIAction }.map(\.title) == [
-                String(localized: "Copy Album Name"),
-                String(localized: "Copy Artist Name"),
-                String(localized: "Copy All Song Names"),
-            ])
-
-            environment.playlistStore.deletePlaylists(
-                ids: environment.playlistStore.playlists.map(\.id),
-            )
-            try #require(environment.playlistStore.playlists.isEmpty)
-
-            let emptyPlaylistSections = controller.buildAddMenu().children.compactMap { $0 as? UIMenu }
-            let emptyDownloadIndex = try #require(emptyPlaylistSections.firstIndex { section in
-                section.children.contains { $0.title == downloadTitle || $0.title == allDownloadedTitle }
-            })
-            let emptyPlaylistIndex = try #require(emptyPlaylistSections.firstIndex { section in
-                section.children.contains { $0.title == saveAsTitle }
-            })
-            let emptyCopyIndex = try #require(emptyPlaylistSections.firstIndex { section in
-                section.children.contains { ($0 as? UIMenu)?.title == copyTitle }
-            })
-            #expect(emptyDownloadIndex < emptyPlaylistIndex)
-            #expect(emptyPlaylistIndex < emptyCopyIndex)
-        }
-    }
-
-    @Test
-    func `AlbumDetailViewController Save as Playlist is disabled only when tracks are empty`() throws {
-        try withEnvironment { _, environment in
-            let title = String(localized: "Save as Playlist")
-            let controller = makeAlbumDetailController(environment: environment, tracks: [])
-
-            let disabledAction = controller.makeSaveAsPlaylistAction()
-            #expect(disabledAction.title == title)
-            #expect(disabledAction.attributes.contains(.disabled))
-            let menuDisabledAction = try #require(findAction(titled: title, in: controller.buildAddMenu()))
-            #expect(menuDisabledAction.attributes.contains(.disabled))
-
-            controller.tracks = [makeCatalogSong(id: "track-1", name: "Track 1")]
-
-            let enabledAction = controller.makeSaveAsPlaylistAction()
-            #expect(enabledAction.title == title)
-            #expect(!enabledAction.attributes.contains(.disabled))
-            let menuEnabledAction = try #require(findAction(titled: title, in: controller.buildAddMenu()))
-            #expect(!menuEnabledAction.attributes.contains(.disabled))
+            // One query for the files, album order kept.
+            #expect(playable() == ["track-2", "track-3"])
         }
     }
 
@@ -561,8 +438,9 @@ struct RepoInvariantsTests {
         environment: AppEnvironment,
         tracks: [CatalogSong],
     ) -> AlbumDetailViewController {
+        // A catalog album: only a server album offers Download All.
         let album = CatalogAlbum(
-            id: "album-1",
+            id: "1001",
             type: "albums",
             href: nil,
             attributes: CatalogAlbumAttributes(
@@ -588,62 +466,6 @@ struct RepoInvariantsTests {
             ),
             relationships: nil,
         )
-    }
-
-    private func findAction(titled title: String, in menu: UIMenu) -> UIAction? {
-        for element in menu.children {
-            if let action = element as? UIAction, action.title == title {
-                return action
-            }
-            if let submenu = element as? UIMenu, let match = findAction(titled: title, in: submenu) {
-                return match
-            }
-        }
-        return nil
-    }
-
-    private func collectActionTitles(in elements: [UIMenuElement]) -> [String] {
-        var titles: [String] = []
-        for element in elements {
-            if let action = element as? UIAction {
-                titles.append(action.title)
-            } else if let submenu = element as? UIMenu {
-                titles.append(contentsOf: collectActionTitles(in: submenu.children))
-            }
-        }
-        return titles
-    }
-
-    private func captureUncachedDeferredMenuElements<T>(
-        _ build: @MainActor () -> T,
-    ) throws -> (result: T, providerCount: Int, elements: [UIMenuElement]) {
-        let originalMethod = try #require(class_getClassMethod(
-            UIDeferredMenuElement.self,
-            #selector(UIDeferredMenuElement.uncached(_:)),
-        ))
-        let swizzledMethod = try #require(class_getClassMethod(
-            UIDeferredMenuElement.self,
-            #selector(UIDeferredMenuElement.museAmpTests_elementWithUncachedProvider(_:)),
-        ))
-        DeferredMenuCapture.providers.removeAll()
-        defer { DeferredMenuCapture.providers.removeAll() }
-
-        let result: T
-        do {
-            method_exchangeImplementations(originalMethod, swizzledMethod)
-            defer { method_exchangeImplementations(originalMethod, swizzledMethod) }
-            result = build()
-        }
-
-        let providers = DeferredMenuCapture.providers
-        DeferredMenuCapture.providers.removeAll()
-        var elements: [UIMenuElement] = []
-        for provider in providers {
-            provider { resolved in
-                elements.append(contentsOf: resolved)
-            }
-        }
-        return (result, providers.count, elements)
     }
 
     private func makeLocalAudioFile(
@@ -693,22 +515,6 @@ struct RepoInvariantsTests {
     private func littleEndianBytes<T: FixedWidthInteger>(_ value: T) -> Data {
         var littleEndianValue = value.littleEndian
         return Data(bytes: &littleEndianValue, count: MemoryLayout<T>.size)
-    }
-}
-
-private typealias UncachedMenuProvider = (@escaping ([UIMenuElement]) -> Void) -> Void
-
-@MainActor
-private enum DeferredMenuCapture {
-    static var providers: [UncachedMenuProvider] = []
-}
-
-private extension UIDeferredMenuElement {
-    @objc dynamic class func museAmpTests_elementWithUncachedProvider(
-        _ elementProvider: @escaping UncachedMenuProvider,
-    ) -> UIDeferredMenuElement {
-        DeferredMenuCapture.providers.append(elementProvider)
-        return museAmpTests_elementWithUncachedProvider(elementProvider)
     }
 }
 

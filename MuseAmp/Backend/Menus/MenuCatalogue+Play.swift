@@ -17,7 +17,7 @@ extension MenuCatalogue {
             readsListSongs: true,
             availability: MenuAction.songList,
             perform: { invocation in
-                if invocation.subject.isList {
+                if invocation.subject.playsAsList {
                     await invocation.performer.playList(invocation.songs, mode: .play, subject: invocation.subject)
                 } else {
                     await invocation.performer.play(invocation.songs, context: invocation.playContext)
@@ -31,7 +31,7 @@ extension MenuCatalogue {
             symbol: MenuAction.fixed("shuffle"),
             readsListSongs: true,
             availability: { facts, request in
-                request.subject.isList ? MenuAction.songList(facts, request) : .hidden
+                request.subject.playsAsList ? MenuAction.songList(facts, request) : .hidden
             },
             perform: { invocation in
                 await invocation.performer.playList(invocation.songs, mode: .shuffle, subject: invocation.subject)
@@ -59,7 +59,7 @@ extension MenuCatalogue {
                 // A queue row is the queue's own song, with its file.
                 if let index = invocation.subject.queueIndex {
                     await invocation.performer.playQueueItemNext(at: index)
-                } else if invocation.subject.isList {
+                } else if invocation.subject.playsAsList {
                     await invocation.performer.playList(invocation.songs, mode: .next, subject: invocation.subject)
                 } else {
                     await invocation.performer.playNext(invocation.songs)
@@ -74,7 +74,7 @@ extension MenuCatalogue {
             readsListSongs: true,
             availability: MenuAction.songList,
             perform: { invocation in
-                if invocation.subject.isList {
+                if invocation.subject.playsAsList {
                     await invocation.performer.playList(invocation.songs, mode: .queue, subject: invocation.subject)
                 } else {
                     await invocation.performer.addToQueue(invocation.songs)

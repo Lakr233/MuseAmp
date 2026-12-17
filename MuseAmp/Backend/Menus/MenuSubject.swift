@@ -121,6 +121,8 @@ nonisolated enum MenuPage: Hashable, Sendable {
     case playlist(UUID)
     case downloads
     case nowPlaying
+    /// Search has no "…"; its Clear button asks through the catalogue.
+    case search
 
     /// Names the page's "…" for UI tests and VoiceOver tooling.
     var identifierPrefix: String {
@@ -134,6 +136,51 @@ nonisolated enum MenuPage: Hashable, Sendable {
         case .playlist: "playlist"
         case .downloads: "downloads"
         case .nowPlaying: "nowPlaying"
+        case .search: "search"
+        }
+    }
+
+    /// The album, artist and playlist pages show their subject's own menu
+    /// (plan §5); the other pages have one of their own.
+    var listSubject: MenuSubject? {
+        switch self {
+        case let .album(album): .album(album)
+        case let .artist(artist): .artist(artist)
+        case let .playlist(id): .playlist(id)
+        default: nil
+        }
+    }
+
+    /// A list page whose "…" plays every row: Albums, Artists, Songs.
+    var playsItsRows: Bool {
+        switch self {
+        case .albums, .artists, .songs: true
+        default: false
+        }
+    }
+}
+
+nonisolated extension MenuSelection {
+    var count: Int {
+        switch self {
+        case let .songs(songs): songs.count
+        case let .albums(albums): albums.count
+        case let .artists(artists): artists.count
+        case let .playlists(ids): ids.count
+        }
+    }
+
+    var isEmpty: Bool {
+        count == 0
+    }
+
+    /// The same kind of selection with nothing in it.
+    var emptied: MenuSelection {
+        switch self {
+        case .songs: .songs([])
+        case .albums: .albums([])
+        case .artists: .artists([])
+        case .playlists: .playlists([])
         }
     }
 }
@@ -195,6 +242,15 @@ nonisolated struct MenuPlace: Hashable, Sendable {
     /// The mini player and Now Playing show the playing song.
     var showsPlayingSong: Bool {
         screen == .miniPlayer || screen == .nowPlaying
+    }
+
+    /// The lists with a Select mode (plan §4.8): the four library tabs and
+    /// the album page. A two-finger pan over their rows enters it.
+    var hasSelectMode: Bool {
+        switch screen {
+        case .albums, .artists, .songs, .playlists, .album: true
+        default: false
+        }
     }
 }
 
@@ -328,6 +384,37 @@ nonisolated extension MenuSubject {
         }
     }
 
+    /// A selection of Select mode.
+    var selection: MenuSelection? {
+        guard case let .selection(selection) = self else {
+            return nil
+        }
+        return selection
+    }
+
+    /// Songs that are a fact (`MenuFacts.listSongs`) rather than part of
+    /// the subject: a list, a selection of lists, a page that plays its
+    /// rows.
+    var readsSongsAsFact: Bool {
+        switch self {
+        case .album, .artist, .playlist:
+            true
+        case .selection(.albums), .selection(.artists), .selection(.playlists):
+            true
+        case let .page(page):
+            page.playsItsRows
+        default:
+            false
+        }
+    }
+
+    /// Plays as a list does: the downloaded songs in order, asking to
+    /// download them all when none is (decision 1). One song plays within
+    /// the list on screen instead.
+    var playsAsList: Bool {
+        isList || selection != nil || readsSongsAsFact
+    }
+
     /// An artist may have no downloaded song, and has no Download All, so
     /// its play items wait for its songs; Add to Playlist reads them when
     /// picked. An album row always has songs (read when an item is
@@ -337,6 +424,16 @@ nonisolated extension MenuSubject {
             return false
         }
         return true
+    }
+
+    /// A list that may have no song here and can fetch them all: an
+    /// album, a playlist, selected playlists. Play then asks to download
+    /// them all (decision 1).
+    var downloadsAllBeforePlaying: Bool {
+        switch self {
+        case .album, .playlist, .selection(.playlists): true
+        default: false
+        }
     }
 
     /// The album the menu is about.

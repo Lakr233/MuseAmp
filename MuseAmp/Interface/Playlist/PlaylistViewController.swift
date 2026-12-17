@@ -6,7 +6,6 @@
 //
 
 import MuseAmpDatabaseKit
-import Then
 import UIKit
 
 final class PlaylistViewController: LibraryListViewController {
@@ -25,45 +24,16 @@ final class PlaylistViewController: LibraryListViewController {
     private nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var playlistArtworkObserver: NSObjectProtocol?
 
-    lazy var playlistTransferCoordinator: PlaylistTransferCoordinator = {
-        let coordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
-        coordinator.onImportCompleted = { [weak self] _ in
-            self?.reloadPlaylists(animated: false)
-        }
-        return coordinator
-    }()
-
-    lazy var addButton = UIBarButtonItem(
-        image: UIImage(systemName: "plus"),
-        menu: UIMenu(children: [
-            UIAction(
-                title: String(localized: "Custom Playlist"),
-                image: UIImage(systemName: "text.badge.plus"),
-            ) { [weak self] _ in self?.createCustomPlaylist() },
-            UIMenu(
-                title: String(localized: "Random Playlist"),
-                image: UIImage(systemName: "shuffle"),
-                children: [16, 25, 36, 64].map { count in
-                    UIAction(title: String(localized: "\(count) Songs")) { [weak self] _ in
-                        self?.createRandomPlaylist(count: count)
-                    }
-                },
-            ),
-        ]),
-    ).then {
-        $0.accessibilityIdentifier = "playlist.add"
-    }
-
     init(environment: AppEnvironment) {
         super.init(
             environment: environment,
             configuration: Configuration(
                 emptyIcon: "music.note.list",
                 emptyTitle: String(localized: "No Playlists Yet"),
-                emptySubtitle: String(localized: "Tap + to create your first playlist"),
+                emptySubtitle: String(localized: "Create a playlist from More"),
                 estimatedRowHeight: 72,
                 menuPlace: MenuPlace(.playlists),
-                menuAccessibilityLabel: String(localized: "Playlist Actions"),
+                menuPage: .playlists,
             ),
         )
         // On iPad, Share Playlist points at the row.
@@ -151,16 +121,24 @@ final class PlaylistViewController: LibraryListViewController {
         reloadPlaylists(animated: animatingDifferences ?? true)
     }
 
-    override func makePrimaryMenu() -> UIMenu {
-        buildPlaylistMenu()
+    override func menuSelection(for identifiers: [String]) -> MenuSelection? {
+        .playlists(identifiers.compactMap(UUID.init(uuidString:)).filter { playlistsByID[$0] != nil })
     }
 
-    override func makeEditingMenu() -> UIMenu {
-        buildEditingMenu()
+    override var menuSortOptions: [MenuSortOption] {
+        SortOption.allCases.map(\.menuSortOption)
     }
 
-    override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
-        [addButton]
+    override var menuSortOptionID: String? {
+        sortOption.rawValue
+    }
+
+    override func applySortOption(id: String) {
+        guard let option = SortOption(rawValue: id) else { return }
+        sortOption = option
+        AppPreferences.setStoredSortOption(option, forKey: AppPreferences.playlistsSortOptionKey)
+        applySort()
+        applyPlaylistsSnapshot(animated: true)
     }
 
     override func didSelectItem(_ item: LibraryListItem) {
@@ -219,7 +197,6 @@ final class PlaylistViewController: LibraryListViewController {
         playlistsByID = Dictionary(uniqueKeysWithValues: store.playlists.map { ($0.id, $0) })
         applySort()
         applyPlaylistsSnapshot(animated: animated)
-        updateNavigationItems()
     }
 
     func applySort() {
@@ -233,42 +210,16 @@ final class PlaylistViewController: LibraryListViewController {
             animatingDifferences: animated,
         )
     }
-
-    private func createCustomPlaylist() {
-        CreatePlaylistAlertPresenter.present(on: self, store: store) { [weak self] _ in
-            self?.reloadPlaylists()
-        }
-    }
-
-    private func createRandomPlaylist(count: Int = 25) {
-        let allTracks: [AudioTrackRecord]
-        do {
-            allTracks = try environment.libraryDatabase.allTracks()
-        } catch {
-            AppLog.error(self, "createRandomPlaylist failed to fetch tracks error=\(error)")
-            return
-        }
-        guard !allTracks.isEmpty else {
-            AppLog.warning(self, "createRandomPlaylist no tracks in library")
-            return
-        }
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyyMMdd"
-        let entries = allTracks.shuffled().prefix(min(count, allTracks.count)).map(\.playlistEntry)
-        store.importPlaylist(name: "Random \(dateFormatter.string(from: Date()))", entries: entries)
-        reloadPlaylists()
-    }
 }
 
 nonisolated extension LibraryPlaylistSortOption: LibrarySortOptionDisplayable {
     var title: String {
         switch self {
-        case .name: String(localized: "Sort by Name")
-        case .trackCount: String(localized: "Sort by Track Count")
-        case .duration: String(localized: "Sort by Duration")
-        case .recentlyModified: String(localized: "Sort by Recently Modified")
-        case .recentlyCreated: String(localized: "Sort by Recently Created")
+        case .name: String(localized: "Name")
+        case .trackCount: String(localized: "Track Count")
+        case .duration: String(localized: "Duration")
+        case .recentlyModified: String(localized: "Recently Modified")
+        case .recentlyCreated: String(localized: "Recently Created")
         }
     }
 

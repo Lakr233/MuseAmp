@@ -8,7 +8,6 @@
 import Combine
 import MuseAmpDatabaseKit
 import SnapKit
-import Then
 import UIKit
 
 nonisolated enum LibraryListSection: Hashable {
@@ -39,11 +38,10 @@ final class LibraryListDiffableDataSource: UITableViewDiffableDataSource<Library
         index
     }
 
-    /// False for lists whose rows cannot be selected together or deleted.
-    var rowsAreEditable = true
-
+    /// Every list's rows can be selected together (Select mode); swipes
+    /// come from the controller.
     override func tableView(_: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
-        rowsAreEditable && itemIdentifier(for: indexPath) != nil
+        itemIdentifier(for: indexPath) != nil
     }
 }
 
@@ -56,11 +54,10 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         let estimatedRowHeight: CGFloat
         /// Where the list's menus show.
         let menuPlace: MenuPlace
-        var menuAccessibilityLabel: String?
+        /// The page its "…" and Select mode are about.
+        let menuPage: MenuPage
         var observesLibraryNotifications = false
         var observesCleanSongTitle = false
-        /// Rows can be selected together (Select, two-finger drag) and swiped.
-        var allowsEditingRows = true
     }
 
     let environment: AppEnvironment
@@ -79,12 +76,14 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     private var heldReconfigures: Set<LibraryListItem> = []
 
     lazy var menus = MenuHost(environment: environment, viewController: self, place: configuration.menuPlace)
-    lazy var finishSelectionButton = UIBarButtonItem(
-        image: UIImage(systemName: "checkmark.circle"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.setEditing(false, animated: true)
-        },
-    )
+    /// The page's "…", and Select mode's Done and "…": made once by the
+    /// host, never replaced, so an open menu stays open (plan §8.2).
+    private lazy var pageButton = menus.pageButton(configuration.menuPage)
+    private lazy var selectionButton = menus.selectionButton(configuration.menuPage) { [weak self] in
+        self?.currentSelection()
+    }
+
+    private lazy var doneButton = menus.doneButton(configuration.menuPage)
 
     init(environment: AppEnvironment, configuration: Configuration) {
         self.environment = environment
@@ -115,6 +114,16 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         configureBaseTableView()
         configureTableCells()
         configureDataSource()
+        menus.pageHandler = self
+        // In Select mode a selected row's VoiceOver actions are the
+        // selection's; an unselected row has none.
+        menus.selectionForRow = { [weak self] view in
+            guard let self, let cell = view as? UITableViewCell,
+                  let indexPath = tableView.indexPath(for: cell),
+                  tableView.indexPathsForSelectedRows?.contains(indexPath) == true
+            else { return nil }
+            return currentSelection()
+        }
         updateNavigationItems()
         configureObservers()
 
@@ -148,11 +157,13 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     override func setEditing(_ editing: Bool, animated: Bool) {
         super.setEditing(editing, animated: animated)
         tableView.setEditing(editing, animated: animated)
+        menus.place.isSelecting = editing
         updateNavigationItems()
+        menus.selectionDidChange()
     }
 
     /// The leading item outside Select mode, such as the Settings gear of
-    /// the tab layout. Select mode puts its finish button there instead.
+    /// the tab layout. Select mode puts its Done there instead.
     var leadingRootItem: UIBarButtonItem? {
         didSet {
             guard !isEditing else { return }
@@ -160,43 +171,32 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         }
     }
 
+    /// One item on each side (plan §5): the gear and "More", or Done and
+    /// "Selection Actions". The items are the same ones each time, and set
+    /// only when they change.
     func updateNavigationItems() {
-        if isEditing {
-            navigationItem.leftBarButtonItem = finishSelectionButton
-            navigationItem.rightBarButtonItems = [
-                UIBarButtonItem(
-                    image: UIImage(systemName: "ellipsis.circle"),
-                    menu: makeEditingMenu(),
-                ),
-            ]
-            return
+        let leading = isEditing ? doneButton : leadingRootItem
+        let trailing = isEditing ? selectionButton : pageButton
+        if navigationItem.leftBarButtonItem !== leading {
+            navigationItem.leftBarButtonItem = leading
         }
-
-        navigationItem.leftBarButtonItem = leadingRootItem
-        let menu = makePrimaryMenu()
-        let menuButton = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis.circle"),
-            menu: menu,
-        ).then {
-            $0.accessibilityLabel = configuration.menuAccessibilityLabel
-        }
-        navigationItem.rightBarButtonItems = (menu.children.isEmpty ? [] : [menuButton]) + trailingNavigationBarButtons()
-    }
-
-    func makeSelectAction() -> UIAction {
-        UIAction(
-            title: String(localized: "Select"),
-            image: UIImage(systemName: "checkmark.circle"),
-        ) { [weak self] _ in
-            self?.setEditing(true, animated: true)
+        if navigationItem.rightBarButtonItems?.count != 1 || navigationItem.rightBarButtonItem !== trailing {
+            navigationItem.rightBarButtonItems = [trailing]
         }
     }
 
+    /// The selected rows' IDs, in list order.
     func selectedPrimaryIdentifiers() -> [String] {
         guard let selectedRows = tableView.indexPathsForSelectedRows else { return [] }
-        return selectedRows.compactMap { indexPath in
+        return selectedRows.sorted().compactMap { indexPath in
             dataSource.itemIdentifier(for: indexPath)?.identifier
         }
+    }
+
+    /// What Select mode's menu is about, read when it opens.
+    func currentSelection() -> MenuSelection? {
+        guard isEditing else { return nil }
+        return menuSelection(for: selectedPrimaryIdentifiers())
     }
 
     /// True while the rows are grouped under letters, with the index beside
@@ -275,8 +275,20 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         with snapshot: NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>,
         scrollsToTop: Bool,
     ) {
+        // A reload clears the table's selection; Select mode keeps what was
+        // chosen and still listed (review-p4 M4).
+        let selected = isEditing
+            ? (tableView.indexPathsForSelectedRows ?? []).compactMap(dataSource.itemIdentifier(for:))
+            : []
         let replace = { [self] in
             dataSource.applySnapshotUsingReloadData(snapshot)
+            if isEditing {
+                for item in selected {
+                    guard let indexPath = dataSource.indexPath(for: item) else { continue }
+                    tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+                }
+                menus.selectionDidChange()
+            }
             guard scrollsToTop else { return }
             tableView.layoutIfNeeded()
             tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
@@ -335,15 +347,24 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
 
     func reloadContent(animatingDifferences _: Bool?) {}
 
-    func makePrimaryMenu() -> UIMenu {
-        UIMenu()
+    /// The rows as a selection of their kind; empty IDs give an empty one.
+    func menuSelection(for _: [String]) -> MenuSelection? {
+        nil
     }
 
-    func makeEditingMenu() -> UIMenu {
-        UIMenu()
+    /// The orders Sort By offers, and the one in use.
+    var menuSortOptions: [MenuSortOption] {
+        []
     }
 
-    func trailingNavigationBarButtons() -> [UIBarButtonItem] {
+    var menuSortOptionID: String? {
+        nil
+    }
+
+    func applySortOption(id _: String) {}
+
+    /// Every row's songs, in order, for Play and Shuffle in the "…".
+    func listSongs() async -> [SongRef] {
         []
     }
 
@@ -398,7 +419,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         if isEditing {
-            updateNavigationItems()
+            menus.selectionDidChange()
             return
         }
         tableView.deselectRow(at: indexPath, animated: true)
@@ -407,28 +428,25 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     }
 
     func tableView(_: UITableView, didDeselectRowAt _: IndexPath) {
-        guard isEditing else { return }
-        updateNavigationItems()
+        if isEditing {
+            menus.selectionDidChange()
+        }
     }
 
     func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
-        configuration.allowsEditingRows && dataSource.itemIdentifier(for: indexPath) != nil
+        menus.beginsSelectionOnTwoFingerPan(overRow: dataSource.itemIdentifier(for: indexPath) != nil)
     }
 
     func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
-        setEditing(true, animated: true)
-    }
-
-    func tableViewDidEndMultipleSelectionInteraction(_: UITableView) {
-        updateNavigationItems()
+        menus.twoFingerPanDidBegin()
     }
 
     func tableView(
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard let item = dataSource.itemIdentifier(for: indexPath) else { return nil }
-        return trailingSwipeActions(for: item)
+        guard !isEditing, let item = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        return trailingSwipeActions(for: item) ?? MenuHost.noSwipe
     }
 
     func tableView(
@@ -436,8 +454,16 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard !isEditing, let item = dataSource.itemIdentifier(for: indexPath) else { return nil }
-        return contextMenuConfiguration(for: item, at: indexPath)
+        guard let item = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        guard isEditing else {
+            return contextMenuConfiguration(for: item, at: indexPath)
+        }
+        // Select mode: a selected row shows the selection's menu, an
+        // unselected one nothing (plan §8.1).
+        guard tableView.indexPathsForSelectedRows?.contains(indexPath) == true,
+              let selection = currentSelection()
+        else { return nil }
+        return menus.selectionContextMenu(selection, rowKey: item.identifier)
     }
 
     func tableView(
@@ -483,6 +509,8 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
         animator: any UIContextMenuInteractionCommitAnimating,
     ) {
+        // A selection's menu opens nothing.
+        guard !isEditing else { return }
         willPerformPreviewAction(for: configuration, animator: animator)
     }
 
@@ -521,7 +549,6 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
             return dequeueCell(for: tableView, at: indexPath, item: item)
         }
         dataSource.defaultRowAnimation = .fade
-        dataSource.rowsAreEditable = configuration.allowsEditingRows
     }
 
     private func configureObservers() {
@@ -565,5 +592,45 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
               !trackIDs.isEmpty
         else { return }
         artworkDidUpdate(trackIDs: Set(trackIDs))
+    }
+}
+
+// MARK: - The page's "…" and Select mode
+
+extension LibraryListViewController: MenuPageHandling {
+    var menuPageFact: MenuPageFact {
+        MenuPageFact(
+            itemCount: dataSource.snapshot().numberOfItems,
+            sortOptions: menuSortOptions,
+            sortOptionID: menuSortOptionID,
+        )
+    }
+
+    func menuPageSongs() async -> [SongRef] {
+        await listSongs()
+    }
+
+    func performPageCommand(_ command: MenuPageCommand) {
+        switch command {
+        case .select:
+            setEditing(true, animated: true)
+        case .selectAll:
+            if !isEditing {
+                setEditing(true, animated: true)
+            }
+            let snapshot = dataSource.snapshot()
+            for item in snapshot.itemIdentifiers {
+                guard let indexPath = dataSource.indexPath(for: item) else { continue }
+                tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+            }
+            menus.selectionDidChange()
+        case .endSelecting:
+            guard isEditing else { return }
+            setEditing(false, animated: true)
+        case let .sort(id):
+            applySortOption(id: id)
+        case .toggleReorder, .showCover, .changeCover, .regenerateCover:
+            break
+        }
     }
 }

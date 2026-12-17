@@ -11,6 +11,10 @@ import MuseAmpDatabaseKit
 /// Every menu action, by a stable name. The raw value names commands on
 /// the Mac menu bar and in logs.
 nonisolated enum MenuActionID: String, CaseIterable, Hashable, Sendable {
+    // Create (a page's first items)
+    case importSongs
+    case newRandomPlaylist
+    case importPlaylist
     // Play
     case play
     case shuffle
@@ -47,6 +51,17 @@ nonisolated enum MenuActionID: String, CaseIterable, Hashable, Sendable {
     // Fix
     case removeDuplicates
     case repairArtwork
+    // Manage (a page's own items)
+    case sort
+    case select
+    case selectAll
+    case refresh
+    case cover
+    case reorder
+    case pauseAllDownloads
+    case allowCellularForAll
+    case retryFailedDownloads
+    case concurrentDownloads
     // Remove
     case removeFromPlaylist
     case removeFromQueue
@@ -54,15 +69,21 @@ nonisolated enum MenuActionID: String, CaseIterable, Hashable, Sendable {
     case deleteFromLibrary
     case clearPlaylist
     case deletePlaylist
+    case cancelAllDownloads
+    case removeSearch
+    case clearSearches
 }
 
-/// The section order every subject follows: play, library, go to, share,
-/// copy, fix, then remove (red, last).
+/// The section order every subject follows: create (a page's first
+/// items), play, library, go to, share, manage (a page's own items), copy,
+/// fix, then remove (red, last).
 nonisolated enum MenuGroup: Int, Comparable, Hashable, Sendable {
+    case create
     case play
     case library
     case goTo
     case share
+    case manage
     case copy
     case fix
     case remove
@@ -84,6 +105,9 @@ nonisolated struct MenuConfirmation: Hashable, Sendable {
     var title: String
     var message: String
     var confirmTitle: String
+    /// Red for what cannot be undone; Clear Recent Searches asks first
+    /// without being red (plan §6.3, review-p4 L6).
+    var isDestructive = true
 }
 
 /// What a pick in a submenu carries to `perform`.
@@ -92,6 +116,24 @@ nonisolated enum MenuArgument: Hashable, Sendable {
     case playlist(UUID)
     case artist(ArtistReference)
     case text(String)
+    case number(Int)
+    /// Something the page on screen does itself: a sort, a cover.
+    case page(MenuPageCommand)
+}
+
+/// What only the screen can do, because it is the screen's own state: its
+/// Select mode, its order, its Reorder mode, its header cover. The host
+/// decides when; the screen carries it out (`MenuPageHandling`).
+nonisolated enum MenuPageCommand: Hashable, Sendable {
+    case select
+    case selectAll
+    case endSelecting
+    /// A `MenuSortOption.id`.
+    case sort(String)
+    case toggleReorder
+    case showCover
+    case changeCover
+    case regenerateCover
 }
 
 /// One entry of a submenu: a playlist, an artist, a value to copy.
@@ -103,6 +145,8 @@ nonisolated struct MenuChoice: Hashable, Sendable {
     var symbol: String
     var argument: MenuArgument
     var isDisabled: Bool
+    /// Ticked: the current sort, the current number of downloads.
+    var isSelected: Bool
 
     init(
         action: MenuActionID? = nil,
@@ -111,6 +155,7 @@ nonisolated struct MenuChoice: Hashable, Sendable {
         symbol: String,
         argument: MenuArgument = .none,
         isDisabled: Bool = false,
+        isSelected: Bool = false,
     ) {
         self.action = action
         self.title = title
@@ -118,6 +163,7 @@ nonisolated struct MenuChoice: Hashable, Sendable {
         self.symbol = symbol
         self.argument = argument
         self.isDisabled = isDisabled
+        self.isSelected = isSelected
     }
 }
 
@@ -201,11 +247,18 @@ struct MenuAction {
     /// play items. Add to Playlist never waits, so its submenu is there
     /// at once, for VoiceOver too (review-p3 H1).
     func needs(for subject: MenuSubject) -> Set<FactKind> {
-        guard readsListSongs, subject.isList else {
+        guard readsListSongs, subject.readsSongsAsFact else {
             return needs
         }
         let songKinds: Set<FactKind> = [.songs, .downloaded]
-        let songsDecide = subject.songsDecideListItems && group == .play
+        // A server album's Delete shows only once its downloaded songs
+        // are known: it deletes those.
+        let deletesServerAlbumSongs: Bool = if id == .deleteFromLibrary, case let .album(album) = subject {
+            album.origin == .catalog
+        } else {
+            false
+        }
+        let songsDecide = subject.songsDecideListItems && group == .play || deletesServerAlbumSongs
         return songsDecide ? needs.union(songKinds) : needs.subtracting(songKinds)
     }
 }
@@ -301,6 +354,27 @@ protocol MenuPerforming: AnyObject {
     func removeDuplicates(in id: UUID)
     func clearPlaylist(_ id: UUID)
     func deletePlaylist(_ id: UUID)
+    /// Leaves Liked Songs out, whatever the selection holds (B6).
+    func deletePlaylists(_ ids: [UUID])
+
+    // Pages: the top-right "…" and Select mode.
+
+    /// The screen's own state: Select mode, sort, Reorder mode, cover.
+    func pageCommand(_ command: MenuPageCommand)
+    func importSongs()
+    func importPlaylist()
+    func newRandomPlaylist(count: Int)
+    /// Reads the saved songs again (Albums, Songs).
+    func refreshLibrary()
+    /// Asks the server for the playlist's songs again.
+    func refreshPlaylist(_ id: UUID)
+    func pauseAllDownloads(_ pause: Bool)
+    func allowCellularForAllDownloads()
+    func retryFailedDownloads()
+    func setConcurrentDownloads(_ count: Int)
+    func cancelAllDownloads()
+    func removeSearch(_ query: String)
+    func clearSearches()
 }
 
 /// How a list's songs start.
@@ -313,7 +387,8 @@ nonisolated enum MenuListPlayMode: Hashable, Sendable {
 
 /// Every action, declared once in the group files beside this one.
 enum MenuCatalogue {
-    static let all: [MenuAction] = playActions
+    static let all: [MenuAction] = pageActions
+        + playActions
         + libraryActions
         + goToActions
         + shareActions
@@ -335,16 +410,18 @@ enum MenuCatalogue {
     }
 
     /// Red actions that do not ask first (decision 3): taking a song off
-    /// the queue and cancelling one download.
-    static let unconfirmedDestructiveActions: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
+    /// the queue, cancelling one download and removing one recent search
+    /// (plan §14: it is not music).
+    static let unconfirmedDestructiveActions: Set<MenuActionID> = [.removeFromQueue, .cancelDownload, .removeSearch]
 
-    /// The one action that asks first without being red: Remove Duplicates
-    /// keeps a copy of every song (plan §4.7).
-    static let confirmedPlainActions: Set<MenuActionID> = [.removeDuplicates]
+    /// Actions that ask first without being red: Remove Duplicates keeps a
+    /// copy of every song (plan §4.7); Clear is the recent searches' header
+    /// button, never a menu item (plan §6.3).
+    static let confirmedPlainActions: Set<MenuActionID> = [.removeDuplicates, .clearSearches]
 
     /// Actions that take away the row the menu was opened on: they run
     /// once the menu has closed (`MenuHost.afterContextMenuCloses`).
-    static let waitsForMenuToClose: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
+    static let waitsForMenuToClose: Set<MenuActionID> = [.removeFromQueue, .cancelDownload, .removeSearch]
 }
 
 // MARK: - Rules shared by the group files
@@ -379,12 +456,20 @@ extension MenuAction {
     /// having no Download All; a playlist needs one.
     static func songList(_ facts: MenuFacts, _ request: MenuRequest) -> MenuAvailability {
         switch request.subject {
-        case .song, .lyricLine, .selection(.songs), .playlist:
+        case .selection(.playlists) where !facts.loaded.contains(.songs):
+            facts.listSongCount > 0 ? .shown : .hidden
+        case .song, .lyricLine, .selection(.songs), .playlist, .selection(.playlists):
             facts.songs(of: request.subject).isEmpty ? .hidden : .shown
         case .album:
             .shown
         case .artist:
             facts.listSongs.contains(where: facts.isDownloaded) ? .shown : .hidden
+        case let .selection(selection):
+            // Library albums and artists: their songs are on this device,
+            // read when an item is picked.
+            selection.isEmpty ? .hidden : .shown
+        case let .page(page):
+            page.playsItsRows && facts.page.itemCount > 0 ? .shown : .hidden
         default:
             .hidden
         }
@@ -415,6 +500,12 @@ extension MenuAction {
             artist.name
         case let .playlist(id):
             facts.playlist(id).map { String(localized: "\($0.name) Copy") } ?? ""
+        case let .selection(.albums(albums)) where albums.count == 1:
+            albums[0].title
+        case let .selection(.artists(artists)) where artists.count == 1:
+            artists[0].name
+        case let .selection(.playlists(ids)) where ids.count == 1:
+            newPlaylistName(facts, .playlist(ids[0]))
         default:
             ""
         }

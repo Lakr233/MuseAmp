@@ -5,6 +5,7 @@
 //  Created by @Lakr233 on 2026/12/17.
 //
 
+import Combine
 import Foundation
 import MuseAmpDatabaseKit
 
@@ -32,6 +33,9 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     case songs
     /// What the server holds of an album, for Download All Songs.
     case serverTracks
+    /// The bytes Delete from Library frees, read from the files off the
+    /// main thread when it is picked, for its alert (`MenuHost.perform`).
+    case freedBytes
 
     /// What the facts read when the menu opens cannot know about this
     /// subject: a song's credits; an album's or an artist's songs, and
@@ -39,20 +43,32 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     /// but which are downloaded is one file check per song, so only
     /// Download All waits for it, off the main thread (review-p3 M1).
     static func loadedLater(for subject: MenuSubject) -> Set<FactKind> {
+        // Read only when the item that needs it is picked.
+        let measured: Set<FactKind> = [.freedBytes]
+        return measured.union(songsLoadedLater(for: subject))
+    }
+
+    private static func songsLoadedLater(for subject: MenuSubject) -> Set<FactKind> {
         switch subject {
         case .album:
             [.songs, .downloaded, .credits, .serverTracks]
-        case .artist:
+        case .artist, .selection(.albums), .selection(.artists):
             [.songs, .downloaded]
         case .playlist:
             [.downloaded, .serverTracks, .credits]
+        case let .page(page) where page.playsItsRows:
+            [.songs, .downloaded]
+        case .selection(.playlists):
+            // Only their count is read when the menu opens; the songs, and
+            // which have a file, when an item is picked (review-p4 L7).
+            [.songs, .downloaded]
         default:
             [.credits]
         }
     }
 
     /// What a menu of one song knows when it opens; tests start from it.
-    static let quick: Set<FactKind> = Set(allCases).subtracting([.credits])
+    static let quick: Set<FactKind> = Set(allCases).subtracting([.credits, .freedBytes])
 }
 
 /// The songs the server holds of an album or a playlist, and which of them
@@ -92,6 +108,71 @@ nonisolated struct MenuDownloadFact: Hashable, Sendable {
     var state: State
 }
 
+/// One order a list page offers in Sort By.
+nonisolated struct MenuSortOption: Hashable, Sendable {
+    var id: String
+    var title: String
+    var symbol: String
+}
+
+/// What a page's "…" reads from the screen when it opens: how many rows,
+/// its orders, its Reorder mode, its cover.
+nonisolated struct MenuPageFact: Hashable, Sendable {
+    var itemCount: Int
+    var sortOptions: [MenuSortOption]
+    /// The `MenuSortOption.id` in use.
+    var sortOptionID: String?
+    var isReordering: Bool
+    /// The playlist page shows a cover Show Cover can open.
+    var hasCover: Bool
+    /// The cover is drawn from the songs, so it can be drawn again.
+    var canRegenerateCover: Bool
+
+    init(
+        itemCount: Int = 0,
+        sortOptions: [MenuSortOption] = [],
+        sortOptionID: String? = nil,
+        isReordering: Bool = false,
+        hasCover: Bool = false,
+        canRegenerateCover: Bool = false,
+    ) {
+        self.itemCount = itemCount
+        self.sortOptions = sortOptions
+        self.sortOptionID = sortOptionID
+        self.isReordering = isReordering
+        self.hasCover = hasCover
+        self.canRegenerateCover = canRegenerateCover
+    }
+}
+
+/// The download list as the Downloads "…" reads it.
+nonisolated struct MenuDownloadsFact: Hashable, Sendable {
+    var taskCount: Int
+    /// Tasks not failed: what Pause All pauses.
+    var activeCount: Int
+    var failedCount: Int
+    /// Tasks waiting for Wi-Fi while cellular is off for downloads.
+    var waitingForCellularCount: Int
+    var isPausedAll: Bool
+    var concurrentDownloads: Int
+
+    init(
+        taskCount: Int = 0,
+        activeCount: Int = 0,
+        failedCount: Int = 0,
+        waitingForCellularCount: Int = 0,
+        isPausedAll: Bool = false,
+        concurrentDownloads: Int = 1,
+    ) {
+        self.taskCount = taskCount
+        self.activeCount = activeCount
+        self.failedCount = failedCount
+        self.waitingForCellularCount = waitingForCellularCount
+        self.isPausedAll = isPausedAll
+        self.concurrentDownloads = concurrentDownloads
+    }
+}
+
 /// Everything the availability rules read. The planner never reads
 /// anything else, so a test builds one by hand.
 nonisolated struct MenuFacts: Hashable, Sendable {
@@ -112,11 +193,21 @@ nonisolated struct MenuFacts: Hashable, Sendable {
     var credits: [String: [ArtistReference]]
     /// The songs of an album, an artist or a playlist, in play order.
     var listSongs: [SongRef]
+    /// How many songs selected playlists hold, read when their menu
+    /// opens; their songs are read when an item is picked.
+    var listSongCount = 0
     /// How many songs a playlist holds more than once.
     var duplicateCount: Int
     /// What Download All Songs fetches; nil when the subject has nothing
     /// the server could send (an imported album).
     var serverTracks: MenuServerTracksFact?
+    /// The page on screen, for its "…" and Select mode.
+    var page: MenuPageFact
+    /// The download list, for the Downloads "…".
+    var downloads: MenuDownloadsFact
+    /// What the files of the songs Delete from Library removes take on
+    /// disk (`FactKind.freedBytes`).
+    var freedBytes: Int64
 
     init(
         loaded: Set<FactKind> = FactKind.quick,
@@ -131,6 +222,9 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         listSongs: [SongRef] = [],
         duplicateCount: Int = 0,
         serverTracks: MenuServerTracksFact? = nil,
+        page: MenuPageFact = MenuPageFact(),
+        downloads: MenuDownloadsFact = MenuDownloadsFact(),
+        freedBytes: Int64 = 0,
     ) {
         self.loaded = loaded
         self.downloadedTrackIDs = downloadedTrackIDs
@@ -144,6 +238,9 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         self.listSongs = listSongs
         self.duplicateCount = duplicateCount
         self.serverTracks = serverTracks
+        self.page = page
+        self.downloads = downloads
+        self.freedBytes = freedBytes
     }
 
     /// Where an album's owners sit in `credits`.
@@ -157,7 +254,7 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         switch subject {
         case let .download(trackID):
             downloadTasks[trackID].map { [$0.song] } ?? []
-        case .album, .artist, .playlist:
+        case _ where subject.readsSongsAsFact:
             listSongs
         default:
             subject.songs
@@ -209,6 +306,7 @@ nonisolated struct MenuFacts: Hashable, Sendable {
                 merged.listSongs = other.listSongs
                 merged.duplicateCount = other.duplicateCount
             case .serverTracks: merged.serverTracks = other.serverTracks
+            case .freedBytes: merged.freedBytes = other.freedBytes
             }
         }
         return merged
@@ -227,12 +325,36 @@ protocol MenuFactsSource: AnyObject {
     /// An album's, an artist's or a playlist's songs alone, with no
     /// download state: a drop adds them (`MenuHost+Drag`).
     func listSongs(for request: MenuRequest) async -> [SongRef]
+    /// What the songs' files take on disk, read from the files off the main
+    /// thread; nil when it cannot be read.
+    func fileBytes(of songs: [SongRef]) async -> Int64?
+}
+
+extension MenuFactsSource {
+    func fileBytes(of _: [SongRef]) async -> Int64? {
+        nil
+    }
+}
+
+/// The screen behind a page's "…" and its Select mode. It tells what it
+/// shows and carries out what only it can (its own Select mode, order,
+/// Reorder mode and cover); every other action is the host's.
+@MainActor
+protocol MenuPageHandling: AnyObject {
+    /// Read each time the page's "…" or the selection's menu opens.
+    var menuPageFact: MenuPageFact { get }
+    /// The songs of every row, in order, for Play and Shuffle in the "…"
+    /// of Albums, Artists and Songs; read when picked.
+    func menuPageSongs() async -> [SongRef]
+    func performPageCommand(_ command: MenuPageCommand)
 }
 
 /// Reads the facts from the app's stores.
 @MainActor
 final class LiveMenuFactsSource: MenuFactsSource {
     private let environment: AppEnvironment
+    /// The screen, for a page's facts and songs.
+    weak var page: MenuPageHandling?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -255,12 +377,16 @@ final class LiveMenuFactsSource: MenuFactsSource {
             // In memory: a playlist's songs are known when its menu opens.
             facts.listSongs = playlist.songs.map(SongRef.init)
             facts.duplicateCount = store.duplicateSongCount(in: id)
-        } else if subject.isList, let known = request.knownSongs?() {
+        } else if case let .selection(.playlists(ids)) = subject {
+            facts.listSongCount = ids.compactMap(store.playlist(for:)).reduce(0) { $0 + $1.songs.count }
+        } else if subject.readsSongsAsFact, let known = request.knownSongs?() {
             facts.listSongs = known
             facts.loaded.formUnion([.songs, .downloaded])
         }
 
-        if facts.loaded.contains(.downloaded) {
+        // A selection's songs are library rows (or, for playlists, read
+        // later): nothing about them is read per song when its menu opens.
+        if facts.loaded.contains(.downloaded), subject.selection == nil {
             let songs = facts.songs(of: subject)
             facts.downloadedTrackIDs = downloadedTrackIDs(among: songs)
             for song in songs where facts.downloadedTrackIDs.contains(song.trackID) {
@@ -274,8 +400,10 @@ final class LiveMenuFactsSource: MenuFactsSource {
                 facts.likedTrackIDs = trackIDs.filter { store.isLiked(trackID: $0) }
             }
         }
-        if case let .album(album) = subject, album.origin == .catalog, facts.loaded.contains(.songs) {
-            // The album page's songs are the server's.
+        if case let .album(album) = subject, album.id.isCatalogID, facts.loaded.contains(.songs) {
+            // The album page's songs, known to its "…": what Download All
+            // Songs fetches. An imported album has nothing the server could
+            // send, so it has no Download All.
             facts.serverTracks = serverTracks(facts.listSongs, downloaded: facts.downloadedTrackIDs)
             facts.loaded.insert(.serverTracks)
         }
@@ -291,11 +419,34 @@ final class LiveMenuFactsSource: MenuFactsSource {
         let network = environment.networkMonitor
         facts.isOffline = network.hasReported && network.connectionType == .none
         facts.playerIndex = environment.playbackController.latestSnapshot.playerIndex
+        if case .page = subject {
+            facts.page = page?.menuPageFact ?? MenuPageFact()
+        } else if request.surface == .pageButton || subject.selection != nil {
+            // The playlist page's Cover and Reorder, Select All.
+            facts.page = page?.menuPageFact ?? MenuPageFact()
+        }
+        if subject == .page(.downloads) {
+            facts.downloads = downloadsFact()
+        }
         return facts
     }
 
     func listSongs(for request: MenuRequest) async -> [SongRef] {
         await listSongs(of: request.subject)
+    }
+
+    private func downloadsFact() -> MenuDownloadsFact {
+        let manager = environment.downloadManager
+        let tasks = manager.tasksPublisher.value
+        let waitsForCellular = manager.isPausedForNetwork
+        return MenuDownloadsFact(
+            taskCount: tasks.count,
+            activeCount: tasks.count { $0.state != .failed },
+            failedCount: tasks.count { $0.state == .failed },
+            waitingForCellularCount: waitsForCellular ? tasks.count { $0.state == .waitingForNetwork } : 0,
+            isPausedAll: manager.isPausedAll,
+            concurrentDownloads: AppPreferences.maxConcurrentDownloads,
+        )
     }
 
     func queueHolds(_ trackID: String, at index: Int) -> Bool {
@@ -311,7 +462,7 @@ final class LiveMenuFactsSource: MenuFactsSource {
             // Its Download All is worked out from its songs.
             songKinds.insert(.serverTracks)
         }
-        if subject.isList, !kinds.isDisjoint(with: songKinds) {
+        if subject.readsSongsAsFact, !kinds.isDisjoint(with: songKinds) {
             let songs = await listSongs(of: subject)
             facts.listSongs = songs
             facts.downloadedTrackIDs = await downloadedTrackIDsOffMain(among: songs)
@@ -354,6 +505,30 @@ final class LiveMenuFactsSource: MenuFactsSource {
             facts.loaded.insert(.credits)
         }
         return facts
+    }
+
+    /// What the songs' files take on disk, read from the files themselves
+    /// on a background thread: the library's paths in one query, then one
+    /// size per file. A song without a row or a file adds nothing.
+    func fileBytes(of songs: [SongRef]) async -> Int64? {
+        let trackIDs = Array(Set(songs.map(\.trackID)))
+        guard !trackIDs.isEmpty else {
+            return 0
+        }
+        let paths = environment.paths
+        do {
+            return try await environment.databaseManager.read { manager in
+                try manager.relativePaths(forTrackIDs: trackIDs).values.reduce(into: Int64.zero) { total, path in
+                    let url = paths.absoluteAudioURL(for: path)
+                    if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                        total += Int64(size)
+                    }
+                }
+            }
+        } catch {
+            AppLog.error(self, "fileBytes failed count=\(trackIDs.count): \(error)")
+            return nil
+        }
     }
 
     /// One query for every song, never a read per song.
@@ -407,6 +582,35 @@ final class LiveMenuFactsSource: MenuFactsSource {
             }
         case let .playlist(id):
             return environment.playlistStore.playlist(for: id)?.songs.map(SongRef.init) ?? []
+        case let .selection(.albums(albums)):
+            // One read for every album, in the order they were picked.
+            do {
+                let ids = albums.map(\.id)
+                return try await database.read { manager in
+                    try ids.flatMap { try manager.tracks(inAlbumID: $0) }
+                }.map(SongRef.init)
+            } catch {
+                AppLog.error(self, "listSongs albums read failed count=\(albums.count) error=\(error)")
+                return []
+            }
+        case let .selection(.artists(artists)):
+            // Each artist's songs as its page plays them; a song two of
+            // them share comes once.
+            do {
+                let keys = artists.map(\.key)
+                let rows = try await database.read { manager in
+                    try keys.flatMap { try manager.artistPlaybackQueue(key: $0) }
+                }
+                var seen = Set<String>()
+                return rows.filter { seen.insert($0.trackID).inserted }.map(SongRef.init)
+            } catch {
+                AppLog.error(self, "listSongs artists read failed count=\(artists.count) error=\(error)")
+                return []
+            }
+        case let .selection(.playlists(ids)):
+            return ids.compactMap(environment.playlistStore.playlist(for:)).flatMap(\.songs).map(SongRef.init)
+        case .page:
+            return await page?.menuPageSongs() ?? []
         default:
             return []
         }

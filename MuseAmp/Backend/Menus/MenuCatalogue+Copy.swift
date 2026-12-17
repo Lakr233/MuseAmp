@@ -18,6 +18,8 @@ extension MenuCatalogue {
                 switch request.subject {
                 case .album, .playlist:
                     .shown
+                case .selection(.songs), .selection(.albums), .selection(.artists):
+                    request.subject.selection?.isEmpty == false ? .shown : .hidden
                 default:
                     MenuAction.oneSong(facts, request)
                 }
@@ -25,6 +27,9 @@ extension MenuCatalogue {
             choices: { facts, request in
                 if let listChoices = MenuCatalogue.listCopyChoices(facts, request.subject) {
                     return listChoices
+                }
+                if let selection = request.subject.selection {
+                    return MenuCatalogue.selectionCopyChoices(selection)
                 }
                 guard let song = facts.songs(of: request.subject).first else {
                     return []
@@ -81,7 +86,14 @@ extension MenuCatalogue {
             title: MenuAction.fixed(String(localized: "All Song Names")),
             symbol: MenuAction.fixed("music.note.list"),
             readsListSongs: true,
-            availability: MenuAction.list,
+            availability: { _, request in
+                switch request.subject {
+                case .album, .artist, .playlist, .selection(.albums):
+                    .shown
+                default:
+                    .hidden
+                }
+            },
             perform: { invocation in
                 let names = invocation.songs.map(\.title)
                 guard !names.isEmpty else { return }
@@ -121,6 +133,41 @@ extension MenuCatalogue {
             },
         ),
     ]
+
+    /// Copy for a selection: the names, one per line (plan §4.8). All Song
+    /// Names reads the albums' songs when picked.
+    private static func selectionCopyChoices(_ selection: MenuSelection) -> [[MenuChoice]] {
+        func names(_ title: String, _ symbol: String, _ values: [String]) -> MenuChoice {
+            MenuChoice(
+                title: title,
+                subtitle: values.first,
+                symbol: symbol,
+                argument: .text(values.joined(separator: "\n")),
+            )
+        }
+        switch selection {
+        case let .songs(songs):
+            return [[
+                names(String(localized: "Song Names"), "textformat", songs.map(\.title)),
+                names(String(localized: "Artist Names"), "person.text.rectangle", songs.map(\.artistName)),
+            ]]
+        case let .albums(albums):
+            let allSongNames = MenuChoice(
+                action: .copySongNames,
+                title: String(localized: "All Song Names"),
+                symbol: "music.note.list",
+            )
+            return [[
+                names(String(localized: "Album Names"), "square.stack", albums.map(\.title)),
+                names(String(localized: "Artist Names"), "person.text.rectangle", albums.map(\.artistName)),
+                allSongNames,
+            ]]
+        case let .artists(artists):
+            return [[names(String(localized: "Artist Names"), "person.text.rectangle", artists.map(\.menuName))]]
+        case .playlists:
+            return []
+        }
+    }
 
     /// Copy for an album or a playlist: names, then the album's ID. All
     /// Song Names reads the songs when picked.

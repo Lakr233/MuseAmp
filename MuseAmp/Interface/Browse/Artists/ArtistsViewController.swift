@@ -17,17 +17,6 @@ final class ArtistsViewController: LibraryListViewController {
     private var loadToken = 0
     private var needsReload = true
 
-    lazy var importPresenter = AudioImportPresenter(
-        viewController: self,
-        importer: environment.audioFileImporter,
-    )
-    lazy var importButton = UIBarButtonItem(
-        image: UIImage(systemName: "plus"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.importPresenter.presentPicker()
-        },
-    )
-
     init(environment: AppEnvironment) {
         super.init(
             environment: environment,
@@ -37,8 +26,8 @@ final class ArtistsViewController: LibraryListViewController {
                 emptySubtitle: String(localized: "Artists will appear here when you add music to your library"),
                 estimatedRowHeight: 60,
                 menuPlace: MenuPlace(.artists),
+                menuPage: .artists,
                 observesLibraryNotifications: true,
-                allowsEditingRows: false,
             ),
         )
         title = String(localized: "Artists")
@@ -80,13 +69,25 @@ final class ArtistsViewController: LibraryListViewController {
         reloadArtists(animatingDifferences: animatingDifferences)
     }
 
-    /// No sort options: the base list leaves out an empty menu.
-    override func makePrimaryMenu() -> UIMenu {
-        UIMenu(children: [])
+    /// Artists gets a Select mode (decision 5); it has no Sort By.
+    override func menuSelection(for identifiers: [String]) -> MenuSelection? {
+        .artists(identifiers.compactMap { artistsByKey[$0] }.map { ArtistRowContent(artist: $0).reference })
     }
 
-    override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
-        [importButton]
+    /// Play in the "…" plays every artist's songs, each in its page's
+    /// order, a song two of them share once; read off the main thread.
+    override func listSongs() async -> [SongRef] {
+        let keys = artists.map(\.key)
+        do {
+            let rows = try await environment.databaseManager.read { manager in
+                try keys.flatMap { try manager.artistPlaybackQueue(key: $0) }
+            }
+            var seen = Set<String>()
+            return rows.filter { seen.insert($0.trackID).inserted }.map(SongRef.init)
+        } catch {
+            AppLog.error("ArtistsViewController", "listSongs failed count=\(keys.count) error=\(error)")
+            return []
+        }
     }
 
     override func didSelectItem(_ item: LibraryListItem) {

@@ -243,19 +243,15 @@ final class MediaHeaderCell: TableBaseCell {
             return attributes
         }
         subtitleButton.configuration = configuration
-        let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "square.on.square")) { _ in
-            UIPasteboard.general.string = title
-        }
-        let entries = links.map { link in
-            UIAction(title: link.title, image: UIImage(systemName: ArtistMenuProvider.symbol)) { [weak self] _ in
-                self?.onSubtitleLink(link.id)
-            }
-        }
         // One link opens at a tap and keeps Copy for a long press.
         subtitleButton.showsMenuAsPrimaryAction = links.count > 1
-        subtitleButton.menu = links.count > 1
-            ? UIMenu(children: [UIMenu(options: .displayInline, children: entries), copy])
-            : UIMenu(children: [copy])
+        let menu = MenuHost.linksMenu(
+            links.map { link in
+                (title: link.title, open: { [weak self] in self?.onSubtitleLink(link.id) })
+            },
+            copying: title,
+        )
+        MenuHost.show(menu, on: subtitleButton)
     }
 
     // MARK: - Buttons

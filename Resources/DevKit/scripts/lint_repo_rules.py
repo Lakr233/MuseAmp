@@ -1205,17 +1205,9 @@ MENU_HOST = "MuseAmp/Backend/Menus/MenuHost.swift"
 # fails until it is lowered.
 MENUS_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
     "MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": (1, "lyric lines keep their own menu (plan 4.4)"),
-    "MuseAmp/Interface/Search/SearchViewController+Table.swift": (3, "search history rows; phase 4"),
 }
 
 BAR_MENU_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
-    "MuseAmp/Interface/Browse/AlbumDetail/AlbumDetailViewController.swift": (2, "album page \u2026; phase 4"),
-    "MuseAmp/Interface/Browse/ArtistDetail/ArtistDetailViewController.swift": (3, "artist page \u2026; phase 4"),
-    "MuseAmp/Interface/Browse/Downloads/DownloadsViewController.swift": (1, "Downloads \u2026; phase 4"),
-    "MuseAmp/Interface/Browse/Support/LibraryListViewController.swift": (2, "list and Select mode \u2026; phase 4"),
-    "MuseAmp/Interface/Common/MediaHeaderCell.swift": (1, "album page header artist links; phase 4"),
-    "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Menu.swift": (1, "playlist page \u2026; phase 4"),
-    "MuseAmp/Interface/Playlist/PlaylistViewController.swift": (1, "Playlists +; phase 4"),
     "MuseAmp/Interface/Settings/ConfigurableInfoView.swift": (1, "settings value copy, not a media menu"),
     "MuseAmp/Interface/Settings/LogViewerController.swift": (1, "log viewer, not a media menu"),
     "MuseAmp/Interface/Sync/SyncContentPickerViewController.swift": (1, "sync picker, not a media menu"),
@@ -2251,12 +2243,22 @@ def rule_fold_api_through_helper(ctx: RepoContext) -> list[Violation]:
     # Both APIs misbehave on a view that has left its window while folding;
     # the helper holds the checks for that.
     helper = "MuseAmp/Interface/Common/Helpers/UIView+VerticalFold.swift"
+    # The bar APIs of iOS 27 (plan §9.2) need the same SDK flag and
+    # availability checks; their helper sets them in one place.
+    bar_helper = "MuseAmp/Interface/Common/Helpers/UIBarButtonItem+Duo.swift"
+    files = ctx.swift_files(*APP_TARGETS)
     return check_regex_on_swift(
         ctx,
         "fold-api-through-helper",
-        [p for p in ctx.swift_files(*APP_TARGETS) if p != helper],
+        [p for p in files if p != helper],
         re.compile(r"\breservedRegions\s*\(|\bUIHingeInteraction\b"),
         "Use `activeVerticalFold()` and `observeHinge(_:)` from UIView+VerticalFold.swift for the iPhone Duo fold.",
+    ) + check_regex_on_swift(
+        ctx,
+        "fold-api-through-helper",
+        [p for p in files if p != bar_helper],
+        re.compile(r"\bvisibilityPriority\b|\baxisBehavior\b|\bpreferredVerticalBarBehavior\b|\bverticalBarEdge\b"),
+        "Set bar item priorities with `keepsOutOfOverflow()` and `yieldsToOverflow()` from UIBarButtonItem+Duo.swift.",
     )
 
 
@@ -2822,6 +2824,13 @@ def run_self_test() -> int:
     )
     check("fold-api-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "for r in view.reservedRegions(kind: .division) {}\n"}, True)
     check("fold-hinge-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "let i = UIHingeInteraction { _, _ in }\n"}, True)
+    check("fold-bar-priority-bad", "fold-api-through-helper", {"MuseAmp/Interface/A.swift": "item.visibilityPriority = .high\n"}, True)
+    check(
+        "fold-bar-priority-helper-ok",
+        "fold-api-through-helper",
+        {"MuseAmp/Interface/Common/Helpers/UIBarButtonItem+Duo.swift": "visibilityPriority = .high\n"},
+        False,
+    )
     check(
         "fold-api-helper-ok",
         "fold-api-through-helper",
