@@ -105,15 +105,6 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             LibraryUI.reconfigureAllItems(in: self?.dataSource)
         }
 
-        // Delete from Library also takes the row out of this playlist, as
-        // "Delete Song" did.
-        menus.onDeleteFromLibrary = { [weak self] songs in
-            guard let self else { return }
-            for entryID in songs.compactMap(\.entryID) {
-                store.removeSong(entryID: entryID, from: playlistID)
-            }
-        }
-
         observeDetailPlaybackTrackChange(
             playbackController: environment.playbackController,
             in: &cancellables,
@@ -134,6 +125,18 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadStateUI()
+    }
+
+    // A menu open when the screen goes or changes size may never report its
+    // end: held updates go through now (L4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 
     override func setEditing(_ editing: Bool, animated: Bool) {

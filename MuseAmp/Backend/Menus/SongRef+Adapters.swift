@@ -23,6 +23,7 @@ nonisolated extension SongRef {
             albumTitle: record.albumTitle,
             durationMillis: record.durationSeconds > 0 ? Int((record.durationSeconds * 1000).rounded()) : nil,
             trackNumber: record.trackNumber,
+            relativePath: record.relativePath,
         )
     }
 
@@ -34,6 +35,7 @@ nonisolated extension SongRef {
             albumID: row.albumID,
             albumTitle: row.albumTitle,
             durationMillis: row.durationSeconds > 0 ? Int((row.durationSeconds * 1000).rounded()) : nil,
+            relativePath: row.relativePath,
         )
     }
 
@@ -54,7 +56,8 @@ nonisolated extension SongRef {
     }
 
     /// A server song. Its cover is kept only when it is a plain URL: a
-    /// cover built from a cover art ID is signed for this session.
+    /// cover built from a cover art ID is signed for this session, so only
+    /// the ID comes along, for a download to sign again.
     init(_ song: CatalogSong, albumID: String? = nil, albumName: String? = nil) {
         self.init(
             trackID: song.id,
@@ -65,6 +68,7 @@ nonisolated extension SongRef {
             artworkURL: Self.storableArtworkURL(song.attributes.artwork),
             durationMillis: song.attributes.durationInMillis,
             trackNumber: song.attributes.trackNumber,
+            coverArtID: song.attributes.artwork?.coverArtID,
         )
     }
 

@@ -185,12 +185,36 @@ struct MenuInvocation {
     let place: MenuPlace
     let argument: MenuArgument
     let facts: MenuFacts
-    /// The list on screen, read at tap time.
-    let playContext: [SongRef]
+    /// Reads the list on screen. Only the actions that play within it call
+    /// it, so Like or Export on a long list maps nothing (review M4).
+    let readPlayContext: @MainActor () -> [SongRef]
     let performer: any MenuPerforming
+
+    init(
+        action: MenuActionID,
+        subject: MenuSubject,
+        place: MenuPlace,
+        argument: MenuArgument,
+        facts: MenuFacts,
+        playContext: @escaping @MainActor () -> [SongRef] = { [] },
+        performer: any MenuPerforming,
+    ) {
+        self.action = action
+        self.subject = subject
+        self.place = place
+        self.argument = argument
+        self.facts = facts
+        readPlayContext = playContext
+        self.performer = performer
+    }
 
     var songs: [SongRef] {
         facts.songs(of: subject)
+    }
+
+    /// The list on screen, read at tap time.
+    @MainActor var playContext: [SongRef] {
+        readPlayContext()
     }
 }
 

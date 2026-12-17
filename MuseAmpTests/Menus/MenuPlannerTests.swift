@@ -87,10 +87,12 @@ struct MenuPlannerTests {
 
     @Test
     func `a server song in Search offers Download instead of the file actions`() {
+        // Reload Lyrics too needs the file: nothing shows a song's lyrics
+        // before it is downloaded, and a download fetches them (L7).
         let plan = MenuFixtures.plan(hello, at: .search, facts: MenuFixtures.facts(downloaded: false, repairable: false))
         #expect(plan.outline == """
         «Hello» [Play|Play Next|Add to Queue|Like] [Add to Playlist >|Download|Go to Album|Go to Artist ⏳] \
-        [Reload Lyrics] [Copy >]
+        [Copy >]
         """)
     }
 
@@ -141,7 +143,7 @@ struct MenuPlannerTests {
     @Test
     func `a Downloads row by the task's state`() {
         let download = MenuSubject.download(trackID: "t1")
-        let middle = "[Like|Add to Playlist >|Go to Album|Go to Artist ⏳] [Reload Lyrics] [Copy >] [Cancel Download!]"
+        let middle = "[Like|Add to Playlist >|Go to Album|Go to Artist ⏳] [Copy >] [Cancel Download!]"
         let failed = MenuFixtures.plan(download, at: .downloads, facts: MenuFixtures.facts(downloaded: false, download: .failed))
         let cellular = MenuFixtures.plan(
             download,
@@ -311,7 +313,6 @@ struct MenuAvailabilityTests {
                 place: MenuPlace(.songs(artistKey: nil)),
                 argument: roadTrip.argument,
                 facts: MenuFixtures.facts(),
-                playContext: [],
                 performer: performer,
             ))
         }

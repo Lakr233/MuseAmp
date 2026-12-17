@@ -46,7 +46,6 @@ final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
             accessibilityLabel: String(localized: "More"),
         )
         button.showsMenuAsPrimaryAction = true
-        button.preferredMenuElementOrder = .fixed
         button.accessibilityIdentifier = "nowPlaying.more"
         button.isHidden = true
         return button
@@ -85,7 +84,7 @@ final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
 
     override func setSongMenu(_ menu: UIMenu?) {
         super.setSongMenu(menu)
-        moreButton.menu = menu
+        MenuHost.show(menu, on: moreButton)
         moreButton.isHidden = menu == nil
     }
 }

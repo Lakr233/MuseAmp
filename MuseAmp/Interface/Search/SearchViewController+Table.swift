@@ -24,9 +24,8 @@ extension SearchViewController {
         guard let row = rowsByID[id] else { return nil }
         let cell = tableView.dequeueReusableCell(withIdentifier: row.cellReuseID, for: indexPath)
         configure(cell, with: row)
-        if let subject = menuSubject(for: row) {
-            menus.applyAccessibilityActions(to: cell, for: subject, playContext: playContext(for: row))
-        }
+        // nil clears a reused cell's actions.
+        menus.applyAccessibilityActions(to: cell, for: menuSubject(for: row), playContext: playContext(for: row))
         if case let .results(kind) = resultsDataSource.sectionIdentifier(for: indexPath.section) {
             cell.accessibilityIdentifier = "search.result.\(kind.rawValue).\(indexPath.row)"
         }

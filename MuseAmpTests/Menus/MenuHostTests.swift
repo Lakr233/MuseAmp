@@ -42,17 +42,23 @@ struct MenuHostTests {
             host.perform(delete, request: request, facts: facts)
 
             let alert = try #require(controller.presentedViewController as? UIAlertController)
-            #expect(alert.title == String(localized: "Delete Song"))
-            #expect(alert.message == "Delete \"Hello\" from your saved songs? This cannot be undone.")
+            // Titled and confirmed with the action's name (L1).
+            #expect(alert.title == String(localized: "Delete from Library"))
+            #expect(alert.message == "Delete \"Hello\" from your library? This cannot be undone.")
             #expect(alert.actions.map(\.title) == [String(localized: "Cancel"), String(localized: "Delete from Library")])
             #expect(alert.actions.map(\.style) == [.cancel, .destructive])
             #expect(alert.preferredAction === alert.actions.last)
 
-            // Cancel, or a fold tearing the alert down, leaves the song.
-            controller.dismiss(animated: false)
-            await waitUntil("the alert is gone") { controller.presentedViewController == nil }
+            await tap(String(localized: "Cancel"), in: alert)
             await Task.yield()
             #expect(performer.calls.isEmpty)
+
+            // Confirmed, it runs.
+            host.perform(delete, request: request, facts: facts)
+            let again = try #require(controller.presentedViewController as? UIAlertController)
+            await tap(String(localized: "Delete from Library"), in: again)
+            await waitUntil("the song was deleted") { !performer.calls.isEmpty }
+            #expect(performer.calls == ["deleteFromLibrary t1"])
         }
     }
 
@@ -69,12 +75,20 @@ struct MenuHostTests {
             host.perform(remove, request: request, facts: facts)
 
             let alert = try #require(controller.presentedViewController as? UIAlertController)
-            #expect(alert.title == String(localized: "Move Out Song"))
-            #expect(alert.message == "Move \"Hello\" out of this playlist?")
+            #expect(alert.title == String(localized: "Remove from Playlist"))
+            #expect(alert.message == "Remove \"Hello\" from this playlist?")
             #expect(alert.actions.last?.title == String(localized: "Remove from Playlist"))
             #expect(alert.actions.last?.style == .destructive)
-            controller.dismiss(animated: false)
+
+            await tap(String(localized: "Cancel"), in: alert)
+            await Task.yield()
             #expect(performer.calls.isEmpty)
+
+            host.perform(remove, request: request, facts: facts)
+            let again = try #require(controller.presentedViewController as? UIAlertController)
+            await tap(String(localized: "Remove from Playlist"), in: again)
+            await waitUntil("the row left the playlist") { !performer.calls.isEmpty }
+            #expect(performer.calls == ["removeFromPlaylist e1 \(MenuFixtures.mixID.uuidString)"])
         }
     }
 
@@ -262,8 +276,9 @@ struct MenuHostTests {
             action.handler(action, UIView()) { recorder.swipeResults.append($0) }
 
             #expect(recorder.swipeResults == [false])
-            #expect(controller.presentedViewController is UIAlertController)
-            controller.dismiss(animated: false)
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            await tap(String(localized: "Cancel"), in: alert)
+            await Task.yield()
             #expect(performer.calls.isEmpty)
         }
         let (serverHost, _, _, _) = makeHost(at: .search, facts: MenuFixtures.facts(downloaded: false))
@@ -302,6 +317,86 @@ struct MenuHostTests {
             String(localized: "Repair Album Artwork"),
             String(localized: "Delete from Library"),
         ])
+    }
+
+    // MARK: Review fixes
+
+    @Test
+    func `a queue row's pick does nothing once another song is at its place`() async throws {
+        let (host, performer, source, _) = makeHost(at: .queue, facts: MenuFixtures.facts(playerIndex: 3))
+        let request = host.makeRequest(.queueItem(index: 5, song: MenuFixtures.hello))
+        let facts = MenuFixtures.facts(playerIndex: 3)
+        let play = try #require(MenuFixtures.item(.playFromHere, in: MenuPlanner.plan(request, facts: facts)))
+
+        // A shuffle while the menu was open put Skyfall at row 5.
+        source.queueTrackIDs = ["t0", "t0", "t0", "t0", "t0", "t2"]
+        host.perform(play, request: request, facts: facts)
+        await Task.yield()
+        await Task.yield()
+        #expect(performer.calls.isEmpty)
+
+        // Hello is back at row 5: the same pick plays it.
+        source.queueTrackIDs = ["t0", "t0", "t0", "t0", "t0", "t1"]
+        host.perform(play, request: request, facts: facts)
+        await waitUntil("Play from Here ran") { !performer.calls.isEmpty }
+        #expect(performer.calls == ["playQueue 5"])
+    }
+
+    /// UIKit's `accessibilityCustomActionsBlock` getter never returns in
+    /// the Catalyst test host, so this test reads the host's block.
+    @Test
+    func `VoiceOver actions are planned when asked, so they are there and fresh`() throws {
+        guard #available(iOS 17.0, *) else { return }
+        let (host, _, source, _) = makeHost()
+
+        // Setting up a row reads nothing, whether VoiceOver runs or not.
+        host.applyAccessibilityActions(to: UIView(), for: hello)
+        let actions = try #require(host.accessibilityActionsBlock(for: hello))
+        #expect(source.quickReads == 0)
+
+        // Asked, the row plans with the facts as they are then: Like, and
+        // Unlike once the song is liked.
+        #expect((actions() ?? []).map(\.name).contains(String(localized: "Like")))
+        #expect(source.quickReads == 1)
+        source.quick = MenuFixtures.facts(liked: true)
+        let names = (actions() ?? []).map(\.name)
+        #expect(names.contains(String(localized: "Unlike")))
+        #expect(!names.contains(String(localized: "Like")))
+
+        // A reused row with nothing to offer gets no block.
+        #expect(host.accessibilityActionsBlock(for: nil) == nil)
+        host.applyAccessibilityActions(to: UIView(), for: nil)
+        #expect(source.quickReads == 2)
+    }
+
+    @Test
+    func `the mini player's menu has no Play, so it never replays the song (B13)`() {
+        let (host, _, _, _) = makeHost(at: .miniPlayer)
+
+        let titles = actionTitles(in: host.menu(for: hello))
+        #expect(titles.contains(String(localized: "Like")))
+        #expect(!titles.contains(String(localized: "Play")))
+        #expect(!titles.contains(String(localized: "Play Next")))
+        #expect(!titles.contains(String(localized: "Add to Queue")))
+        #expect(!host.accessibilityActions(hello).map(\.name).contains(String(localized: "Play")))
+    }
+
+    @Test
+    func `a download row's tap does what its menu offers first`() async {
+        let failed = makeHost(at: .downloads, facts: MenuFixtures.facts(downloaded: false, download: .failed))
+        #expect(failed.0.performFirstOffered([.retryDownload, .allowCellular], on: .download(trackID: "t1")))
+        await waitUntil("Retry ran") { !failed.1.calls.isEmpty }
+        #expect(failed.1.calls == ["retryDownload t1"])
+
+        let waiting = makeHost(at: .downloads, facts: MenuFixtures.facts(downloaded: false, download: .waitingForCellular))
+        #expect(waiting.0.performFirstOffered([.retryDownload, .allowCellular], on: .download(trackID: "t1")))
+        await waitUntil("Allow Cellular ran") { !waiting.1.calls.isEmpty }
+        #expect(waiting.1.calls == ["allowCellularDownload t1"])
+
+        let running = makeHost(at: .downloads, facts: MenuFixtures.facts(downloaded: false, download: .active))
+        #expect(!running.0.performFirstOffered([.retryDownload, .allowCellular], on: .download(trackID: "t1")))
+        await Task.yield()
+        #expect(running.1.calls.isEmpty)
     }
 }
 
@@ -383,20 +478,24 @@ struct LiveMenuFactsTests {
     }
 
     @Test
-    func `a list plays its downloaded songs, each with its file`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let environment = sandbox.makeEnvironment()
-        let record = try await sandbox.ingestTrack(
-            makeMockTrack(trackID: "1440000001", relativePath: "Adele/25/Hello.m4a", title: "Hello", artistName: "Adele"),
-            into: environment.libraryDatabase,
-        )
+    func `a library row plays with its file, read from the row and not the library`() {
+        let environment = TestLibrarySandbox().makeEnvironment()
         let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.songs(artistKey: nil)))
+        let row = SongRef(LibrarySongRow(
+            trackID: "1440000001",
+            albumID: "al1",
+            title: "Hello",
+            artistName: "Adele",
+            albumTitle: "25",
+            durationSeconds: 295,
+            relativePath: "Adele/25/Hello.m4a",
+        ))
 
-        let tracks = host.playableTracks(for: [MenuFixtures.skyfall, SongRef(record), MenuFixtures.hello])
-
-        #expect(tracks.map(\.id) == ["1440000001"])
-        #expect(tracks.first?.localFileURL == environment.paths.absoluteAudioURL(for: record.relativePath))
-        #expect(host.playableTracks(for: [MenuFixtures.hello]).isEmpty)
+        // M4: Play maps the list on screen with no query; the player leaves
+        // out a song it finds no file for.
+        #expect(host.playbackTrack(for: row).localFileURL == environment.paths.absoluteAudioURL(for: "Adele/25/Hello.m4a"))
+        #expect(host.playbackTrack(for: row).durationInSeconds == 295)
+        #expect(host.playbackTrack(for: MenuFixtures.hello).localFileURL == nil)
     }
 
     @Test
@@ -412,6 +511,205 @@ struct LiveMenuFactsTests {
         #expect(songs.map(\.trackID) == ["t1", "t1"])
         #expect(Set(songs.map(\.entryID)).count == 2)
         #expect(songs.allSatisfy { $0.albumID == "al1" })
+    }
+}
+
+/// The host with the app's own stores: what a pick or a tap does to the
+/// library, the downloads and the player.
+@Suite(.serialized)
+@MainActor
+struct MenuHostLibraryTests {
+    @Test
+    func `Delete from Library on a playlist page takes the playlist row out too`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let record = try await sandbox.ingestTrack(
+            makeMockTrack(trackID: "1440000001", relativePath: "Adele/25/Hello.m4a", title: "Hello", artistName: "Adele"),
+            into: environment.libraryDatabase,
+        )
+        let store = environment.playlistStore
+        let mix = store.createPlaylist(name: "Mix")
+        #expect(store.addSong(SongRef(record).playlistEntry, to: mix.id))
+        let entry = try #require(store.playlist(for: mix.id)?.songs.first)
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.playlist(id: mix.id)))
+
+        host.deleteFromLibrary([SongRef(entry)])
+
+        #expect(store.playlist(for: mix.id)?.songs.isEmpty == true)
+        await waitUntil("the song left the library") {
+            environment.libraryDatabase.trackOrNil(byID: "1440000001") == nil
+        }
+        withExtendedLifetime(sandbox) {}
+    }
+
+    @Test
+    func `a server song downloads with its cover, signed for the request alone (H1)`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = try AppEnvironment(
+            apiBaseURL: #require(URL(string: "https://music.example.com/rest")),
+            baseDirectory: sandbox.baseDirectory,
+        )
+        // Queued only: nothing starts.
+        environment.downloadManager.isPausedAll = true
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.search))
+        let serverSong = CatalogSong(
+            id: "1440000002",
+            type: "songs",
+            href: nil,
+            attributes: CatalogSongAttributes(
+                name: "Skyfall",
+                artistName: "Adele",
+                albumName: "Skyfall",
+                durationInMillis: 286_000,
+                trackNumber: 1,
+                artwork: Artwork(
+                    width: 600,
+                    height: 600,
+                    url: "https://music.example.com/rest/getCoverArt?id=al-1&u=me&t=token&s=salt",
+                    coverArtID: "al-1",
+                ),
+            ),
+            relationships: nil,
+        )
+        let song = SongRef(serverSong, albumID: "1440000000")
+        #expect(song.coverArtID == "al-1")
+        #expect(song.artworkURL == nil)
+        #expect(song.playlistEntry.artworkURL == nil)
+
+        await host.download(song)
+
+        let task = try #require(environment.downloadManager.tasks["1440000002"])
+        #expect(task.albumID == "1440000000")
+        #expect(task.artworkURL != nil)
+        withExtendedLifetime(sandbox) {}
+    }
+
+    @Test
+    func `Allow Cellular Download asks first, from the menu as from a tap`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let manager = environment.downloadManager
+        manager.isPausedAll = true
+        _ = manager.submitRequests([SongDownloadRequest(
+            trackID: "1440000002",
+            albumID: "1440000000",
+            title: "Skyfall",
+            artistName: "Adele",
+            albumName: "Skyfall",
+            artworkURL: nil,
+        )])
+        try #require(manager.tasks["1440000002"] != nil)
+        let controller = UIViewController()
+        let host = MenuHost(environment: environment, viewController: controller, place: MenuPlace(.downloads))
+
+        try await withWindow(showing: controller) { _ in
+            host.allowCellularDownload(trackID: "1440000002")
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            #expect(alert.title == "Skyfall")
+            #expect(alert.message?.hasPrefix(String(localized: "Are you sure you want to download now?")) == true)
+            #expect(alert.actions.map(\.title) == [String(localized: "Cancel"), String(localized: "Download")])
+            await tap(String(localized: "Cancel"), in: alert)
+            #expect(!manager.cellularAllowedTrackIDs.contains("1440000002"))
+
+            host.allowCellularDownload(trackID: "1440000002")
+            let again = try #require(controller.presentedViewController as? UIAlertController)
+            await tap(String(localized: "Download"), in: again)
+            #expect(manager.cellularAllowedTrackIDs.contains("1440000002"))
+        }
+        withExtendedLifetime(sandbox) {}
+    }
+
+    @Test
+    func `Play on the playing song keeps to the 3 s rule, as a tap on its row does (M1)`() async throws {
+        let harness = try await PlaybackHarness.playing(trackCount: 2)
+        let controller = harness.controller
+        let tracks = controller.latestSnapshot.queue
+        var opened = 0
+        controller.presentNowPlaying = { opened += 1 }
+        // The host plays through the harness's player; its own stores are
+        // a library of their own.
+        let host = MenuHost(
+            environment: TestLibrarySandbox().makeEnvironment(),
+            viewController: UIViewController(),
+            place: MenuPlace(.songs(artistKey: nil)),
+            playbackController: controller,
+        )
+        let list = tracks.map { SongRef($0) }
+
+        // Under 3 s: Now Playing opens and the song plays on.
+        harness.tick(to: 1.5)
+        await host.play([list[0]], context: list)
+        #expect(opened == 1)
+        #expect(harness.engine.seconds == 1.5)
+        #expect(controller.latestSnapshot.queue.map(\.id) == tracks.map(\.id))
+
+        // From 3 s: it starts again from the top, the queue kept.
+        harness.tick(to: 45)
+        await host.play([list[0]], context: list)
+        #expect(opened == 1)
+        #expect(harness.engine.seconds == 0)
+        #expect(controller.latestSnapshot.currentTrack?.id == tracks[0].id)
+        #expect(controller.latestSnapshot.queue.map(\.id) == tracks.map(\.id))
+    }
+
+    @Test
+    func `a playlist row without a file asks to download it, through the host`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let store = environment.playlistStore
+        let mix = store.createPlaylist(name: "Mix")
+        #expect(store.addSong(MenuFixtures.hello.playlistEntry, to: mix.id))
+        let page = PlaylistDetailViewController(playlistID: mix.id, environment: environment)
+
+        try await withWindow(showing: page) { _ in
+            await waitUntil("the page shows the song") { page.playlist?.songs.count == 1 }
+            page.playSong(at: 0)
+            await waitUntil("the download is offered") { page.presentedViewController is UIAlertController }
+            let alert = try #require(page.presentedViewController as? UIAlertController)
+            #expect(alert.message == String(localized: "Download this song before playing."))
+            #expect(environment.playbackController.latestSnapshot.queue.isEmpty)
+            await tap(String(localized: "Cancel"), in: alert)
+        }
+        withExtendedLifetime(sandbox) {}
+    }
+
+    @Test
+    func `the album page closes once its last song is deleted from its menu`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let database = try sandbox.makeDatabase { url in
+            AudioFileInspection(
+                metadata: ImportedTrackMetadata(
+                    trackID: url.deletingPathExtension().lastPathComponent,
+                    albumID: "album-1",
+                    title: "",
+                    artistName: "",
+                    albumTitle: "",
+                    sourceKind: .unknown,
+                ),
+                embeddedArtwork: nil,
+            )
+        }
+        let environment = AppEnvironment(databaseManager: database.databaseManager)
+        try await sandbox.ingestTrack(
+            makeMockTrack(trackID: "so-1", relativePath: "Artist/Album/so-1.m4a", title: "One"),
+            into: environment.libraryDatabase,
+        )
+        let navigation = UINavigationController(rootViewController: UIViewController())
+        let page = AlbumDetailViewController(
+            reference: AlbumReference(albumID: "album-1", title: "Album", artistName: "Artist"),
+            environment: environment,
+        )
+
+        try await withWindow(showing: navigation) { _ in
+            navigation.pushViewController(page, animated: false)
+            await waitUntil("the page shows the song") { page.tracks.map(\.id) == ["so-1"] }
+            let song = try #require(page.tracks.first)
+
+            page.menus.deleteFromLibrary([page.songRef(for: song)])
+
+            await waitUntil("the page closed") { navigation.viewControllers.count == 1 }
+        }
+        withExtendedLifetime(sandbox) {}
     }
 }
 

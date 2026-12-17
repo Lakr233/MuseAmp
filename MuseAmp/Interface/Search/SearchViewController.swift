@@ -201,6 +201,13 @@ final class SearchViewController: UIViewController {
         hasAppeared = false
         isPresentingSearch = false
         refusesFocus = false
+        // A menu open now may never report its end (L4).
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 
     override func viewDidLayoutSubviews() {

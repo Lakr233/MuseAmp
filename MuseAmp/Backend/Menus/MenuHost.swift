@@ -19,6 +19,8 @@ import UIKit
 @MainActor
 final class MenuHost {
     let environment: AppEnvironment
+    /// The app's player, unless a test hands in its own.
+    let playbackController: PlaybackController
     private(set) weak var viewController: UIViewController?
     /// Where this screen's menus show.
     var place: MenuPlace
@@ -28,16 +30,15 @@ final class MenuHost {
     /// How the mini player and Now Playing show lyrics and the queue.
     var onShowLyrics: (() -> Void)?
     var onShowQueue: (() -> Void)?
-    /// Opens Go to Album and Go to Artist where the screen has no
-    /// navigation stack of its own (Now Playing, the mini player), or does
-    /// something first (Search keeps the query).
+    /// Opens Go to Album and Go to Artist where the screen does something
+    /// first (Search keeps the query). Now Playing and the mini player need
+    /// none: the navigator opens from the root there.
     var onOpen: ((LibraryNavigator.Destination) -> Void)?
     /// What the queue remembers as the source of a play started here, when
     /// the place alone does not say (an artist page names its artist).
     var playbackSourceProvider: (() -> PlaybackSource)?
     /// Called just before songs leave the library, with the songs: the
-    /// playlist page takes their rows out, the album page closes once it
-    /// is empty.
+    /// album page closes once it is empty.
     var onDeleteFromLibrary: (([SongRef]) -> Void)?
     /// Called after songs left the library, so the screen reloads.
     var onLibraryChange: (() -> Void)?
@@ -48,13 +49,17 @@ final class MenuHost {
     /// The open long-press menu's ID when the host made it.
     private(set) var openContextMenu: MenuItemID?
     private var afterContextMenu: [() -> Void] = []
+    /// iOS 16 has no lazy custom actions: rows given VoiceOver actions, so
+    /// they get them when VoiceOver starts.
+    private let accessibilityRows = NSMapTable<UIView, AccessibilityRow>.weakToStrongObjects()
+    private nonisolated(unsafe) var voiceOverObserver: NSObjectProtocol?
 
     private let includesExport: Bool
     private let customPerformer: (any MenuPerforming)?
 
     // MARK: - Providers kept for screens not moved yet
 
-    lazy var playback = PlaybackMenuProvider(playbackController: environment.playbackController)
+    lazy var playback = PlaybackMenuProvider(playbackController: playbackController)
     lazy var playlist = AddToPlaylistMenuProvider(
         playlistStore: environment.playlistStore,
         viewController: viewController,
@@ -72,7 +77,8 @@ final class MenuHost {
         viewController: viewController,
     )
 
-    /// `performer` stands in for the host's own actions in tests.
+    /// `performer` stands in for the host's own actions in tests, and
+    /// `playbackController` for the app's player.
     init(
         environment: AppEnvironment,
         viewController: UIViewController,
@@ -80,6 +86,7 @@ final class MenuHost {
         includesExport: Bool = true,
         factsSource: MenuFactsSource? = nil,
         performer: (any MenuPerforming)? = nil,
+        playbackController: PlaybackController? = nil,
     ) {
         self.environment = environment
         self.viewController = viewController
@@ -87,6 +94,13 @@ final class MenuHost {
         self.includesExport = includesExport
         self.factsSource = factsSource ?? LiveMenuFactsSource(environment: environment)
         customPerformer = performer
+        self.playbackController = playbackController ?? environment.playbackController
+    }
+
+    deinit {
+        if let voiceOverObserver {
+            NotificationCenter.default.removeObserver(voiceOverObserver)
+        }
     }
 
     var performer: any MenuPerforming {
@@ -166,6 +180,17 @@ final class MenuHost {
         afterContextMenu.append(work)
     }
 
+    /// Lets held updates and waiting removals through when the screen
+    /// goes away or changes size with a menu open, should the menu's end
+    /// never arrive (review L4). A later end finds nothing left to run.
+    func releaseContextMenuHold() {
+        guard isShowingContextMenu else {
+            return
+        }
+        AppLog.info(self, "releaseContextMenuHold: the screen changed with a menu open")
+        contextMenuDidClose()
+    }
+
     private func contextMenuDidClose() {
         isShowingContextMenu = false
         openContextMenu = nil
@@ -235,6 +260,14 @@ final class MenuHost {
         return [UIMenu(title: header, options: first.options, children: first.children)] + sections.dropFirst()
     }
 
+    /// Gives a button the menu the host made for it (Now Playing "…" and
+    /// its title), kept in the order it was planned so the header and Like
+    /// stay on top when the menu opens upward.
+    static func show(_ menu: UIMenu?, on button: UIButton) {
+        button.preferredMenuElementOrder = .fixed
+        button.menu = menu
+    }
+
     /// The page's one top-right button: titled "More", created once and
     /// never replaced.
     func pageButton(_ page: MenuPage) -> UIBarButtonItem {
@@ -266,17 +299,78 @@ final class MenuHost {
         return renderer(for: request, facts: facts).accessibilityActions(for: MenuPlanner.plan(request, facts: facts))
     }
 
-    /// Gives a row the menu's actions while VoiceOver runs. Reading the
-    /// facts costs a query, so rows skip it otherwise.
+    /// Gives a row the menu's actions for VoiceOver, Switch Control and
+    /// Voice Control. They are planned each time one of them asks, so a
+    /// row set up before VoiceOver started has them, Like reads Unlike
+    /// right after it was picked, and setting up a row reads no facts
+    /// (review M2). Rows without a subject call it with nil.
     func applyAccessibilityActions(
         to view: UIView,
-        for subject: MenuSubject,
+        for subject: MenuSubject?,
         playContext: (@MainActor () -> [SongRef])? = nil,
     ) {
+        if #available(iOS 17.0, *) {
+            view.accessibilityCustomActionsBlock = accessibilityActionsBlock(for: subject, playContext: playContext)
+            return
+        }
+        guard let subject else {
+            accessibilityRows.removeObject(forKey: view)
+            view.accessibilityCustomActions = nil
+            return
+        }
+        let row = AccessibilityRow(subject: subject, playContext: playContext)
+        accessibilityRows.setObject(row, forKey: view)
+        observeVoiceOverIfNeeded()
+        if UIAccessibility.isVoiceOverRunning {
+            view.accessibilityCustomActions = accessibilityActions(subject, playContext: playContext)
+        }
+    }
+
+    /// The block a row hands to accessibility: it plans the actions each
+    /// time it is called, with the facts as they are then.
+    @available(iOS 17.0, *)
+    func accessibilityActionsBlock(
+        for subject: MenuSubject?,
+        playContext: (@MainActor () -> [SongRef])? = nil,
+    ) -> AXCustomActionsReturnBlock? {
+        subject.map { subject in
+            { [weak self] in
+                // Accessibility asks on the main thread.
+                MainActor.assumeIsolated {
+                    self?.accessibilityActions(subject, playContext: playContext) ?? []
+                }
+            }
+        }
+    }
+
+    /// iOS 16: the rows on screen get their actions once VoiceOver starts.
+    private func observeVoiceOverIfNeeded() {
+        guard voiceOverObserver == nil else {
+            return
+        }
+        voiceOverObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.voiceOverStatusDidChangeNotification,
+            object: nil,
+            queue: .main,
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshAccessibilityRows()
+            }
+        }
+    }
+
+    /// Plans the rows on screen again: when VoiceOver starts, and after a
+    /// pick (Like reads Unlike). Off screen rows wait for their next setup.
+    private func refreshAccessibilityRows() {
         guard UIAccessibility.isVoiceOverRunning else {
             return
         }
-        view.accessibilityCustomActions = accessibilityActions(subject, playContext: playContext)
+        for view in accessibilityRows.keyEnumerator().allObjects.compactMap({ $0 as? UIView }) where view.window != nil {
+            guard let row = accessibilityRows.object(forKey: view) else {
+                continue
+            }
+            view.accessibilityCustomActions = accessibilityActions(row.subject, playContext: row.playContext)
+        }
     }
 
     // MARK: - Performing
@@ -298,7 +392,7 @@ final class MenuHost {
             place: request.place,
             argument: item.argument,
             facts: facts,
-            playContext: request.playContext?() ?? [],
+            playContext: { request.playContext?() ?? [] },
             performer: performer,
         )
         guard let makeConfirmation = action.confirmation else {
@@ -331,9 +425,15 @@ final class MenuHost {
             Task { @MainActor in
                 guard self.queueStillHolds(invocation.subject) else {
                     AppLog.info(self, "perform \(action.id.rawValue) skipped: the queue changed under the menu")
+                    PlaybackFeedbackPresenter.presentQueueMoved(
+                        title: action.title(invocation.facts, invocation.subject),
+                    )
                     return
                 }
                 await action.perform(invocation)
+                if #unavailable(iOS 17.0) {
+                    self.refreshAccessibilityRows()
+                }
             }
         }
         if MenuCatalogue.waitsForMenuToClose.contains(action.id) {
@@ -355,15 +455,45 @@ final class MenuHost {
         }
     }
 
+    /// A tap on a row that has actions but nothing to open (a download):
+    /// the first of `actions` its menu offers now, carried out as if picked,
+    /// its alert included. Downloads taps Retry Download or Allow Cellular
+    /// Download this way, so the tap and the menu do the same (L3).
+    @discardableResult
+    func performFirstOffered(_ actions: [MenuActionID], on subject: MenuSubject) -> Bool {
+        let request = makeRequest(subject)
+        let facts = factsSource.quickFacts(for: request)
+        for id in actions {
+            guard case let .item(item)? = MenuPlanner.node(for: id, request: request, facts: facts),
+                  !item.isDisabled
+            else {
+                continue
+            }
+            perform(item, request: request, facts: facts)
+            return true
+        }
+        return false
+    }
+
+    /// A queue row as a menu subject: the song the queue holds at that
+    /// index now, or nil when the row shows another song (the list is a
+    /// step behind the player).
+    func queueItemSubject(at index: Int, trackID: String) -> MenuSubject? {
+        let queue = playbackController.latestSnapshot.queue
+        guard queue.indices.contains(index), queue[index].id == trackID else {
+            return nil
+        }
+        return .queueItem(index: index, song: SongRef(queue[index]))
+    }
+
     /// A queue row's menu names the row by its index. The queue may have
     /// moved while the menu was open (a shuffle, a song taken off), and the
     /// index would then pick another song.
     private func queueStillHolds(_ subject: MenuSubject) -> Bool {
-        guard customPerformer == nil, case let .queueItem(index, song) = subject else {
+        guard case let .queueItem(index, song) = subject else {
             return true
         }
-        let queue = environment.playbackController.latestSnapshot.queue
-        return queue.indices.contains(index) && queue[index].id == song.trackID
+        return factsSource.queueHolds(song.trackID, at: index)
     }
 
     private func renderer(for request: MenuRequest, facts: MenuFacts) -> MenuRenderer {
@@ -381,5 +511,17 @@ final class MenuHost {
                 return MenuPlanner.nodes(for: actions, request: request, facts: facts.merging(loaded))
             },
         )
+    }
+}
+
+/// A row given VoiceOver actions on iOS 16, kept to refresh it.
+@MainActor
+private final class AccessibilityRow {
+    let subject: MenuSubject
+    let playContext: (@MainActor () -> [SongRef])?
+
+    init(subject: MenuSubject, playContext: (@MainActor () -> [SongRef])?) {
+        self.subject = subject
+        self.playContext = playContext
     }
 }

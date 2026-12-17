@@ -79,6 +79,18 @@ final class DownloadsViewController: UIViewController {
         super.viewSafeAreaInsetsDidChange()
         tableView.updateSoftEdgeClearance(in: self)
     }
+
+    // A menu open when the screen goes or changes size may never report its
+    // end: held updates go through now (L4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
+    }
 }
 
 private extension DownloadsViewController {
@@ -281,38 +293,15 @@ private extension DownloadsViewController {
 }
 
 extension DownloadsViewController: UITableViewDelegate {
+    /// A tap does what the row's menu offers first: Retry Download, or
+    /// Allow Cellular Download, which asks first in both places.
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard currentTasks.indices.contains(indexPath.row) else { return }
-        let task = currentTasks[indexPath.row]
-
-        if task.state == .failed {
-            downloadManager.retryFailed(trackID: task.trackID)
-            return
-        }
-
-        guard task.state == .waitingForNetwork,
-              downloadManager.isPausedForNetwork
-        else {
-            return
-        }
-
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: task.title,
-            message: downloadConfirmationMessage(),
-            confirmTitle: String(localized: "Download"),
-        ) { [weak self] in
-            self?.downloadManager.allowCellularDownload(trackID: task.trackID)
-        }
-    }
-
-    private func downloadConfirmationMessage() -> String {
-        var messageComponents = [String(localized: "Are you sure you want to download now?")]
-        if environment.networkMonitor.connectionType == .cellular {
-            messageComponents.append(String(localized: "This will use cellular data."))
-        }
-        return messageComponents.joined(separator: "\n\n")
+        menus.performFirstOffered(
+            [.retryDownload, .allowCellular],
+            on: .download(trackID: currentTasks[indexPath.row].trackID),
+        )
     }
 
     /// The download's menu (plan §4.3), named by its song.

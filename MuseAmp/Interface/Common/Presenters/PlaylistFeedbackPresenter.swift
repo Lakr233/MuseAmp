@@ -27,6 +27,17 @@ enum PlaylistFeedbackPresenter {
             : String(localized: "Added \(count) Songs to \(playlistName)")
     }
 
+    /// Liked Songs picked for songs already liked: nothing changed, so it
+    /// does not say "Added to" (L7).
+    static func presentAlreadyLiked(_ songs: [SongRef]) {
+        guard !songs.isEmpty else { return }
+        SPIndicator.present(
+            title: String(localized: "Already Liked"),
+            message: songs.count == 1 ? songs[0].title.sanitizedTrackTitle : "",
+            preset: .done,
+        )
+    }
+
     static func presentFailure() {
         SPIndicator.present(
             title: String(localized: "Add to Playlist"),

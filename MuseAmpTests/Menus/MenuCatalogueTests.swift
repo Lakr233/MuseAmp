@@ -74,20 +74,20 @@ struct MenuCatalogueTests {
     }
 
     @Test
-    func `confirmations name the song and confirm with the action's title`() {
+    func `confirmations are titled and confirmed with the action's name and name the song`() {
         let subject = MenuSubject.song(MenuFixtures.hello)
         let facts = MenuFixtures.facts()
 
         let delete = MenuCatalogue.action(.deleteFromLibrary)
         let deleteAlert = delete.confirmation?(facts, subject)
-        #expect(deleteAlert?.title == String(localized: "Delete Song"))
-        #expect(deleteAlert?.message == "Delete \"Hello\" from your saved songs? This cannot be undone.")
+        #expect(deleteAlert?.title == delete.title(facts, subject))
+        #expect(deleteAlert?.message == "Delete \"Hello\" from your library? This cannot be undone.")
         #expect(deleteAlert?.confirmTitle == delete.title(facts, subject))
 
         let remove = MenuCatalogue.action(.removeFromPlaylist)
         let removeAlert = remove.confirmation?(facts, subject)
-        #expect(removeAlert?.title == String(localized: "Move Out Song"))
-        #expect(removeAlert?.message == "Move \"Hello\" out of this playlist?")
+        #expect(removeAlert?.title == remove.title(facts, subject))
+        #expect(removeAlert?.message == "Remove \"Hello\" from this playlist?")
         #expect(removeAlert?.confirmTitle == remove.title(facts, subject))
     }
 

@@ -214,8 +214,9 @@ class NowPlayingBaseViewController: UIViewController {
         animateTrackTransitionIfNeeded(shouldAnimate: trackDidChange)
     }
 
-    /// Show Lyrics and Show Playback Queue pick the page here; Go to Album
-    /// and Go to Artist close Now Playing first.
+    /// Show Lyrics and Show Playback Queue pick the page here. Go to Album
+    /// and Go to Artist close Now Playing first; the host's navigator does
+    /// that for any place showing the playing song.
     private func makeMenus(at screen: MenuPlace.Screen) -> MenuHost {
         let host = MenuHost(environment: environment, viewController: self, place: MenuPlace(screen))
         host.onShowLyrics = { [weak self] in
@@ -223,11 +224,6 @@ class NowPlayingBaseViewController: UIViewController {
         }
         host.onShowQueue = { [weak self] in
             self?.showContent(.queue)
-        }
-        host.onOpen = { [weak self] destination in
-            guard let self else { return }
-            let root = view.window?.rootViewController ?? presentingViewController?.view.window?.rootViewController
-            (root as? MainController)?.openFromNowPlaying(destination)
         }
         return host
     }

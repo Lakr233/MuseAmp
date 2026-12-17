@@ -243,7 +243,7 @@ final class MediaHeaderCell: TableBaseCell {
             return attributes
         }
         subtitleButton.configuration = configuration
-        let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
+        let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "square.on.square")) { _ in
             UIPasteboard.general.string = title
         }
         let entries = links.map { link in

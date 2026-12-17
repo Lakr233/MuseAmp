@@ -18,8 +18,6 @@ final class NowPlayingCompactTransportView: NowPlayingTransportView {
             accessibilityLabel: String(localized: "More"),
         )
         button.showsMenuAsPrimaryAction = true
-        // The header and Like stay on top when the menu opens upward.
-        button.preferredMenuElementOrder = .fixed
         return button
     }()
 
@@ -45,6 +43,6 @@ final class NowPlayingCompactTransportView: NowPlayingTransportView {
 
     override func setSongMenu(_ menu: UIMenu?) {
         super.setSongMenu(menu)
-        moreButton.menu = menu
+        MenuHost.show(menu, on: moreButton)
     }
 }

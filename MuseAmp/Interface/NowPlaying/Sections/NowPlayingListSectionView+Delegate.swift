@@ -96,24 +96,20 @@ extension NowPlayingListSectionView {
 
     /// The row's menu as VoiceOver actions.
     func applyMenuAccessibilityActions(to cell: UITableViewCell, at indexPath: IndexPath) {
-        guard let menus, let (subject, _) = menuSubject(at: indexPath) else { return }
-        menus.applyAccessibilityActions(to: cell, for: subject)
+        // nil clears a reused cell's actions.
+        menus?.applyAccessibilityActions(to: cell, for: menuSubject(at: indexPath)?.0)
     }
 
     /// The queue row as a menu subject, with the song the queue holds at
-    /// its index, and the row's key.
+    /// its index (the host reads it), and the row's key.
     private func menuSubject(at indexPath: IndexPath) -> (MenuSubject, String)? {
         guard case let .track(trackID, occurrence) = dataSource.itemIdentifier(for: indexPath),
-              let item = displayItem(at: indexPath)
+              let item = displayItem(at: indexPath),
+              let subject = menus?.queueItemSubject(at: item.queueIndex, trackID: trackID)
         else {
             return nil
         }
-        let queue = menus?.environment.playbackController.latestSnapshot.queue ?? []
-        guard queue.indices.contains(item.queueIndex), queue[item.queueIndex].id == trackID else {
-            return nil
-        }
-        let song = SongRef(queue[item.queueIndex])
-        return (.queueItem(index: item.queueIndex, song: song), Self.rowKey(trackID: trackID, occurrence: occurrence))
+        return (subject, Self.rowKey(trackID: trackID, occurrence: occurrence))
     }
 
     private static func rowKey(trackID: String, occurrence: Int) -> String {

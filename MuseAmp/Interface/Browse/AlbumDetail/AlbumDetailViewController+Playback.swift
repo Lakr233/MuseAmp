@@ -23,13 +23,6 @@ extension AlbumDetailViewController {
         return tracks.filter { downloaded.contains($0.id) }.map(playbackTrack(for:))
     }
 
-    func downloadedPlaybackTrack(for track: CatalogSong) -> PlaybackTrack? {
-        guard environment.downloadStore.isDownloaded(trackID: track.id) else {
-            return nil
-        }
-        return playbackTrack(for: track)
-    }
-
     /// Plays the downloaded songs; a partly downloaded album plays what it
     /// has (UI 7.2).
     func playAlbum(shuffle: Bool = false) {
@@ -88,19 +81,6 @@ extension AlbumDetailViewController {
             confirmTitle: String(localized: "Download All"),
         ) { [weak self] in
             self?.saveToLibrary()
-        }
-    }
-
-    func presentDownloadTrackAlert(for track: CatalogSong) {
-        let isDownloaded = environment.downloadStore.isDownloaded(trackID: track.id)
-        AppLog.info(self, "presentDownloadTrackAlert trackID=\(track.id) isDownloaded=\(isDownloaded)")
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Download"),
-            message: String(localized: "Download this song before playing."),
-            confirmTitle: String(localized: "Download"),
-        ) { [weak self] in
-            self?.saveTrackToLibrary(track)
         }
     }
 }

@@ -31,6 +31,13 @@ nonisolated struct SongRef: Hashable, Sendable {
     /// Lyrics a playlist row carries (an imported list), kept when the row
     /// is copied to another playlist.
     var lyrics: String?
+    /// The server's cover art ID of a server song. A download request signs
+    /// a cover URL from it for this session; a playlist entry never stores
+    /// it.
+    var coverArtID: String?
+    /// The file a library row already knows, relative to the audio folder,
+    /// so playing it needs no lookup. Never stored either.
+    var relativePath: String?
 
     init(
         trackID: String,
@@ -43,6 +50,8 @@ nonisolated struct SongRef: Hashable, Sendable {
         durationMillis: Int? = nil,
         trackNumber: Int? = nil,
         lyrics: String? = nil,
+        coverArtID: String? = nil,
+        relativePath: String? = nil,
     ) {
         self.trackID = trackID
         self.entryID = entryID
@@ -54,6 +63,8 @@ nonisolated struct SongRef: Hashable, Sendable {
         self.durationMillis = durationMillis
         self.trackNumber = trackNumber
         self.lyrics = lyrics?.nilIfEmpty
+        self.coverArtID = coverArtID?.nilIfEmpty
+        self.relativePath = relativePath?.nilIfEmpty
     }
 }
 

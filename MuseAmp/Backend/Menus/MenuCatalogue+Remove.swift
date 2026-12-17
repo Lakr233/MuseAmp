@@ -25,9 +25,11 @@ extension MenuCatalogue {
             },
             confirmation: { facts, subject in
                 let title = facts.songs(of: subject).first?.title ?? ""
+                // Titled and confirmed with the action's name, as the
+                // app's other alerts are (L1).
                 return MenuConfirmation(
-                    title: String(localized: "Move Out Song"),
-                    message: String(localized: "Move \"\(title)\" out of this playlist?"),
+                    title: String(localized: "Remove from Playlist"),
+                    message: String(localized: "Remove \"\(title)\" from this playlist?"),
                     confirmTitle: String(localized: "Remove from Playlist"),
                 )
             },
@@ -96,8 +98,8 @@ extension MenuCatalogue {
             confirmation: { facts, subject in
                 let title = facts.songs(of: subject).first?.title ?? ""
                 return MenuConfirmation(
-                    title: String(localized: "Delete Song"),
-                    message: String(localized: "Delete \"\(title)\" from your saved songs? This cannot be undone."),
+                    title: String(localized: "Delete from Library"),
+                    message: String(localized: "Delete \"\(title)\" from your library? This cannot be undone."),
                     confirmTitle: String(localized: "Delete from Library"),
                 )
             },

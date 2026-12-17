@@ -90,6 +90,8 @@ extension PlaylistDetailViewController {
         DownloadSubmissionFeedbackPresenter.present(result)
     }
 
+    /// The host forwards the tap to the player, or offers the download:
+    /// playback never falls back to another song in the playlist.
     func playSong(at index: Int) {
         guard let playlist,
               playlist.songs.indices.contains(index)
@@ -98,32 +100,13 @@ extension PlaylistDetailViewController {
         let allTracks = playlistPlaybackTracks()
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let result = await environment.playbackController.performPrimaryAction(
-                on: allTracks[index],
+            await menus.performPrimaryAction(
+                on: SongRef(entry),
+                as: allTracks[index],
                 at: index,
                 in: { allTracks },
-                source: .playlist(playlistID),
                 start: .playList,
             )
-            if result == .unplayable {
-                presentDownloadSongAlert(for: entry)
-            }
-        }
-    }
-
-    /// Offered when the tapped song is not saved on this device: playback
-    /// never falls back to another song in the playlist.
-    func presentDownloadSongAlert(for entry: PlaylistEntry) {
-        AppLog.info(self, "presentDownloadSongAlert trackID=\(entry.trackID) playlistID=\(playlistID)")
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Download"),
-            message: String(localized: "Download this song before playing."),
-            confirmTitle: String(localized: "Download"),
-        ) { [weak self] in
-            Task { @MainActor [weak self] in
-                await self?.downloadSongs([entry])
-            }
         }
     }
 

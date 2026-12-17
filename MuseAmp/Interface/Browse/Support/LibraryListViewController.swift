@@ -133,6 +133,18 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         tableView.updateSoftEdgeClearance(in: self)
     }
 
+    // A menu open when the screen goes or changes size may never report its
+    // end: held updates go through now (L4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
+    }
+
     override func setEditing(_ editing: Bool, animated: Bool) {
         super.setEditing(editing, animated: animated)
         tableView.setEditing(editing, animated: animated)

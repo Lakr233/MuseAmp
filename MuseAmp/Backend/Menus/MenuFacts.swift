@@ -133,6 +133,9 @@ nonisolated struct MenuFacts: Hashable, Sendable {
 protocol MenuFactsSource: AnyObject {
     func quickFacts(for request: MenuRequest) -> MenuFacts
     func facts(_ kinds: Set<FactKind>, for request: MenuRequest) async -> MenuFacts
+    /// Whether the queue holds `trackID` at `index` now, read when a queue
+    /// row's pick runs.
+    func queueHolds(_ trackID: String, at index: Int) -> Bool
 }
 
 /// Reads the facts from the app's stores.
@@ -181,6 +184,11 @@ final class LiveMenuFactsSource: MenuFactsSource {
         facts.isOffline = network.hasReported && network.connectionType == .none
         facts.playerIndex = environment.playbackController.latestSnapshot.playerIndex
         return facts
+    }
+
+    func queueHolds(_ trackID: String, at index: Int) -> Bool {
+        let queue = environment.playbackController.latestSnapshot.queue
+        return queue.indices.contains(index) && queue[index].id == trackID
     }
 
     func facts(_ kinds: Set<FactKind>, for request: MenuRequest) async -> MenuFacts {

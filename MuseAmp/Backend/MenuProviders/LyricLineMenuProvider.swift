@@ -62,7 +62,7 @@ final class LyricLineMenuProvider {
         if context.allowedInteractionTypes.contains(.copyLine), !lineText.isEmpty {
             copyActions.append(CopyMenuProvider.copyAction(
                 title: String(localized: "Copy Line"),
-                symbol: "doc.on.doc",
+                symbol: "square.on.square",
                 value: lineText,
             ) { [weak self] in
                 self?.notifyCopySuccess()
@@ -71,7 +71,7 @@ final class LyricLineMenuProvider {
         if context.allowedInteractionTypes.contains(.copyAllLyrics), !context.allLines.isEmpty {
             copyActions.append(CopyMenuProvider.copyAction(
                 title: String(localized: "Copy All Lyrics"),
-                symbol: "doc.on.doc.fill",
+                symbol: "square.fill.on.square.fill",
                 value: context.allLines.joined(separator: "\n"),
             ) { [weak self] in
                 self?.notifyCopySuccess()

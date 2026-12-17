@@ -69,7 +69,7 @@ extension MenuCatalogue {
             id: .copyLine,
             group: .copy,
             title: MenuAction.fixed(String(localized: "Copy Line")),
-            symbol: MenuAction.fixed("doc.on.doc"),
+            symbol: MenuAction.fixed("square.on.square"),
             availability: { _, request in
                 guard case .lyricLine = request.subject else {
                     return .hidden

@@ -66,9 +66,9 @@ struct AlbumPagePlaybackArtworkTests {
         }
         // A row tap, and a row's menu with the album queue behind it.
         let tapped = try #require(page.tracks.last)
-        #expect(page.downloadedPlaybackTrack(for: tapped)?.artworkURL == environment.paths.artworkCacheURL(for: tapped.id))
+        #expect(page.playbackTrack(for: tapped).artworkURL == environment.paths.artworkCacheURL(for: tapped.id))
         #expect(
-            page.menus.playableTracks(for: page.albumSongs()).map(\.artworkURL)
+            page.albumSongs().map { page.menus.playbackTrack(for: $0) }.map(\.artworkURL)
                 == page.tracks.map { environment.paths.artworkCacheURL(for: $0.id) },
         )
 

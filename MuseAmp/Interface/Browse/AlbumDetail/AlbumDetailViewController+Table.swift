@@ -15,18 +15,11 @@ extension AlbumDetailViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let item = dataSource.itemIdentifier(for: indexPath),
               case let .track(id) = item,
-              let index = rowIndex(forItemID: id),
-              let selected = row(at: indexPath)
+              let index = rowIndex(forItemID: id)
         else { return }
-        // UI 7.3: what a tap does follows the row's mark.
-        switch trackMark(for: selected.row) {
-        case .downloading:
-            openDownloads()
-        case .failed:
-            environment.downloadManager.retryFailed(trackID: selected.row.songID)
-        case .none, .notDownloaded:
-            playTrack(at: index)
-        }
+        // UI 7.3: the host plays the song, or, without a file, retries a
+        // failed download, opens Downloads for one under way, or offers it.
+        playTrack(at: index)
     }
 
     func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -124,19 +117,16 @@ extension AlbumDetailViewController {
         }
     }
 
+    /// The host forwards the tap to the player, or offers the download.
     func playTrack(at index: Int) {
         guard tracks.indices.contains(index) else { return }
         let track = tracks[index]
-        guard let playbackTrack = downloadedPlaybackTrack(for: track) else {
-            presentDownloadTrackAlert(for: track)
-            return
-        }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await environment.playbackController.performPrimaryAction(
-                on: playbackTrack,
+            await menus.performPrimaryAction(
+                on: songRef(for: track),
+                as: playbackTrack(for: track),
                 in: { downloadedAlbumPlaybackTracks() },
-                source: .album(id: album.id),
             )
         }
     }
