@@ -609,6 +609,22 @@
         }
       }
     },
+    "Advanced" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Advanced"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高级"
+          }
+        }
+      }
+    },
     "Album" : {
       "localizations" : {
         "en" : {
@@ -1585,38 +1601,6 @@
         }
       }
     },
-    "Clear Play History" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear Play History"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除播放历史"
-          }
-        }
-      }
-    },
-    "Clear Play History?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear Play History?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要清除播放历史吗？"
-          }
-        }
-      }
-    },
     "Close Now Playing" : {
       "localizations" : {
         "en" : {
@@ -2237,6 +2221,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除配置"
+          }
+        }
+      }
+    },
+    "Delete Play History?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Play History?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确定要删除播放历史吗？"
           }
         }
       }
@@ -3105,6 +3105,22 @@
         }
       }
     },
+    "History" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史记录"
+          }
+        }
+      }
+    },
     "How Muse Amp handles server settings, local music files, transfers, and on-device data." : {
       "localizations" : {
         "en" : {
@@ -3517,6 +3533,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请保持两个 App 在前台运行。Apple TV 从此 iPhone 拉取播放列表，任一 App 离开前台都会中断传输。"
+          }
+        }
+      }
+    },
+    "Keep recent searches and show them on the Search screen. Stored only on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep recent searches and show them on the Search screen. Stored only on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留最近的搜索并显示在搜索页面，只保存在这台设备上。"
           }
         }
       }
@@ -4819,18 +4851,18 @@
         }
       }
     },
-    "Play History Cleared" : {
+    "Play History" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Play History Cleared"
+            "value" : "Play History"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "播放历史已清除"
+            "value" : "播放历史"
           }
         }
       }
@@ -4863,6 +4895,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放/暂停"
+          }
+        }
+      }
+    },
+    "Play and search history, logs, privacy policy, and licenses." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play and search history, logs, privacy policy, and licenses."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放和搜索历史、日志、隐私政策和开源许可证。"
           }
         }
       }
@@ -6143,6 +6191,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索"
+          }
+        }
+      }
+    },
+    "Search History" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索历史"
           }
         }
       }
@@ -7619,6 +7683,22 @@
         }
       }
     },
+    "The play history on this device is deleted, and new plays are not recorded while this is off. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The play history on this device is deleted, and new plays are not recorded while this is off. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将删除这台设备上的播放历史，关闭期间不会记录新的播放。此操作不可撤销。"
+          }
+        }
+      }
+    },
     "The playlist session metadata was invalid." : {
       "localizations" : {
         "en" : {
@@ -8211,22 +8291,6 @@
         }
       }
     },
-    "This removes your play history from this device, and Recently Played sorting goes back to the original order. This cannot be undone." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This removes your play history from this device, and Recently Played sorting goes back to the original order. This cannot be undone."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这会从这台设备移除播放历史，“最近播放”排序会回到原来的顺序。此操作不可撤销。"
-          }
-        }
-      }
-    },
     "This sender is using an incompatible transfer protocol version." : {
       "localizations" : {
         "en" : {
@@ -8431,6 +8495,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "传输中"
+          }
+        }
+      }
+    },
+    "Troubleshooting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troubleshooting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "故障排除"
           }
         }
       }

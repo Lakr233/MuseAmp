@@ -48,30 +48,6 @@ extension SettingsViewController {
         )
     }
 
-    func makeClearPlayHistoryObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "clock.arrow.circlepath",
-            title: "Clear Play History",
-            explain: "Used to sort by Recently Played. Stored only on this device.",
-            ephemeralAnnotation: .action { [weak self] _ in
-                self?.confirmClearPlayHistory()
-            },
-        )
-    }
-
-    func confirmClearPlayHistory() {
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Clear Play History?"),
-            message: String(localized: "This removes your play history from this device, and Recently Played sorting goes back to the original order. This cannot be undone."),
-            confirmTitle: String(localized: "Clear"),
-            confirmStyle: .destructive,
-        ) { [weak self] in
-            self?.environment.playHistoryStore.clear()
-            PlaybackFeedbackPresenter.presentPlayHistoryCleared()
-        }
-    }
-
     /// The text without its first heading, which the page shows as its title.
     static func aboutDocumentText(named resourceName: String) -> String {
         guard let url = Bundle.main.url(forResource: resourceName, withExtension: "md"),

@@ -17,16 +17,22 @@ nonisolated struct PlayHistoryEntry: Codable, Equatable, Sendable {
 /// Keeps when each song was last played, on this device only. The file lives
 /// next to the saved playback state, which is excluded from backups and is
 /// never part of a transfer.
+///
+/// Nothing is recorded while the Play History switch in Settings > Advanced
+/// is off; turning it off there also clears what was kept.
 @MainActor
 final class PlayHistoryStore {
     nonisolated static let qualifyingPlaySeconds: TimeInterval = 30
 
     let fileURL: URL
+    /// The preference behind the switch; tests pass a key of their own.
+    let enabledKey: String
     private let store: JSONFileStore<[PlayHistoryEntry]>
     private(set) var entries: [String: PlayHistoryEntry]
 
-    init(fileURL: URL) {
+    init(fileURL: URL, enabledKey: String = AppPreferences.playHistoryEnabledKey) {
         self.fileURL = fileURL
+        self.enabledKey = enabledKey
         let store = JSONFileStore<[PlayHistoryEntry]>(fileURL: fileURL)
         self.store = store
         let list = store.load(logOwner: Self.self) ?? []
@@ -37,6 +43,10 @@ final class PlayHistoryStore {
 
     var isEmpty: Bool {
         entries.isEmpty
+    }
+
+    var isRecordingEnabled: Bool {
+        AppPreferences.isHistoryEnabled(forKey: enabledKey)
     }
 
     /// A play counts once its listened time passes 30 seconds or reaches half
@@ -53,6 +63,10 @@ final class PlayHistoryStore {
 
     func recordPlay(trackID: String, albumID: String?, at date: Date = Date()) {
         guard !trackID.isEmpty else {
+            return
+        }
+        guard isRecordingEnabled else {
+            AppLog.verbose(self, "recordPlay skipped, play history is off")
             return
         }
         var entry = entries[trackID] ?? PlayHistoryEntry(

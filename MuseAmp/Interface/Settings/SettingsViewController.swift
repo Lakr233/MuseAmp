@@ -17,6 +17,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
     /// pushing from the page that is on screen.
     enum Page {
         case main
+        case advanced
     }
 
     let environment: AppEnvironment
@@ -41,6 +42,8 @@ final class SettingsViewController: SafeAreaStackScrollController {
         switch page {
         case .main:
             title = String(localized: "Settings")
+        case .advanced:
+            title = String(localized: "Advanced")
         }
     }
 
@@ -72,6 +75,11 @@ final class SettingsViewController: SafeAreaStackScrollController {
     override func setupContentViews() {
         super.setupContentViews()
 
+        if page == .advanced {
+            setupAdvancedContentViews()
+            return
+        }
+
         addSection(String(localized: "Server"), rows: [makeServerConfigurationView()])
 
         addSection(String(localized: "Transfer"), rows: [makeTransferObject().createView()])
@@ -84,16 +92,24 @@ final class SettingsViewController: SafeAreaStackScrollController {
         addSection(String(localized: "Tweaks"), rows: [
             makeLyricsAutoConvertChineseObject().createView(),
             makeCleanSongTitleObject().createView(),
-            makeClearPlayHistoryObject().createView(),
-            makeLogsObject().createView(),
+            makeAdvancedPageObject().createView(),
         ])
+
+        buildFooter()
+    }
+
+    func setupAdvancedContentViews() {
+        addSection(String(localized: "History"), rows: [
+            makePlayHistoryObject().createView(),
+            makeSearchHistoryObject().createView(),
+        ])
+
+        addSection(String(localized: "Troubleshooting"), rows: [makeLogsObject().createView()])
 
         addSection(String(localized: "About"), rows: [
             makePrivacyPolicyObject().createView(),
             makeOpenSourceLicensesObject().createView(),
         ])
-
-        buildFooter()
     }
 }
 

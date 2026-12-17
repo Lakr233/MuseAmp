@@ -22,6 +22,8 @@ enum AppPreferences {
     nonisolated static let subsonicPasswordKey = "wiki.qaq.museamp.settings.subsonic-password"
     nonisolated static let lyricsAutoConvertChineseKey = "wiki.qaq.museamp.settings.lyrics-auto-convert-chinese"
     nonisolated static let cleanSongTitleKey = "wiki.qaq.museamp.settings.clean-song-title"
+    nonisolated static let playHistoryEnabledKey = "wiki.qaq.museamp.settings.play-history-enabled"
+    nonisolated static let searchHistoryEnabledKey = "wiki.qaq.museamp.settings.search-history-enabled"
     nonisolated static let maxConcurrentDownloadsKey = "wiki.qaq.museamp.settings.max-concurrent-downloads"
     nonisolated static let libraryAlbumSortOptionKey = "wiki.qaq.museamp.sort.library-albums"
     nonisolated static let songsSortOptionKey = "wiki.qaq.museamp.sort.songs"
@@ -54,6 +56,12 @@ enum AppPreferences {
 
     nonisolated static var isCleanSongTitleEnabled: Bool {
         preferenceValue(forKey: cleanSongTitleKey, defaultValue: false)
+    }
+
+    /// The Play History and Search History switches in Settings > Advanced
+    /// start on. Stores read them by key, so a test can use a key of its own.
+    nonisolated static func isHistoryEnabled(forKey key: String) -> Bool {
+        preferenceValue(forKey: key, defaultValue: true)
     }
 
     nonisolated static var maxConcurrentDownloads: Int {
