@@ -19,19 +19,16 @@ extension MenuCatalogue {
                 facts.songs(of: request.subject).isEmpty ? .hidden : .shown
             },
             choices: { facts, request in
-                let trackIDs = Set(facts.songs(of: request.subject).map(\.trackID))
-                // Every playlist but the one on screen (B3). One that holds
-                // every chosen song already is shown, disabled, as Added.
+                // Every playlist but the one on screen (B3). A playlist that
+                // holds the song already takes another copy (owner's call:
+                // duplicates are allowed), so none is greyed out.
                 let playlists = facts.playlists
                     .filter { $0.id != request.place.playlistID }
                     .map { playlist in
-                        let holdsAll = !trackIDs.isEmpty && trackIDs.isSubset(of: playlist.heldTrackIDs)
-                        return MenuChoice(
+                        MenuChoice(
                             title: playlist.name,
-                            subtitle: holdsAll ? String(localized: "Added") : nil,
                             symbol: "music.note.list",
                             argument: .playlist(playlist.id),
-                            isDisabled: holdsAll,
                         )
                     }
                 let newPlaylist = MenuCatalogue.action(.newPlaylist)

@@ -9,7 +9,7 @@ Run builds, tests, formatting, and checks through the top-level `Makefile` rathe
 
 ## Menus
 
-Context menus, page "…" buttons, swipe actions and VoiceOver actions are built by `MenuHost` (`MuseAmp/Backend/Menus/`). Screens on the lint allowlists below still build their own until they move:
+`MenuHost` (`MuseAmp/Backend/Menus/`) is the target for every context menu, page "…" button, swipe action and VoiceOver action. Screens move to it one group at a time, song menus first; until a screen has moved it still builds its own menus and sits on the lint allowlists below. Any new or changed menu goes through the host:
 
 - A screen owns one `MenuHost` for its `MenuPlace` and asks it for a subject's menu (`menus.contextMenu(.song(SongRef(row)))`, `menus.pageButton(.album(album))`, `menus.trailingSwipe(...)`); it never builds `UIMenu`/`UIAction` lists itself.
 - Actions are declared once in the catalogue (`MenuCatalogue+<Group>.swift`): title, symbol, red or not, when they show and the confirmation. Each subject's order is in `MenuLayout`. Red actions come last and ask first, except Remove from Queue and Cancel Download.

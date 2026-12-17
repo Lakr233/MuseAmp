@@ -609,22 +609,6 @@
         }
       }
     },
-    "Added" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Added"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已添加"
-          }
-        }
-      }
-    },
     "Added to play next" : {
       "localizations" : {
         "en" : {

@@ -263,12 +263,67 @@ struct LiveMenuFactsTests {
         #expect(facts.downloadedTrackIDs == ["1440000001"])
         #expect(facts.repairableTrackIDs == ["1440000001"])
         #expect(facts.likedTrackIDs == ["1440000001"])
-        #expect(facts.playlists.first { $0.id == mix.id }?.heldTrackIDs == ["1440000001"])
+        #expect(facts.playlists.contains { $0.id == mix.id && $0.name == "Mix" })
         #expect(facts.playlists.contains { $0.isLiked && $0.id == Playlist.likedSongsPlaylistID })
 
         let elsewhere = source.quickFacts(for: MenuRequest(subject: .song(MenuFixtures.skyfall), place: place))
         #expect(elsewhere.downloadedTrackIDs.isEmpty)
         #expect(elsewhere.likedTrackIDs.isEmpty)
+    }
+
+    @Test
+    func `adding a song a playlist holds already adds another copy`() throws {
+        let environment = TestLibrarySandbox().makeEnvironment()
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.search))
+        let mix = environment.playlistStore.createPlaylist(name: "Mix")
+
+        host.addToPlaylist([MenuFixtures.hello], playlistID: mix.id)
+        host.addToPlaylist([MenuFixtures.hello], playlistID: mix.id)
+
+        let songs = try #require(environment.playlistStore.playlist(for: mix.id)?.songs)
+        #expect(songs.map(\.trackID) == ["t1", "t1"])
+        #expect(Set(songs.map(\.entryID)).count == 2)
+        #expect(songs.allSatisfy { $0.albumID == "al1" })
+    }
+}
+
+/// M1: the album page's menus know which album they are on, even when
+/// the page opened from a song alone and learned the album ID later.
+@Suite(.serialized)
+@MainActor
+struct AlbumPageMenuPlaceTests {
+    @Test
+    func `the album page's place follows the resolved album`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let database = try sandbox.makeDatabase { url in
+            AudioFileInspection(
+                metadata: ImportedTrackMetadata(
+                    trackID: url.deletingPathExtension().lastPathComponent,
+                    albumID: "album-1",
+                    title: "",
+                    artistName: "",
+                    albumTitle: "",
+                    sourceKind: .unknown,
+                ),
+                embeddedArtwork: nil,
+            )
+        }
+        let environment = AppEnvironment(databaseManager: database.databaseManager)
+        try await sandbox.ingestTrack(
+            makeMockTrack(trackID: "so-1", relativePath: "Artist/Album/so-1.m4a", title: "One"),
+            into: environment.libraryDatabase,
+        )
+
+        let page = AlbumDetailViewController(
+            reference: AlbumReference(albumID: nil, songID: "so-1", title: "Album", artistName: "Artist"),
+            environment: environment,
+        )
+        page.loadViewIfNeeded()
+        await waitUntil("the page shows the song") { page.tracks.map(\.id) == ["so-1"] }
+
+        #expect(page.menus.place == MenuPlace(.album(id: "album-1")))
+        #expect(page.menus.playbackSource == .album(id: "album-1"))
+        withExtendedLifetime(sandbox) {}
     }
 }
 

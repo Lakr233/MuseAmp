@@ -21,11 +21,12 @@ nonisolated enum MenuFixtures {
     static let mixID = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
     static let roadTripID = UUID(uuidString: "00000000-0000-0000-0000-00000000000B")!
 
-    /// Liked Songs, Mix (empty) and Road Trip (holds Hello).
+    /// Liked Songs, Mix and Road Trip. Whether one holds a song already
+    /// changes nothing: adding it again adds another copy.
     static let playlists = [
         MenuPlaylistFact(id: likedID, name: "Liked Songs", isLiked: true),
         MenuPlaylistFact(id: mixID, name: "Mix"),
-        MenuPlaylistFact(id: roadTripID, name: "Road Trip", heldTrackIDs: ["t1"]),
+        MenuPlaylistFact(id: roadTripID, name: "Road Trip"),
     ]
 
     /// Facts for `hello` and `skyfall`. Credits are loaded only when given.

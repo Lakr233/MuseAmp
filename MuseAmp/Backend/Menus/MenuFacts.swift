@@ -38,14 +38,11 @@ nonisolated struct MenuPlaylistFact: Hashable, Sendable {
     var id: UUID
     var name: String
     var isLiked: Bool
-    /// Which of the subject's songs this playlist already holds.
-    var heldTrackIDs: Set<String>
 
-    init(id: UUID, name: String, isLiked: Bool = false, heldTrackIDs: Set<String> = []) {
+    init(id: UUID, name: String, isLiked: Bool = false) {
         self.id = id
         self.name = name
         self.isLiked = isLiked
-        self.heldTrackIDs = heldTrackIDs
     }
 }
 
@@ -180,7 +177,6 @@ final class LiveMenuFactsSource: MenuFactsSource {
                 id: playlist.id,
                 name: playlist.name,
                 isLiked: playlist.id == Playlist.likedSongsPlaylistID,
-                heldTrackIDs: trackIDs.isEmpty ? [] : trackIDs.intersection(playlist.songs.map(\.trackID)),
             )
         }
 

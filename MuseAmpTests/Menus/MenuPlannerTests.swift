@@ -81,7 +81,7 @@ struct MenuPlannerTests {
         [Remove from Playlist!⚠|Delete from Library!⚠]
         """)
         #expect(plan.outline(expandingSubmenus: true).contains(
-            "Add to Playlist >{[Liked Songs|Road Trip {Added}⊘] [New Playlist…]}",
+            "Add to Playlist >{[Liked Songs|Road Trip] [New Playlist…]}",
         ))
     }
 
@@ -288,7 +288,7 @@ struct MenuAvailabilityTests {
     }
 
     @Test
-    func `a playlist holding every chosen song is shown as Added`() {
+    func `a playlist that already holds the song stays enabled and adds another copy`() async {
         let plan = MenuFixtures.plan(hello, at: .songs(artistKey: nil))
         let picks = plan.sections.flatMap(\.self).compactMap { node -> [MenuPlanItem]? in
             guard case let .submenu(submenu) = node, submenu.action == .addToPlaylist else {
@@ -297,9 +297,25 @@ struct MenuAvailabilityTests {
             return submenu.sections.flatMap(\.self)
         }.flatMap(\.self)
         #expect(picks.map(\.title) == ["Liked Songs", "Mix", "Road Trip", String(localized: "New Playlist…")])
-        #expect(picks.map(\.isDisabled) == [false, false, true, false])
+        #expect(picks.allSatisfy { !$0.isDisabled && $0.subtitle == nil })
         #expect(picks.last?.action == .newPlaylist)
         #expect(picks.first?.argument == .playlist(MenuFixtures.likedID))
+
+        // Picking Road Trip, which holds Hello already, adds it again.
+        let roadTrip = picks.first { $0.argument == .playlist(MenuFixtures.roadTripID) }
+        let performer = RecordingMenuPerformer()
+        if let roadTrip {
+            await MenuCatalogue.action(roadTrip.action).perform(MenuInvocation(
+                action: roadTrip.action,
+                subject: hello,
+                place: MenuPlace(.songs(artistKey: nil)),
+                argument: roadTrip.argument,
+                facts: MenuFixtures.facts(),
+                playContext: [],
+                performer: performer,
+            ))
+        }
+        #expect(performer.calls == ["addToPlaylist t1 \(MenuFixtures.roadTripID.uuidString)"])
     }
 
     @Test

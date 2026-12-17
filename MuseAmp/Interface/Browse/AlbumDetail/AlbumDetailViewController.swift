@@ -66,7 +66,13 @@ class AlbumDetailViewController: CatalogPageViewController {
     private var cancellables: Set<AnyCancellable> = []
 
     var dataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem>!
-    lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.album(id: album.id)))
+    lazy var menus = MenuHost(environment: environment, viewController: self, place: menuPlace)
+
+    /// The album the menus leave out of Go to Album. A page opened from a
+    /// song alone learns its album ID later, so `apply` sets it again.
+    var menuPlace: MenuPlace {
+        MenuPlace(.album(id: album.id.nilIfEmpty ?? reference.albumID ?? ""))
+    }
 
     init(reference: AlbumReference, environment: AppEnvironment) {
         self.reference = reference
@@ -228,6 +234,7 @@ class AlbumDetailViewController: CatalogPageViewController {
         }
         album = Self.catalogAlbum(for: state.album, environment: environment)
         title = album.attributes.name
+        menus.place = menuPlace
         refreshNavBarMenu()
         let changedDownloads = updateDownloadTasks(from: environment.downloadManager.tasksPublisher.value)
         updatePullToRefresh(
