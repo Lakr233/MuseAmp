@@ -8,8 +8,11 @@
 import Foundation
 import MuseAmpDatabaseKit
 
-/// The download requests for a playlist's or an album's songs: what the
-/// playlist page submits, and what the download App Intents submit.
+/// The download requests the download App Intents submit for a playlist's
+/// or an album's songs. The pages build theirs through `MenuHost`
+/// (`downloadAll`), which signs covers from the cover art ID and skips a
+/// song whose album the server cannot name; the playlist requests here
+/// still use the stored cover and "unknown" (a follow-up).
 enum SongDownloadRequests {
     /// One request per playlist song. A song whose album is not known asks
     /// the server for it; without an answer it keeps what the playlist
