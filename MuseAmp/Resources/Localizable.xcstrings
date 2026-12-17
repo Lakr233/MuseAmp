@@ -4931,6 +4931,22 @@
         }
       }
     },
+    "Play or Pause" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play or Pause"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放或暂停"
+          }
+        }
+      }
+    },
     "Playback Progress" : {
       "localizations" : {
         "en" : {
@@ -5103,6 +5119,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "歌单"
+          }
+        }
+      }
+    },
+    "Plays or pauses the current song." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays or pauses the current song."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放或暂停当前歌曲。"
           }
         }
       }

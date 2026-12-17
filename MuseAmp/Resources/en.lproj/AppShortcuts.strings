@@ -1,0 +1,4 @@
+/* App Shortcut phrases. iOS 16 is still a deployment target, so these use
+   AppShortcuts.strings: AppShortcuts.xcstrings needs iOS 17 as the minimum. */
+
+"Play or pause ${applicationName}" = "Play or pause ${applicationName}";
