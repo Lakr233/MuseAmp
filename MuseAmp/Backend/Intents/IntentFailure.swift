@@ -21,6 +21,12 @@ nonisolated enum IntentFailure: Error, Equatable, CustomLocalizedStringResourceC
     case likedSongsUnavailable
     case songNotAdded
     case songNotFound
+    case serverNotConfigured
+    case offline
+    /// The server did not answer, so the album's songs are not known.
+    case serverUnreachable
+    /// Every song is downloaded or already in Downloads.
+    case nothingToDownload
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -44,6 +50,14 @@ nonisolated enum IntentFailure: Error, Equatable, CustomLocalizedStringResourceC
             "The song could not be added."
         case .songNotFound:
             "This song is no longer in your library."
+        case .serverNotConfigured:
+            "No server is connected."
+        case .offline:
+            "You're offline."
+        case .serverUnreachable:
+            "The server could not be reached."
+        case .nothingToDownload:
+            "Every song here is downloaded or downloading."
         }
     }
 }

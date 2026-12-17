@@ -401,6 +401,22 @@
         }
       }
     },
+    "%lld songs will download on Wi-Fi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld songs will download on Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 首歌曲将在连接 Wi-Fi 后下载"
+          }
+        }
+      }
+    },
     "%lld tracks queued" : {
       "localizations" : {
         "en" : {
@@ -2609,6 +2625,38 @@
         }
       }
     },
+    "Download ${album}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download ${album}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载${album}"
+          }
+        }
+      }
+    },
+    "Download ${playlist}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download ${playlist}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载${playlist}"
+          }
+        }
+      }
+    },
     "Download %lld More" : {
       "localizations" : {
         "en" : {
@@ -2621,6 +2669,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载其余 %lld 首"
+          }
+        }
+      }
+    },
+    "Download Album" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载专辑"
           }
         }
       }
@@ -2669,6 +2733,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即下载（使用蜂窝网络）"
+          }
+        }
+      }
+    },
+    "Download Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载歌单"
           }
         }
       }
@@ -2753,6 +2833,22 @@
         }
       }
     },
+    "Downloading %lld songs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading %lld songs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始下载 %lld 首"
+          }
+        }
+      }
+    },
     "Downloading..." : {
       "localizations" : {
         "en" : {
@@ -2781,6 +2877,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载"
+          }
+        }
+      }
+    },
+    "Downloads the songs of a playlist that are not on this device yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads the songs of a playlist that are not on this device yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载歌单里还不在这台设备上的歌曲。"
+          }
+        }
+      }
+    },
+    "Downloads the songs of an album that are not on this device yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads the songs of an album that are not on this device yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载专辑里还不在这台设备上的歌曲。"
           }
         }
       }
@@ -2941,6 +3069,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "错误"
+          }
+        }
+      }
+    },
+    "Every song here is downloaded or downloading." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every song here is downloaded or downloading."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里的歌曲都已下载或正在下载。"
           }
         }
       }
@@ -4559,6 +4703,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所选设备没有可用的可达地址。"
+          }
+        }
+      }
+    },
+    "No server is connected." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No server is connected."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未连接服务器。"
           }
         }
       }
@@ -8627,6 +8787,22 @@
         }
       }
     },
+    "The server could not be reached." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server could not be reached."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务器。"
+          }
+        }
+      }
+    },
     "The song could not be added." : {
       "localizations" : {
         "en" : {
@@ -9839,6 +10015,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前未联网"
+          }
+        }
+      }
+    },
+    "You're offline." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're offline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前未联网。"
           }
         }
       }
