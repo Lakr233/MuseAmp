@@ -143,7 +143,6 @@ class AlbumDetailViewController: CatalogPageViewController {
 
     func refreshDownloadStateUI() {
         refreshDownloadMarks()
-        refreshNavBarMenu()
         refreshLocalStorageSize()
     }
 
@@ -243,7 +242,6 @@ class AlbumDetailViewController: CatalogPageViewController {
         album = Self.catalogAlbum(for: state.album, environment: environment)
         title = album.attributes.name
         menus.place = menuPlace
-        refreshNavBarMenu()
         let changedDownloads = updateDownloadTasks(from: environment.downloadManager.tasksPublisher.value)
         updatePullToRefresh(
             canRefresh: !state.album.reference.isLocalOnly
@@ -315,16 +313,7 @@ class AlbumDetailViewController: CatalogPageViewController {
     // MARK: - Nav Bar
 
     private func configureNavBar() {
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis.circle"),
-            menu: buildAddMenu(),
-        )
-        navigationItem.rightBarButtonItem?.isEnabled = !tracks.isEmpty
-    }
-
-    func refreshNavBarMenu() {
-        navigationItem.rightBarButtonItem?.menu = buildAddMenu()
-        navigationItem.rightBarButtonItem?.isEnabled = !tracks.isEmpty
+        navigationItem.rightBarButtonItem = makePageButton()
     }
 
     // MARK: - Table View
@@ -401,9 +390,9 @@ class AlbumDetailViewController: CatalogPageViewController {
     private func handleHeaderButton(_ id: String) {
         switch id {
         case "play":
-            playAlbum()
+            playFromHeader(shuffle: false)
         case "shuffle":
-            playAlbum(shuffle: true)
+            playFromHeader(shuffle: true)
         case "download":
             saveToLibrary()
         case "downloads":

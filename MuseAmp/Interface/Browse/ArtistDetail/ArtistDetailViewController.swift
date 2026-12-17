@@ -41,11 +41,6 @@ final class ArtistDetailViewController: CatalogPageViewController {
 
     private(set) var artist: ResolvedArtist
     private(set) var songsByID: [String: LibrarySongRow] = [:]
-    /// The artist's whole library queue (newest album first), for Play,
-    /// Shuffle and the menus. Read off the main thread when the songs
-    /// change.
-    var playbackRows: [LibrarySongRow] = []
-    private var playbackRowsToken = 0
     private var shownHeader: MediaHeaderContent?
     private var hasAppliedInitialData = false
     private var cancellables: Set<AnyCancellable> = []
@@ -68,9 +63,9 @@ final class ArtistDetailViewController: CatalogPageViewController {
         view.accessibilityIdentifier = "detail.artist"
         title = artist.displayName
         navigationItem.largeTitleDisplayMode = .never
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis.circle"),
-            menu: buildNavigationMenu(),
+        navigationItem.rightBarButtonItem = menus.pageButton(
+            .artist(reference),
+            subject: { [weak self] in self.map { .artist($0.artist.reference) } },
         )
 
         configureTableView()
@@ -98,10 +93,6 @@ final class ArtistDetailViewController: CatalogPageViewController {
         }
     }
 
-    override func libraryDidSync() {
-        refreshPlaybackRows()
-    }
-
     // MARK: - State
 
     private func apply(_ state: ArtistPageModel.State) {
@@ -109,16 +100,12 @@ final class ArtistDetailViewController: CatalogPageViewController {
         artist = state.artist
         songsByID = Dictionary(state.artist.songs.map { ($0.trackID, $0) }, uniquingKeysWith: { first, _ in first })
         title = artist.displayName
-        navigationItem.rightBarButtonItem?.menu = buildNavigationMenu()
         // While a server could know the artist.
         updatePullToRefresh(
             canRefresh: state.artist.kind == .artist
                 && !state.artist.reference.key.isEmpty
                 && state.artist.availability != .notConfigured,
         )
-        if previous.songCount != artist.songCount || previous.isInLibrary != artist.isInLibrary || playbackRowsToken == 0 {
-            refreshPlaybackRows()
-        }
 
         guard dataSource != nil else {
             return
@@ -234,9 +221,9 @@ final class ArtistDetailViewController: CatalogPageViewController {
     private func handleHeaderButton(_ id: String) {
         switch id {
         case "play":
-            playArtist(shuffle: false)
+            menus.performFirstOffered([.play], on: .artist(artist.reference))
         case "shuffle":
-            playArtist(shuffle: true)
+            menus.performFirstOffered([.shuffle], on: .artist(artist.reference))
         default:
             break
         }
@@ -405,30 +392,6 @@ final class ArtistDetailViewController: CatalogPageViewController {
             serverID: artist.serverArtistIDs.first,
         ))
         navigationController?.pushViewController(songs, animated: true)
-    }
-
-    /// Fills `playbackRows` off the main thread; a newer read wins.
-    func refreshPlaybackRows() {
-        playbackRowsToken += 1
-        let token = playbackRowsToken
-        let key = reference.key
-        guard !key.isEmpty || artist.isInLibrary else {
-            playbackRows = []
-            return
-        }
-        let databaseManager = environment.databaseManager
-        Task { [weak self] in
-            let rows: [LibrarySongRow]
-            do {
-                rows = try await databaseManager.read { try $0.artistPlaybackQueue(key: key) }
-            } catch {
-                AppLog.error("ArtistDetailViewController", "artistPlaybackQueue failed error=\(error)")
-                return
-            }
-            guard let self, token == playbackRowsToken else { return }
-            playbackRows = rows
-            navigationItem.rightBarButtonItem?.menu = buildNavigationMenu()
-        }
     }
 }
 

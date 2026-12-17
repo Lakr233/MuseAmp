@@ -73,7 +73,7 @@ struct AlbumPagePlaybackArtworkTests {
         )
 
         // Save as Playlist, read back from the database.
-        page.saveAlbumAsPlaylist()
+        page.menus.saveAsPlaylist(page.albumSongs(), name: page.album.attributes.name)
         let saved = try #require(
             PlaylistStore(database: environment.libraryDatabase).playlists.first { $0.name == page.album.attributes.name },
         )
