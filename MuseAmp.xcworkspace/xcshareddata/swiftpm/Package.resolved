@@ -1,22 +1,13 @@
 {
-  "originHash" : "4e06b1a1aced18f059240ca9de72dbd90fb4ca7cdd71587adaee8488e2f28f38",
+  "originHash" : "b759ff77f8051b52a140d0be24c68acd5bff486359c3c4cd46bf1a88eabd2445",
   "pins" : [
     {
       "identity" : "colorfulx",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/ColorfulX",
       "state" : {
-        "revision" : "2f933d3c6be349c5c36084fb644f46988ba1f401",
-        "version" : "6.1.1"
-      }
-    },
-    {
-      "identity" : "colorvector",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Lakr233/ColorVector.git",
-      "state" : {
-        "revision" : "0cd0169f1487d7371ee3fd7fe93f1e918fd93d00",
-        "version" : "1.0.5"
+        "revision" : "5f3af64f6bd3f4cf1e48d4ae988c24741b9dd8ad",
+        "version" : "7.0.0"
       }
     },
     {
@@ -24,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/ConfigurableKit",
       "state" : {
-        "revision" : "e0cfe2c5b75b1d8cf60255433c9e50be52b484c0",
-        "version" : "4.2.0"
+        "revision" : "d96d318c2bd68c4f3541ac972e410c41e452767d",
+        "version" : "4.2.2"
       }
     },
     {
@@ -42,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/DisplayLink.git",
       "state" : {
-        "revision" : "41bea2661e04bebcb1c4f15fc0b6197850100fdd",
-        "version" : "3.0.1"
+        "revision" : "dbe72cc026bed8996c3a0c01f1ad12720770afbd",
+        "version" : "3.0.2"
       }
     },
     {
@@ -60,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/DenDmitriev/DominantColors",
       "state" : {
-        "revision" : "a05327d36092c47e9ddc77ce565eb35a5b4a4a6e",
-        "version" : "1.2.2"
+        "revision" : "38999cf2f1aedc33e932ba0729fe441e250d7d8d",
+        "version" : "1.3.0"
       }
     },
     {
@@ -69,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/onevcat/Kingfisher.git",
       "state" : {
-        "revision" : "8648fe649c5d62be38721110f835821906e9242a",
-        "version" : "8.13.0"
+        "revision" : "46e639b1ad2e1ae04ed546aded9193994bc33eae",
+        "version" : "8.17.1"
       }
     },
     {
@@ -96,8 +87,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SnapKit/SnapKit.git",
       "state" : {
-        "revision" : "2842e6e84e82eb9a8dac0100ca90d9444b0307f4",
-        "version" : "5.7.1"
+        "revision" : "e27a338a03a5f388de759da63f9baf7988ed9e00",
+        "version" : "6.0.0"
       }
     },
     {
@@ -114,8 +105,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/SpringInterpolation.git",
       "state" : {
-        "revision" : "cdb556516daa9b43c16aae9436dd39e19ff930fd",
-        "version" : "1.4.0"
+        "revision" : "2f3f600248a2610d99123e036ae42bf0f1bb4b7f",
+        "version" : "3.0.2"
       }
     },
     {
@@ -123,8 +114,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections",
       "state" : {
-        "revision" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
-        "version" : "1.7.1"
+        "revision" : "c423e344e9d88520855da70b8e51c38624895e8b",
+        "version" : "1.7.8"
       }
     },
     {
@@ -150,8 +141,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/wcdb-spm-prebuilt",
       "state" : {
-        "revision" : "619a4ce1b5b3b59b14832ec5bbe414d542703469",
-        "version" : "2.1.16"
+        "revision" : "1d6f5c5389bfb86d08976b69d1eb3d7ef4672f53",
+        "version" : "2.1.26102501"
       }
     }
   ],
