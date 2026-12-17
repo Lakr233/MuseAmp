@@ -1,6 +1,7 @@
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
+import os
 import SubsonicClientKit
 import Testing
 import UIKit
@@ -440,18 +441,45 @@ struct LiveMenuFactsTests {
         #expect(notDownloaded.repairableTrackIDs.isEmpty)
     }
 
+    /// review-p3 H2: a list goes into Liked Songs in one write, one
+    /// notification, skipping what is liked already.
     @Test
-    func `picking Liked Songs likes each song once`() throws {
-        let environment = TestLibrarySandbox().makeEnvironment()
+    func `picking Liked Songs likes fifty songs in one write, each once`() throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let store = environment.playlistStore
         let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.search))
-        #expect(environment.playbackController.toggleLiked(MenuFixtures.hello) == .liked)
+        let songs = (1 ... 50).map { index in
+            var song = MenuFixtures.hello
+            song.trackID = "batch-\(index)"
+            song.title = "Song \(index)"
+            return song
+        }
+        #expect(environment.playbackController.toggleLiked(songs[0]) == .liked)
+        #expect(environment.playbackController.toggleLiked(songs[7]) == .liked)
+        let notifications = OSAllocatedUnfairLock(initialState: 0)
+        let observer = NotificationCenter.default.addObserver(
+            forName: .playlistsDidChange,
+            object: store,
+            queue: nil,
+        ) { _ in
+            notifications.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
 
-        host.addToPlaylist([MenuFixtures.hello, MenuFixtures.skyfall], playlistID: Playlist.likedSongsPlaylistID)
-        host.addToPlaylist([MenuFixtures.skyfall], playlistID: Playlist.likedSongsPlaylistID)
+        // A repeat within the list is liked once too.
+        host.addToPlaylist(songs + [songs[20]], playlistID: Playlist.likedSongsPlaylistID)
 
-        let liked = try #require(environment.playlistStore.likedSongsPlaylist()?.songs)
-        #expect(liked.map(\.trackID).sorted() == ["t1", "t2"])
-        #expect(environment.playlistStore.isLiked(trackID: "t2"))
+        #expect(notifications.withLock { $0 } == 1)
+        let liked = try #require(store.likedSongsPlaylist()?.songs).map(\.trackID)
+        #expect(liked.count == 50)
+        #expect(Set(liked) == Set(songs.map(\.trackID)))
+        #expect(store.isLiked(trackID: "batch-50"))
+
+        // All liked already: nothing is written or announced.
+        host.addToPlaylist(Array(songs.prefix(10)), playlistID: Playlist.likedSongsPlaylistID)
+        #expect(notifications.withLock { $0 } == 1)
+        #expect(store.likedSongsPlaylist()?.songs.count == 50)
     }
 
     @Test

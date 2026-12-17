@@ -484,6 +484,17 @@ final class PlaybackController {
         return result
     }
 
+    /// Likes these entries in one write and refreshes the snapshot once;
+    /// see `PlaylistStore.like(_:)`. Returns the entries liked now.
+    @discardableResult
+    func like(entries: [PlaylistEntry]) -> [PlaylistEntry]? {
+        let liked = playlistStore.like(entries)
+        if liked?.isEmpty != true {
+            refreshSnapshot(persistState: true)
+        }
+        return liked
+    }
+
     @discardableResult
     func toggleLikedCurrentTrack() -> LikedToggleResult {
         guard let track = latestSnapshot.currentTrack else {

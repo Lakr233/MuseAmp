@@ -354,6 +354,27 @@ final class PlaylistStore {
         return .liked
     }
 
+    /// Likes these songs in one write: one `addSongs`, one reload, one
+    /// notification however many there are. Songs liked already, and
+    /// repeats within the list, are left out, so a song is never liked
+    /// twice. Returns the entries liked now, empty when there was nothing
+    /// to like, or nil when Liked Songs could not be made or written.
+    @discardableResult
+    func like(_ entries: [PlaylistEntry]) -> [PlaylistEntry]? {
+        guard !entries.isEmpty else {
+            return []
+        }
+        guard let likedPlaylist = ensureLikedSongsPlaylist() else {
+            return nil
+        }
+        var known = Set(likedPlaylist.songs.map(\.trackID))
+        let fresh = entries.filter { known.insert($0.trackID).inserted }
+        guard !fresh.isEmpty else {
+            return []
+        }
+        return addSongs(fresh, to: likedPlaylist.id) ? fresh : nil
+    }
+
     func reload() {
         do {
             playlists = try databaseManager.fetchPlaylists()

@@ -57,6 +57,35 @@ struct PlaylistStoreTests {
         #expect(reread?.songs.allSatisfy { $0.albumID == "al1" } == true)
     }
 
+    /// review-p3 H2: liking a list is one write and one notification; songs
+    /// liked already and repeats are left out.
+    @Test
+    func `Liking a list writes once and skips songs liked already`() throws {
+        let (sandbox, store) = try makeTempStore()
+        let entries = (1 ... 50).map { PlaylistEntry(trackID: "t\($0)", title: "Song \($0)", artistName: "Adele") }
+        #expect(store.toggleLiked(entries[3]) == .liked)
+        let notifications = OSAllocatedUnfairLock(initialState: 0)
+        let observer = NotificationCenter.default.addObserver(
+            forName: .playlistsDidChange,
+            object: store,
+            queue: nil,
+        ) { _ in
+            notifications.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let liked = try #require(store.like(entries + [entries[9]]))
+
+        #expect(notifications.withLock { $0 } == 1)
+        #expect(liked.count == 49)
+        #expect(!liked.contains { $0.trackID == "t4" })
+        #expect(store.likedSongsPlaylist()?.songs.count == 50)
+        #expect(store.like(Array(entries.prefix(5))) == [])
+        #expect(store.like([]) == [])
+        #expect(notifications.withLock { $0 } == 1)
+        withExtendedLifetime(sandbox) {}
+    }
+
     @Test
     func `Delete playlist removes from store`() throws {
         let (_, store) = try makeTempStore()

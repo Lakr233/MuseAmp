@@ -135,4 +135,14 @@ extension PlaybackController {
     func toggleLiked(_ song: SongRef) -> LikedToggleResult {
         toggleLiked(entry: song.playlistEntry)
     }
+
+    /// Likes the songs not liked yet in one write and returns them, once
+    /// each, or nil when Liked Songs could not be written.
+    func like(_ songs: [SongRef]) -> [SongRef]? {
+        guard let liked = like(entries: songs.map(\.playlistEntry)) else {
+            return nil
+        }
+        var likedIDs = Set(liked.map(\.trackID))
+        return songs.filter { likedIDs.remove($0.trackID) != nil }
+    }
 }

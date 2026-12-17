@@ -193,10 +193,12 @@ extension MenuHost: MenuPerforming {
             PlaylistFeedbackPresenter.presentAdded(songs, to: playlist.name)
             return
         }
-        // The toast names only the songs that were not liked yet (L7).
-        let newlyLiked = songs.filter { !store.isLiked(trackID: $0.trackID) }
-        for song in newlyLiked {
-            playbackController.toggleLiked(song)
+        // One write for the whole list (review-p3 H2). The toast names only
+        // the songs that were not liked yet (L7).
+        guard let newlyLiked = playbackController.like(songs) else {
+            AppLog.warning(self, "addToPlaylist failed to like count=\(songs.count)")
+            PlaylistFeedbackPresenter.presentFailure()
+            return
         }
         guard !newlyLiked.isEmpty else {
             PlaylistFeedbackPresenter.presentAlreadyLiked(songs)
