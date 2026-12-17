@@ -20,8 +20,7 @@ extension SongLibraryViewController {
     /// Delete from Library, which asks first: the row slides back while
     /// the alert shows.
     func buildTrailingSwipeActions(for item: LibraryListItem) -> UISwipeActionsConfiguration? {
-        guard !isEditing,
-              case let .primary(id) = item,
+        guard case let .primary(id) = item,
               let album = albumsByID[id]
         else { return nil }
         return menus.trailingSwipe(.album(AlbumRef(album)))
@@ -34,15 +33,6 @@ extension SongLibraryViewController {
 
     func openAlbum(_ album: AlbumGroup) {
         menus.navigator.open(.album(AlbumReference(album: album)))
-    }
-
-    func playbackTracksForVisibleList() -> [PlaybackTrack] {
-        albums.flatMap(playbackTracks(for:))
-    }
-
-    func playbackTracks(for album: AlbumGroup) -> [PlaybackTrack] {
-        localTracks(inAlbumID: album.albumID, context: "playbackTracks")
-            .map { $0.playbackTrack(paths: environment.paths) }
     }
 
     func albumSubtitle(for album: AlbumGroup) -> String {

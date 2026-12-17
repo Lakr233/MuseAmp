@@ -431,6 +431,12 @@ final class MenuHost {
             .swipeConfiguration(for: MenuPlanner.swipeItem(request, facts: facts))
     }
 
+    /// A row with no swipe. An empty configuration, not nil: nil lets the
+    /// system offer its own Delete on a row that can be edited (§8.5).
+    static var noSwipe: UISwipeActionsConfiguration {
+        UISwipeActionsConfiguration(actions: [])
+    }
+
     func accessibilityActions(
         _ subject: MenuSubject,
         playContext: (@MainActor () -> [SongRef])? = nil,

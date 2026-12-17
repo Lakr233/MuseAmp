@@ -66,91 +66,24 @@ enum CreatePlaylistAlertPresenter {
     }
 }
 
-// MARK: - Menu Builders
+// MARK: - Sort options
 
-nonisolated protocol LibrarySortOptionDisplayable: CaseIterable, Equatable {
+nonisolated protocol LibrarySortOptionDisplayable: CaseIterable, Equatable, RawRepresentable where RawValue == String {
     var title: String { get }
     var imageName: String { get }
 }
 
-enum SelectionEditingMenuBuilder {
-    static func build(
-        hasSelection: Bool,
-        emptyMenu: () -> UIMenu,
-        availablePlaylists: [Playlist],
-        playlistMenuProvider: AddToPlaylistMenuProvider,
-        selectedEntries: @escaping () -> [PlaylistEntry],
-        onCreatePlaylist: @escaping () -> Void,
-        onExport: (() -> Void)? = nil,
-        copyActions: [UIAction] = [],
-        onDelete: @escaping () -> Void,
-    ) -> UIMenu {
-        guard hasSelection else { return emptyMenu() }
-
-        var elements: [UIMenuElement] = []
-        if !availablePlaylists.isEmpty {
-            elements.append(playlistMenuProvider.menu(
-                songsProvider: selectedEntries,
-                playlistsProvider: { availablePlaylists },
-                title: String(localized: "Add to Playlist"),
-                allowsCreatingPlaylist: false,
-            ))
-        }
-        elements.append(UIAction(
-            title: String(localized: "New Playlist"),
-            image: UIImage(systemName: "plus.rectangle.on.folder"),
-        ) { _ in onCreatePlaylist() })
-
-        if let onExport {
-            elements.append(UIAction(
-                title: String(localized: "Export Selected"),
-                image: UIImage(systemName: "square.and.arrow.up"),
-            ) { _ in onExport() })
-        }
-        if !copyActions.isEmpty {
-            elements.append(CopyMenuProvider.menu(children: copyActions))
-        }
-        elements.append(UIAction(
-            title: String(localized: "Delete Selected"),
-            image: UIImage(systemName: "trash"),
-            attributes: .destructive,
-        ) { _ in onDelete() })
-
-        return UIMenu(children: elements)
+nonisolated extension LibrarySortOptionDisplayable {
+    /// The option as Sort By shows it; the raw value is the ID it sends
+    /// back.
+    var menuSortOption: MenuSortOption {
+        MenuSortOption(id: rawValue, title: title, symbol: imageName)
     }
 }
 
 // MARK: - Shared Library Utilities
 
 enum LibraryUI {
-    static func makeSortMenu<Option: LibrarySortOptionDisplayable>(
-        selected: Option,
-        inline: Bool = false,
-        onSelect: @escaping (Option) -> Void,
-    ) -> UIMenu {
-        let actions = Option.allCases.map { option in
-            UIAction(
-                title: option.title,
-                image: UIImage(systemName: option.imageName),
-                state: option == selected ? .on : .off,
-            ) { _ in onSelect(option) }
-        }
-        if inline {
-            return UIMenu(
-                title: String(localized: "Sort By"),
-                image: UIImage(systemName: "arrow.up.arrow.down"),
-                options: .displayInline,
-                children: actions,
-            )
-        }
-        let sortMenu = UIMenu(
-            title: String(localized: "Sort By"),
-            image: UIImage(systemName: "arrow.up.arrow.down"),
-            children: actions,
-        )
-        return UIMenu(options: .displayInline, children: [sortMenu])
-    }
-
     static func observeCleanSongTitle(
         in cancellables: inout Set<AnyCancellable>,
         onChange: @escaping @MainActor () -> Void,
@@ -171,20 +104,6 @@ enum LibraryUI {
         guard !items.isEmpty else { return }
         snapshot.reconfigureItems(items)
         dataSource.apply(snapshot, animatingDifferences: false)
-    }
-
-    static func localTracks(
-        inAlbumID albumID: String,
-        databaseManager: DatabaseManager,
-        caller: Any,
-        context: String,
-    ) -> [AudioTrackRecord] {
-        do {
-            return try databaseManager.tracks(inAlbumID: albumID)
-        } catch {
-            AppLog.error(caller, "\(context) tracks query failed albumID=\(albumID) error=\(error)")
-            return []
-        }
     }
 }
 

@@ -31,17 +31,6 @@ final class SongsViewController: LibraryListViewController {
     /// The order of the rows on screen; nil before the first read.
     private var shownSortOption: SongSortOption?
 
-    lazy var importPresenter = AudioImportPresenter(
-        viewController: self,
-        importer: environment.audioFileImporter,
-    )
-    lazy var importButton = UIBarButtonItem(
-        image: UIImage(systemName: "plus"),
-        primaryAction: UIAction { [weak self] _ in
-            self?.importPresenter.presentPicker()
-        },
-    )
-
     init(environment: AppEnvironment, artist: ArtistReference? = nil) {
         self.artist = artist
         super.init(
@@ -52,6 +41,7 @@ final class SongsViewController: LibraryListViewController {
                 emptySubtitle: String(localized: "Songs you save will appear here"),
                 estimatedRowHeight: 64,
                 menuPlace: MenuPlace(.songs(artistKey: artist?.key)),
+                menuPage: .songs(artistKey: artist?.key),
                 observesLibraryNotifications: true,
                 observesCleanSongTitle: true,
             ),
@@ -95,16 +85,25 @@ final class SongsViewController: LibraryListViewController {
         reloadTracks(animatingDifferences: animatingDifferences)
     }
 
-    override func makePrimaryMenu() -> UIMenu {
-        buildSongsMenu()
+    override func menuSelection(for identifiers: [String]) -> MenuSelection? {
+        .songs(identifiers.compactMap { songsByID[$0] }.map(SongRef.init))
     }
 
-    override func makeEditingMenu() -> UIMenu {
-        buildEditingMenu()
+    override var menuSortOptions: [MenuSortOption] {
+        SongSortOption.allCases.map(\.menuSortOption)
     }
 
-    override func trailingNavigationBarButtons() -> [UIBarButtonItem] {
-        artist == nil ? [importButton] : []
+    override var menuSortOptionID: String? {
+        sortOption.rawValue
+    }
+
+    override func applySortOption(id: String) {
+        guard let option = SongSortOption(rawValue: id) else { return }
+        sortTracks(by: option)
+    }
+
+    override func listSongs() async -> [SongRef] {
+        allSongs.map(SongRef.init)
     }
 
     override func didSelectItem(_ item: LibraryListItem) {
@@ -218,33 +217,6 @@ final class SongsViewController: LibraryListViewController {
             AppPreferences.setStoredSortOption(option, forKey: AppPreferences.songsSortOptionKey)
         }
         reloadTracks()
-        updateNavigationItems()
-    }
-
-    func buildSongsMenu() -> UIMenu {
-        var sections: [UIMenuElement] = []
-
-        let playbackActions = menus.playback.listPrimaryActions(
-            tracksProvider: { [weak self] in self?.visiblePlaybackTracks() ?? [] },
-            sourceProvider: { .library },
-        )
-        if let playbackSection = MenuSectionProvider.inline(playbackActions) {
-            sections.append(playbackSection)
-        }
-
-        sections.append(buildSortMenu())
-
-        if let manageSection = MenuSectionProvider.inline([makeSelectAction()]) {
-            sections.append(manageSection)
-        }
-
-        return UIMenu(children: sections)
-    }
-
-    func buildSortMenu() -> UIMenu {
-        LibraryUI.makeSortMenu(selected: sortOption, inline: true) { [weak self] option in
-            self?.sortTracks(by: option)
-        }
     }
 
     func visiblePlaybackTracks() -> [PlaybackTrack] {
@@ -255,12 +227,12 @@ final class SongsViewController: LibraryListViewController {
 nonisolated extension LibrarySongSortOption: LibrarySortOptionDisplayable {
     var title: String {
         switch self {
-        case .title: String(localized: "Sort by Title")
-        case .artist: String(localized: "Sort by Artist")
-        case .album: String(localized: "Sort by Album")
-        case .recentlyAdded: String(localized: "Sort by Recently Added")
-        case .recentlyPlayed: String(localized: "Sort by Recently Played")
-        case .duration: String(localized: "Sort by Duration")
+        case .title: String(localized: "Title")
+        case .artist: String(localized: "Artist")
+        case .album: String(localized: "Album")
+        case .recentlyAdded: String(localized: "Recently Added")
+        case .recentlyPlayed: String(localized: "Recently Played")
+        case .duration: String(localized: "Duration")
         }
     }
 
