@@ -35,10 +35,15 @@ nonisolated struct ArtistEntity: AppEntity, Equatable {
         self.init(id: artist.key, name: artist.name, songCount: artist.songCount)
     }
 
+    /// "1 song" in the singular; the catalog has no plural variants.
+    private var songCountText: LocalizedStringResource {
+        songCount == 1 ? "1 song" : "\(songCount) songs"
+    }
+
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "\(name)",
-            subtitle: "\(songCount) songs",
+            subtitle: songCountText,
             image: DisplayRepresentation.Image(systemName: "music.mic"),
         )
     }

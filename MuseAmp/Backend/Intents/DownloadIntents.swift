@@ -73,9 +73,9 @@ extension IntentDownloadActions.Outcome {
     var dialog: IntentDialog {
         switch self {
         case let .started(count):
-            "Downloading \(count) songs."
+            count == 1 ? "Downloading 1 song." : "Downloading \(count) songs."
         case let .waitingForWiFi(count):
-            "\(count) songs will download on Wi-Fi."
+            count == 1 ? "1 song will download on Wi-Fi." : "\(count) songs will download on Wi-Fi."
         }
     }
 }

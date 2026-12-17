@@ -513,6 +513,22 @@
         }
       }
     },
+    "1 song will download on Wi-Fi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 song will download on Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 首歌曲将在连接 Wi-Fi 后下载"
+          }
+        }
+      }
+    },
     "6-digit password" : {
       "localizations" : {
         "en" : {
@@ -2861,6 +2877,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开始下载 %lld 首"
+          }
+        }
+      }
+    },
+    "Downloading 1 song." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading 1 song."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始下载 1 首"
           }
         }
       }

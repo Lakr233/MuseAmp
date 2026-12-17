@@ -5,6 +5,7 @@
 //  Created by @Lakr233 on 2026/12/17.
 //
 
+import AppIntents
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
@@ -130,6 +131,15 @@ struct IntentLibraryLookupTests {
 
         let tapes = try #require(try await fixture.lookup.albums(ids: ["album-tapes"]).first)
         #expect(AlbumEntity(album: tapes).artistName.isEmpty)
+    }
+
+    @Test
+    @available(iOS 17.0, *)
+    func `song counts use the singular for one song`() {
+        #expect(PlaylistEntity(id: UUID(), name: "One", songCount: 1).displayRepresentation.subtitle?.key == "1 song")
+        #expect(PlaylistEntity(id: UUID(), name: "Two", songCount: 2).displayRepresentation.subtitle?.key == "%lld songs")
+        #expect(ArtistEntity(id: "a", name: "A", songCount: 1).displayRepresentation.subtitle?.key == "1 song")
+        #expect(ArtistEntity(id: "b", name: "B", songCount: 0).displayRepresentation.subtitle?.key == "%lld songs")
     }
 
     @Test
