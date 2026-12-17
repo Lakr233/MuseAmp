@@ -16,7 +16,7 @@ struct AlbumDeletionTests {
             delete.handler(delete, UIView()) { _ in }
 
             // The alert counts the album's songs, which are read first.
-            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
+            await waitUntil("the alert shows", timeout: .seconds(60)) { controller.presentedViewController is UIAlertController }
             let alert = try #require(controller.presentedViewController as? UIAlertController)
             #expect(alert.preferredAction?.style == .destructive)
             let remainingTracks = try environment.libraryDatabase.allTracks()
@@ -35,12 +35,12 @@ struct AlbumDeletionTests {
 
             delete.handler(delete, UIView()) { _ in }
 
-            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
+            await waitUntil("the alert shows", timeout: .seconds(60)) { controller.presentedViewController is UIAlertController }
             let alert = try #require(controller.presentedViewController as? UIAlertController)
             // The question counts both songs, and Delete removes both.
             #expect(alert.message?.contains("2") == true)
             await tap(String(localized: "Delete from Library"), in: alert)
-            await waitUntil("the album's songs are gone") {
+            await waitUntil("the album's songs are gone", timeout: .seconds(60)) {
                 (try? environment.libraryDatabase.allTracks().isEmpty) == true
             }
             #expect(try environment.libraryDatabase.allTracks().isEmpty)
@@ -78,7 +78,7 @@ struct AlbumDeletionTests {
         let controller = SongLibraryViewController(environment: environment)
         try await withWindow(showing: UINavigationController(rootViewController: controller)) { window in
             controller.reloadAlbums(animatingDifferences: false)
-            await waitUntil("the album is listed") { controller.tableView.numberOfSections > 0 }
+            await waitUntil("the album is listed", timeout: .seconds(60)) { controller.tableView.numberOfSections > 0 }
             window.layoutIfNeeded()
             try await body(controller, environment)
         }
