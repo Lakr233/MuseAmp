@@ -28,7 +28,10 @@ final class AppIntentsSystemSync {
 
     init() {
         if #available(iOS 18.0, *) {
-            spotlight = SpotlightEntityIndex(store: CoreSpotlightEntityStore())
+            spotlight = SpotlightEntityIndex(
+                store: CoreSpotlightEntityStore(),
+                stateStore: SpotlightIndexedStateFile(url: SpotlightIndexedStateFile.defaultURL),
+            )
         } else {
             spotlight = nil
         }
