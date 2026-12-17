@@ -490,6 +490,12 @@ enum MenuCommands {
             command(for: entry, state: resolve(entry).state)
         }
 
+        // Import Songs… takes ⌘O, as Import does in Music on the Mac. The
+        // app opens no documents, so the system's Open… (also ⌘O) goes;
+        // two items on one key leave UIKit to pick either.
+        if builder.menu(for: .open) != nil {
+            builder.remove(menu: .open)
+        }
         if builder.menu(for: .file) != nil {
             builder.insertChild(file, atStartOfMenu: .file)
         } else if builder.menu(for: .edit) != nil {
