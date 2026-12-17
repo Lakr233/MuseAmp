@@ -435,8 +435,9 @@ struct RepoInvariantsTests {
         environment: AppEnvironment,
         tracks: [CatalogSong],
     ) -> AlbumDetailViewController {
+        // A catalog album: only a server album offers Download All.
         let album = CatalogAlbum(
-            id: "album-1",
+            id: "1001",
             type: "albums",
             href: nil,
             attributes: CatalogAlbumAttributes(

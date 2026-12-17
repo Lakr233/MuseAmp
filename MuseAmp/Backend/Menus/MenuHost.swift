@@ -575,6 +575,11 @@ final class MenuHost {
         if action.readsListSongs, request.subject.readsSongsAsFact {
             kinds.formUnion([.songs, .downloaded])
         }
+        // Adding an album adds the server's track list when it knows the
+        // album, from a row as from its page (review-p3 L2).
+        if MenuAction.addsAlbumTracks(id), case let .album(album) = request.subject, album.id.isCatalogID {
+            kinds.insert(.serverTracks)
+        }
         return kinds
     }
 

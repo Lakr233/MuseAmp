@@ -62,7 +62,7 @@ extension MenuCatalogue {
             },
             perform: { invocation in
                 guard case let .playlist(playlistID) = invocation.argument else { return }
-                invocation.performer.addToPlaylist(invocation.songs, playlistID: playlistID)
+                invocation.performer.addToPlaylist(MenuAction.songsToAdd(invocation), playlistID: playlistID)
             },
         ),
         MenuAction(
@@ -74,7 +74,7 @@ extension MenuCatalogue {
             availability: { _, _ in .shown },
             perform: { invocation in
                 invocation.performer.addToNewPlaylist(
-                    invocation.songs,
+                    MenuAction.songsToAdd(invocation),
                     name: MenuAction.newPlaylistName(invocation.facts, invocation.subject),
                 )
             },
@@ -93,7 +93,7 @@ extension MenuCatalogue {
             },
             perform: { invocation in
                 guard case let .album(album) = invocation.subject else { return }
-                invocation.performer.saveAsPlaylist(invocation.songs, name: album.title)
+                invocation.performer.saveAsPlaylist(MenuAction.songsToAdd(invocation), name: album.title)
             },
         ),
         MenuAction(
@@ -150,4 +150,26 @@ extension MenuCatalogue {
             },
         ),
     ]
+}
+
+extension MenuAction {
+    /// Add to Playlist, New Playlist… and Save as Playlist on an album.
+    static func addsAlbumTracks(_ id: MenuActionID) -> Bool {
+        [.addToPlaylist, .newPlaylist, .saveAsPlaylist].contains(id)
+    }
+
+    /// What adding takes: an album means its whole track list, the
+    /// server's when the server knows it (the list its page shows), so a
+    /// partly downloaded album adds the same songs from a row, a shelf
+    /// cover or its page. Without the server, the songs on this device
+    /// (review-p3 L2). Anything else adds its own songs.
+    static func songsToAdd(_ invocation: MenuInvocation) -> [SongRef] {
+        if case .album = invocation.subject,
+           let server = invocation.facts.serverTracks?.songs,
+           !server.isEmpty
+        {
+            return server
+        }
+        return invocation.songs
+    }
 }

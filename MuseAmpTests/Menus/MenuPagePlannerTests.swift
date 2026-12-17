@@ -280,3 +280,46 @@ struct MenuHostPageTests {
         #expect(more.accessibilityIdentifier == "albums.more")
     }
 }
+
+/// An album means the same songs wherever it is added from (review-p3 L2).
+@MainActor
+struct MenuAlbumSongSetTests {
+    private let libraryAlbum = AlbumRef(id: "900", title: "Skyfall", artistName: "Adele", origin: .library)
+
+    @Test
+    func `adding a library album the server knows reads the server's tracks first`() {
+        let subject = MenuSubject.album(libraryAlbum)
+        let request = MenuFixtures.request(subject, at: .albums)
+        #expect(MenuHost.kindsToLoad(before: .addToPlaylist, request: request).contains(.serverTracks))
+        #expect(MenuHost.kindsToLoad(before: .saveAsPlaylist, request: request).contains(.serverTracks))
+        #expect(!MenuHost.kindsToLoad(before: .play, request: request).contains(.serverTracks))
+    }
+
+    @Test
+    func `a partly downloaded album adds its whole track list, or its own songs offline`() {
+        let downloaded = MenuFixtures.skyfall
+        let missing = SongRef(trackID: "t9", title: "Hometown Glory", artistName: "Adele", albumID: "900", albumTitle: "Skyfall")
+        let online = MenuFacts(
+            loaded: FactKind.quick.union([.songs, .downloaded, .serverTracks]),
+            downloadedTrackIDs: [downloaded.trackID],
+            listSongs: [downloaded],
+            serverTracks: MenuServerTracksFact(songs: [downloaded, missing], notDownloaded: [missing]),
+        )
+        let offline = MenuFacts(
+            loaded: FactKind.quick.union([.songs, .downloaded, .serverTracks]),
+            downloadedTrackIDs: [downloaded.trackID],
+            listSongs: [downloaded],
+        )
+        for (facts, expected) in [(online, ["t2", "t9"]), (offline, ["t2"])] {
+            let invocation = MenuInvocation(
+                action: .saveAsPlaylist,
+                subject: .album(libraryAlbum),
+                place: MenuPlace(.albums),
+                argument: .none,
+                facts: facts,
+                performer: RecordingMenuPerformer(),
+            )
+            #expect(MenuAction.songsToAdd(invocation).map(\.trackID) == expected)
+        }
+    }
+}
