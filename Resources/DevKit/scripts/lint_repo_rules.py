@@ -1866,11 +1866,11 @@ def rule_test_waits_allow_ci_load(ctx: RepoContext) -> list[Violation]:
     return violations
 
 
-def rule_log_scan_ignores_cut_notices(ctx: RepoContext) -> list[Violation]:
-    # Concurrent stderr has cut the Process Instance Registry notice at a new
-    # character three times, and each cut failed a run whose tests all passed.
-    # The scanner must drop the notice for linkd or contactsd wherever it is
-    # cut, and still report a cut notice of another service or a real error.
+def rule_log_scan_ignores_known_noise(ctx: RepoContext) -> list[Violation]:
+    # System noise has failed runs whose tests all passed: the Process Instance
+    # Registry notice cut at a new character three times, and the Contacts
+    # store block with a new error code. The scanner must drop both, and still
+    # report the same shapes for another service or store, or a real error.
     script = "Resources/DevKit/scripts/run_xcodebuild.sh"
     notice = "2026-01-01 00:00:00.000000-0700 MuseAmp[1:2] [Connection] Unable to re-register with Process Instance Registry, error: "
     named = 'Error Domain=NSCocoaErrorDomain Code=4097 "connection to service named com.apple.'
@@ -1880,8 +1880,15 @@ def rule_log_scan_ignores_cut_notices(ctx: RepoContext) -> list[Violation]:
         for full in (named + "linkd.autoShortcut", named + "contactsd.persistence")
         for cut in range(len(full) + 1)
     ]
+    store = [
+        "CoreData: error: addPersistentStoreWithType:configuration:URL:options:error: returned error NSCocoaErrorDomain (134060)",
+        "CoreData: error: storeType: NSXPCStore",
+        "CoreData: error: URL: file:///x/Library/Application%20Support/",
+    ]
     cases = (
         ("cut notices", noise, 0),
+        ("the Contacts store block CI prints", store[:2] + [store[2] + "AddressBook/AddressBook-v22.abcddb"], 0),
+        ("another store", store[:2] + [store[2] + "Other/Other.sqlite"], 1),
         ("another service", [notice + named + "other" + after + "fine"], 1),
         ("real error after a cut", [notice + named[:20] + after + "/x/y.swift:1:1: error: real failure"], 1),
     )
@@ -1893,7 +1900,7 @@ def rule_log_scan_ignores_cut_notices(ctx: RepoContext) -> list[Violation]:
             got = subprocess.run([ctx.root / script, "--scan-log", log], capture_output=True).returncode
             if (got == 0) != (want == 0):
                 violations.append(
-                    Violation("log-scan-ignores-cut-notices", script, 0, f"--scan-log on {label} exits {got}, expected {want}.")
+                    Violation("log-scan-ignores-known-noise", script, 0, f"--scan-log on {label} exits {got}, expected {want}.")
                 )
     return violations
 
@@ -2283,7 +2290,7 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("next-availability-single-source", rule_next_availability_single_source),
     ("fold-api-through-helper", rule_fold_api_through_helper),
     ("playerkit-queue-change-through-publish", rule_playerkit_queue_change_through_publish),
-    ("log-scan-ignores-cut-notices", rule_log_scan_ignores_cut_notices),
+    ("log-scan-ignores-known-noise", rule_log_scan_ignores_known_noise),
 )
 
 RULE_MAP = dict(RULES)
