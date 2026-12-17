@@ -42,7 +42,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     /// App Shortcut phrases follow library changes (iOS 17 and later).
-    private var intentsSystemSync: AnyObject?
+    /// Never set while the app hosts the unit tests (`isHostingTests`).
+    private(set) var intentsSystemSync: AnyObject?
+
+    /// The app hosts the unit tests. Their library must not reach the
+    /// system's App Shortcuts and Spotlight, and test runners may have no
+    /// linkd to ask, which logs an error.
+    static var isHostingTests: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return ["XCTestConfigurationFilePath", "XCTestBundlePath", "XCTestSessionIdentifier"]
+            .contains { environment[$0] != nil }
+    }
 
     #if targetEnvironment(macCatalyst)
         private var isPresentingExitConfirmation = false
@@ -56,7 +66,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // No transfer can be running yet, so any scratch directory left by
         // a crash or kill is stale.
         SyncTransferSession.removeStaleTemporaryDirectories()
-        if #available(iOS 17.0, *) {
+        if #available(iOS 17.0, *), !Self.isHostingTests {
             let sync = AppIntentsSystemSync()
             sync.start(environmentLoader: environmentLoader)
             intentsSystemSync = sync
