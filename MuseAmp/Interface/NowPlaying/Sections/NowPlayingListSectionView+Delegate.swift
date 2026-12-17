@@ -123,7 +123,7 @@ extension NowPlayingListSectionView {
     }
 
     private func contextMenuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(
+        MenuPreview.targetedPreview(
             for: configuration,
             in: queueTableView,
             backgroundColor: Palette.rowHighlightColor,

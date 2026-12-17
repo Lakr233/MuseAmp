@@ -45,7 +45,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     private(set) var headerArtworkImage: UIImage?
     private var headerCoverData: Data?
 
-    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
+    lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.playlist(id: playlistID)))
     lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
     lazy var coverPreviewPresenter = ImageQuickLookPreviewPresenter(viewController: self)
 

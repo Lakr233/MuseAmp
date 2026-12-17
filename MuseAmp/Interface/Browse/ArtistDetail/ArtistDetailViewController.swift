@@ -37,7 +37,7 @@ final class ArtistDetailViewController: CatalogPageViewController {
     let environment: AppEnvironment
     let model: ArtistPageModel
     var dataSource: UITableViewDiffableDataSource<ArtistSection, ArtistItem>!
-    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
+    lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.artist(key: reference.key)))
 
     private(set) var artist: ResolvedArtist
     private(set) var songsByID: [String: LibrarySongRow] = [:]

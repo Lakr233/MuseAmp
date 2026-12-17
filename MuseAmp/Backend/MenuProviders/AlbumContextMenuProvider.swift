@@ -12,9 +12,9 @@ import UIKit
 /// Search.
 final class AlbumContextMenuProvider {
     private let environment: AppEnvironment
-    private let menus: MediaMenuDependencies
+    private let menus: MenuHost
 
-    init(environment: AppEnvironment, menus: MediaMenuDependencies) {
+    init(environment: AppEnvironment, menus: MenuHost) {
         self.environment = environment
         self.menus = menus
     }

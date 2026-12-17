@@ -66,7 +66,7 @@ class AlbumDetailViewController: CatalogPageViewController {
     private var cancellables: Set<AnyCancellable> = []
 
     var dataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem>!
-    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
+    lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.album(id: album.id)))
 
     init(reference: AlbumReference, environment: AppEnvironment) {
         self.reference = reference

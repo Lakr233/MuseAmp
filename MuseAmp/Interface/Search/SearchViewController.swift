@@ -101,7 +101,7 @@ final class SearchViewController: UIViewController {
     /// The other layout scrolled the results since this one showed them.
     private var restoresScrollAnchor = true
 
-    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
+    lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.search))
     lazy var albumMenuProvider = AlbumContextMenuProvider(environment: environment, menus: menus)
     lazy var artistMenuProvider = ArtistContextMenuProvider(environment: environment, menus: menus)
     lazy var playlistMenuProvider = PlaylistContextMenuProvider(

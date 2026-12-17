@@ -54,6 +54,8 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         let emptyTitle: String
         let emptySubtitle: String
         let estimatedRowHeight: CGFloat
+        /// Where the list's menus show.
+        let menuPlace: MenuPlace
         var menuAccessibilityLabel: String?
         var observesLibraryNotifications = false
         var observesCleanSongTitle = false
@@ -71,7 +73,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     private var hasPreparedInitialData = false
     private let emptyStateView: EmptyStateView
 
-    lazy var menus = MediaMenuDependencies(environment: environment, viewController: self)
+    lazy var menus = MenuHost(environment: environment, viewController: self, place: configuration.menuPlace)
     lazy var finishSelectionButton = UIBarButtonItem(
         image: UIImage(systemName: "checkmark.circle"),
         primaryAction: UIAction { [weak self] _ in
@@ -367,14 +369,14 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        MenuPreview.targetedPreview(for: configuration, in: tableView)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        CellContextMenuPreviewHelper.targetedPreview(for: configuration, in: tableView)
+        MenuPreview.targetedPreview(for: configuration, in: tableView)
     }
 
     func tableView(

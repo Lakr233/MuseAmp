@@ -66,6 +66,7 @@ final class PlaylistViewController: LibraryListViewController {
                 emptyTitle: String(localized: "No Playlists Yet"),
                 emptySubtitle: String(localized: "Tap + to create your first playlist"),
                 estimatedRowHeight: 72,
+                menuPlace: MenuPlace(.playlists),
                 menuAccessibilityLabel: String(localized: "Playlist Actions"),
             ),
         )
