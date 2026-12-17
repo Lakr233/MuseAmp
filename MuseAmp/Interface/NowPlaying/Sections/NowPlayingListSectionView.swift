@@ -22,8 +22,8 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
         static let programmaticScrollBlockDuration: TimeInterval = 1.0
         /// Played songs listed above the current one.
         static let maxVisibleHistoryTracks = 10
-        /// Songs listed after the current one, which is not counted. The
-        /// footer says how many more follow.
+        /// Songs listed after the current one, which is not counted. When
+        /// more follow, the footer counts every song after the current one.
         static let maxVisibleUpcomingTracks = 100
         static let footerRowHeight: CGFloat = 44
         static let queueRowInsets = UIEdgeInsets(
