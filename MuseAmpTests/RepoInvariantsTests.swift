@@ -115,52 +115,32 @@ struct RepoInvariantsTests {
     }
 
     @Test
-    func `AlbumDetailViewController Save to Playlist is nil when empty and forbids creating playlists`() throws {
+    func `AlbumDetailViewController Add to Playlist lists every playlist, then New Playlist…`() throws {
         try withEnvironment { _, environment in
             let controller = makeAlbumDetailController(
                 environment: environment,
                 tracks: [makeCatalogSong(id: "track-1", name: "Track 1")],
             )
-
-            // PlaylistStore seeds Liked Songs on initialization; clear it to exercise the empty branch.
-            environment.playlistStore.deletePlaylists(
-                ids: environment.playlistStore.playlists.map(\.id),
-            )
-            try #require(environment.playlistStore.playlists.isEmpty)
-
-            #expect(controller.makeSaveToPlaylistMenu() == nil)
-            let emptyMenuElementTitles = controller.buildAddMenu().children
-                .compactMap { $0 as? UIMenu }
-                .flatMap(\.children)
-                .map(\.title)
-            #expect(!emptyMenuElementTitles.contains(String(localized: "Save to Playlist")))
-
+            var providers: [MenuRenderer.DeferredProvider] = []
+            controller.menus.deferredFactory = { provider in
+                providers.append(provider)
+                return UIMenu(children: [])
+            }
             let playlist = environment.playlistStore.createPlaylist(name: "Road Trip")
-            let captured = try captureUncachedDeferredMenuElements {
-                controller.makeSaveToPlaylistMenu()
-            }
-            let menu = try #require(captured.result)
-            let actionTitles = collectActionTitles(in: captured.elements)
 
-            #expect(menu.title == String(localized: "Save to Playlist"))
-            #expect(menu.children.count == 1)
-            #expect(menu.children.first is UIDeferredMenuElement)
-            #expect(captured.providerCount == 1)
-            #expect(actionTitles.contains(playlist.name))
-            #expect(Set(actionTitles) == Set(environment.playlistStore.playlists.map(\.name)))
-            #expect(!actionTitles.contains(String(localized: "New Playlist…")))
-            #expect(!actionTitles.contains(String(localized: "New Playlist")))
+            _ = controller.makeAddToPlaylistMenu()
+            // Planned when the menu opens, so a playlist made later shows.
+            let later = environment.playlistStore.createPlaylist(name: "Later")
+            let provider = try #require(providers.first)
+            var resolved: [UIMenuElement] = []
+            provider { resolved = $0 }
 
-            let control = try captureUncachedDeferredMenuElements {
-                controller.menus.playlist.menu(
-                    songsProvider: { [] },
-                    allowsCreatingPlaylist: true,
-                )
-            }
-            let controlTitles = collectActionTitles(in: control.elements)
-            #expect(control.providerCount == 1)
-            #expect(controlTitles.contains(playlist.name))
-            #expect(controlTitles.contains(String(localized: "New Playlist…")))
+            let menu = try #require(resolved.first as? UIMenu)
+            let titles = collectActionTitles(in: menu.children)
+            #expect(menu.title == String(localized: "Add to Playlist"))
+            #expect(titles.contains(playlist.name))
+            #expect(titles.contains(later.name))
+            #expect(titles.last == String(localized: "New Playlist…"))
         }
     }
 
@@ -180,7 +160,6 @@ struct RepoInvariantsTests {
             let downloadTitle = String(localized: "Download All Songs")
             let allDownloadedTitle = String(localized: "All Downloaded")
             let saveAsTitle = String(localized: "Save as Playlist")
-            let saveToTitle = String(localized: "Save to Playlist")
             let copyTitle = String(localized: "Copy")
 
             let downloadIndex = try #require(sections.firstIndex { section in
@@ -189,14 +168,10 @@ struct RepoInvariantsTests {
             let playlistIndex = try #require(sections.firstIndex { section in
                 section.children.contains { $0.title == saveAsTitle }
             })
-            let saveToIndex = try #require(sections.firstIndex { section in
-                section.children.contains { $0.title == saveToTitle }
-            })
             let copyIndex = try #require(sections.firstIndex { section in
                 section.children.contains { ($0 as? UIMenu)?.title == copyTitle }
             })
 
-            #expect(playlistIndex == saveToIndex)
             #expect(downloadIndex < playlistIndex)
             #expect(playlistIndex < copyIndex)
             #expect(copyIndex == sections.count - 1)
@@ -227,7 +202,6 @@ struct RepoInvariantsTests {
             })
             #expect(emptyDownloadIndex < emptyPlaylistIndex)
             #expect(emptyPlaylistIndex < emptyCopyIndex)
-            #expect(!emptyPlaylistSections[emptyPlaylistIndex].children.contains { $0.title == saveToTitle })
         }
     }
 
