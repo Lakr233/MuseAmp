@@ -51,6 +51,24 @@ enum MenuPreview {
         return UITargetedPreview(view: cell, parameters: parameters)
     }
 
+    /// A dragged row's lift and cancel shape: the long-press menu's rounded
+    /// row, beside the bars at the side (plan §8.6).
+    static func dragParameters(for cell: UIView, cornerRadius: CGFloat = 14) -> UIDragPreviewParameters {
+        let parameters = UIDragPreviewParameters()
+        parameters.backgroundColor = .secondarySystemBackground
+        let sides = UIEdgeInsets(top: 0, left: cell.safeAreaInsets.left, bottom: 0, right: cell.safeAreaInsets.right)
+        parameters.visiblePath = UIBezierPath(roundedRect: cell.bounds.inset(by: sides), cornerRadius: cornerRadius)
+        return parameters
+    }
+
+    /// A dragged cover's shape inside its cell, as its long-press preview.
+    static func dragParameters(forCover view: UIView, in cell: UIView, cornerRadius: CGFloat) -> UIDragPreviewParameters {
+        let parameters = UIDragPreviewParameters()
+        parameters.backgroundColor = .clear
+        parameters.visiblePath = UIBezierPath(roundedRect: view.convert(view.bounds, to: cell), cornerRadius: cornerRadius)
+        return parameters
+    }
+
     /// A preview of one view of a cell, such as an album cover on a shelf,
     /// clipped to its rounded corners. Nil when the view has left its window.
     static func targetedPreview(for view: UIView, cornerRadius: CGFloat) -> UITargetedPreview? {

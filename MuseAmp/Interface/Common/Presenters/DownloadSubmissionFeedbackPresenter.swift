@@ -10,10 +10,11 @@ import UIKit
 
 enum DownloadSubmissionFeedbackPresenter {
     /// Download All has songs to look up on the server before they can be
-    /// queued; the usual toast follows once they are.
-    static func presentPreparing() {
+    /// queued; the usual toast follows once they are. A drop on a playlist
+    /// shows it too, under its own title, while its lists are read.
+    static func presentPreparing(title: String = String(localized: "Download All Songs")) {
         SPIndicator.present(
-            title: String(localized: "Download All Songs"),
+            title: title,
             message: String(localized: "Preparing…"),
             preset: .spin(.medium),
         )

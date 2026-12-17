@@ -255,6 +255,7 @@ final class ArtistDetailViewController: CatalogPageViewController {
         tableView.estimatedRowHeight = 64
         tableView.sectionHeaderTopPadding = 0
         tableView.contentInset.bottom = InterfaceStyle.Spacing.medium
+        configureDragAndDrop()
         configureDetailTableView(backgroundColor: .systemBackground)
     }
 
@@ -301,6 +302,9 @@ final class ArtistDetailViewController: CatalogPageViewController {
             }
             cell.accessibilityActionsProvider = { [weak self] view, album in
                 self?.menus.applyAccessibilityActions(to: view, for: .album(AlbumRef(album)))
+            }
+            cell.dragItemsProvider = { [weak self] album, session in
+                self?.menus.dragItems(for: .album(AlbumRef(album)), adding: session) ?? []
             }
             cell.configure(items: shelfItems(for: section))
             cell.onHoldChange = { [weak self] reason, isActive in

@@ -273,6 +273,7 @@ final class SearchViewController: UIViewController {
         resultsTableView.register(SearchMoreLyricsCell.self, forCellReuseIdentifier: SearchMoreLyricsCell.reuseID)
         resultsTableView.register(SearchStatusCell.self, forCellReuseIdentifier: SearchStatusCell.reuseID)
         resultsTableView.dataSource = resultsDataSource
+        configureDragging()
 
         historyTableView.estimatedRowHeight = 44
         historyTableView.accessibilityIdentifier = "search.history"

@@ -192,7 +192,7 @@ class TabBarController: UITabBarController {
 
     @available(iOS 18.0, *)
     private func makeUITab(for destination: RootDestination) -> UITab {
-        UITab(
+        let tab = UITab(
             title: destination.tabTitle,
             image: UIImage(systemName: destination.imageName),
             identifier: destination.tabIdentifier,
@@ -200,6 +200,8 @@ class TabBarController: UITabBarController {
             guard let self else { return UIViewController() }
             return makeTrackedTabNavigationController(for: destination)
         }
+        tab.isSpringLoaded = destination.springLoadsTab
+        return tab
     }
 
     @available(iOS 18.0, *)
@@ -218,6 +220,7 @@ class TabBarController: UITabBarController {
                 selectedImage: nil,
             )
             $0.tabBarItem.accessibilityIdentifier = "tab.\(destination.tabIdentifier)"
+            $0.tabBarItem.isSpringLoaded = destination.springLoadsTab
         }
     }
 
@@ -301,5 +304,13 @@ class TabBarController: UITabBarController {
         for item in settingsButtons.values {
             SettingsBarButton.showDownloads(count: count, on: item)
         }
+    }
+}
+
+extension RootDestination {
+    /// Hovering a drag over the Playlists tab opens it, so songs can be
+    /// dropped on a playlist (plan §7.2).
+    var springLoadsTab: Bool {
+        self == .playlistList
     }
 }

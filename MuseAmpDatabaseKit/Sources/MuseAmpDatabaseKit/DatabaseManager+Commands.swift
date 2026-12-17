@@ -75,6 +75,13 @@ public extension DatabaseManager {
             return try mutatePlaylist(ids: [playlistID], flush: true) {
                 try stateStore.addPlaylistEntries(entries, playlistID: playlistID)
             }
+        case let .insertPlaylistEntries(entries, index, playlistID):
+            guard !entries.isEmpty else {
+                return LibraryCommandResult.none
+            }
+            return try mutatePlaylist(ids: [playlistID], flush: true) {
+                try stateStore.insertPlaylistEntries(entries, at: index, playlistID: playlistID)
+            }
         case let .removePlaylistEntry(index, playlistID):
             return try mutatePlaylist(ids: [playlistID]) {
                 try stateStore.removePlaylistEntry(index: index, playlistID: playlistID)

@@ -1205,7 +1205,6 @@ MENU_HOST = "MuseAmp/Backend/Menus/MenuHost.swift"
 # fails until it is lowered.
 MENUS_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
     "MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": (1, "lyric lines keep their own menu (plan 4.4)"),
-    "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": (1, "playlist page drag; phase 5"),
     "MuseAmp/Interface/Search/SearchViewController+Table.swift": (3, "search history rows; phase 4"),
 }
 
@@ -2604,13 +2603,13 @@ def run_self_test() -> int:
     check(
         "menus-allowlisted-ok",
         "menus-through-host",
-        {"MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": "let d = UIDragItem(itemProvider: p)\n"},
+        {"MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": "UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"},
         False,
     )
     check(
         "menus-allowlist-cap-bad",
         "menus-through-host",
-        {"MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": "let d = UIDragItem(itemProvider: p)\nlet e = UIDragItem(itemProvider: q)\n"},
+        {"MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": "UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\nUIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"},
         True,
     )
     check(
@@ -2622,7 +2621,7 @@ def run_self_test() -> int:
     check(
         "menus-allowlist-zero-bad",
         "menus-through-host",
-        {"MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": "let x = 1\n"},
+        {"MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": "let x = 1\n"},
         True,
     )
     check("bar-menu-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(\n    image: UIImage(systemName: \"ellipsis.circle\"),\n    menu: menu,\n)\n"}, True)

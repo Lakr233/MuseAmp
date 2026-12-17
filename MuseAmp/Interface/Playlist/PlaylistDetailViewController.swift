@@ -23,7 +23,7 @@ nonisolated enum PlaylistDetailItem: Hashable {
 }
 
 @MainActor
-final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate, UITableViewDragDelegate {
+final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate {
     private static let headerCoverSideLength: CGFloat = 200
 
     let playlistID: UUID
@@ -258,8 +258,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
         tableView.sectionHeaderTopPadding = 0
-        tableView.dragInteractionEnabled = true
-        tableView.dragDelegate = self
+        configureDragAndDrop()
 
         configureDetailTableView(backgroundColor: .systemBackground)
     }
@@ -278,6 +277,10 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             store: store,
             onDeleteSong: { [weak self] song in
                 self?.removeSongFromPlaylist(song)
+            },
+            onMoveSong: { [weak self] entryID, source, destination in
+                guard let self else { return }
+                menus.moveRow(entryID, in: playlistID, from: source, to: destination)
             },
         ) { [weak self] tableView, indexPath, item -> UITableViewCell? in
             guard let self else { return UITableViewCell() }
@@ -421,17 +424,22 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
     private let playlistID: UUID
     private let store: PlaylistStore
     private let onDeleteSong: (PlaylistEntry) -> Void
+    /// A song row the table moved: its entry ID, and where it was and is
+    /// among the songs. The page hands it to its menu host.
+    private let onMoveSong: (_ entryID: String, _ source: Int, _ destination: Int) -> Void
 
     init(
         tableView: UITableView,
         playlistID: UUID,
         store: PlaylistStore,
         onDeleteSong: @escaping (PlaylistEntry) -> Void,
+        onMoveSong: @escaping (_ entryID: String, _ source: Int, _ destination: Int) -> Void,
         cellProvider: @escaping UITableViewDiffableDataSource<PlaylistDetailSection, PlaylistDetailItem>.CellProvider,
     ) {
         self.playlistID = playlistID
         self.store = store
         self.onDeleteSong = onDeleteSong
+        self.onMoveSong = onMoveSong
         super.init(tableView: tableView, cellProvider: cellProvider)
     }
 
@@ -443,6 +451,8 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
         isSongItem(at: indexPath)
     }
 
+    /// A drag of one song row within the page, or a move in Reorder mode.
+    /// The move goes to the menu host, as a drop of several rows does.
     override func tableView(_: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
         guard let sourceItem = itemIdentifier(for: sourceIndexPath),
               case let .song(entryID, _) = sourceItem
@@ -452,9 +462,8 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
 
         let destTrackIndex = itemIdentifier(for: destinationIndexPath).flatMap { tracksSnapshot.firstIndex(of: $0) }
             ?? max(tracksSnapshot.count - 1, 0)
-        AppLog.info("PlaylistDetailViewController", "moveSong from=\(sourceTrackIndex) to=\(destTrackIndex) playlistID=\(playlistID)")
         // By entry ID: a stale row index can never move the wrong song.
-        store.moveSong(entryID: entryID, in: playlistID, to: destTrackIndex)
+        onMoveSong(entryID, sourceTrackIndex, destTrackIndex)
     }
 
     override func tableView(

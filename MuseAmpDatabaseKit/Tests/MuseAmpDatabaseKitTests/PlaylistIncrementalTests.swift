@@ -321,7 +321,42 @@ struct PlaylistIncrementalTests {
         #expect(throws: PlaylistWriteError.playlistNotFound(missing)) {
             _ = try harness.manager.sendSynchronously(.replacePlaylistEntries([entry], playlistID: missing))
         }
+        #expect(throws: PlaylistWriteError.playlistNotFound(missing)) {
+            _ = try harness.manager.sendSynchronously(.insertPlaylistEntries([entry], at: 0, playlistID: missing))
+        }
         #expect(try harness.currentRows().isEmpty)
+    }
+
+    @Test
+    func `inserted entries go at the index, under new IDs, and the rest move down`() async throws {
+        let harness = try await PlaylistHarness.make(playlistCount: 1)
+        defer { try? harness.fixture.cleanup() }
+        let playlistID = harness.playlistIDs[0]
+        let entries = (0 ..< 3).map { PlaylistEntry(entryID: "e\($0)", trackID: "t\($0)", title: "T\($0)", artistName: "A") }
+        _ = try harness.manager.sendSynchronously(.addPlaylistEntries(entries, playlistID: playlistID))
+
+        // The same song twice, one of them under an ID the playlist holds:
+        // both are added, each a new row.
+        let again = entries[2]
+        _ = try harness.manager.sendSynchronously(.insertPlaylistEntries([again, again], at: 1, playlistID: playlistID))
+
+        var rows = try harness.currentRows()
+        #expect(rows.map(\.trackID) == ["t0", "t2", "t2", "t1", "t2"])
+        #expect(rows.map(\.position) == [0, 1, 2, 3, 4])
+        #expect(Set(rows.map(\.entryID)).count == 5)
+        #expect(rows[0].entryID == "e0")
+        #expect(rows[3].entryID == "e1")
+        #expect(rows[4].entryID == "e2")
+
+        // Out of range: past the end appends, below zero goes first.
+        let late = PlaylistEntry(entryID: "late", trackID: "t9", title: "T9", artistName: "A")
+        let early = PlaylistEntry(entryID: "early", trackID: "t8", title: "T8", artistName: "A")
+        _ = try harness.manager.sendSynchronously(.insertPlaylistEntries([late], at: 99, playlistID: playlistID))
+        _ = try harness.manager.sendSynchronously(.insertPlaylistEntries([early], at: -3, playlistID: playlistID))
+        rows = try harness.currentRows()
+        #expect(rows.map(\.trackID) == ["t8", "t0", "t2", "t2", "t1", "t2", "t9"])
+        #expect(rows.map(\.position) == Array(0 ..< 7))
+        #expect(try harness.manager.fetchPlaylist(id: playlistID)?.entries.map(\.trackID) == rows.map(\.trackID))
     }
 
     @Test

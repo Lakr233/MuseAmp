@@ -222,6 +222,19 @@ class MainController: UIViewController {
         return coordinator
     }()
 
+    /// Imports files dropped on the window (`MenuHost+Drag`).
+    private lazy var windowDrop: MenuWindowDropDelegate = {
+        let host = MenuHost(environment: environment, viewController: self, place: MenuPlace(.albums))
+        host.onImportPlaylistFiles = { [weak self] urls, completion in
+            guard let self else {
+                completion()
+                return
+            }
+            performPlaylistImport(urls: urls, completion: completion)
+        }
+        return MenuWindowDropDelegate(host: host)
+    }()
+
     lazy var serverProfileImportCoordinator = ServerProfileImportCoordinator(
         viewController: self,
         environment: environment,
@@ -255,6 +268,7 @@ class MainController: UIViewController {
         environment.playbackController.presentNowPlaying = { [weak self] in
             self?.openNowPlayingAsMiniPlayerTap()
         }
+        view.addInteraction(UIDropInteraction(delegate: windowDrop))
     }
 
     override var keyCommands: [UIKeyCommand]? {
@@ -727,12 +741,15 @@ class MainController: UIViewController {
         }
     }
 
-    func performPlaylistImport(urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        revealPlaylistImportSurface()
-        for url in urls {
-            playlistTransferCoordinator.handleImportedFile(url)
+    /// The files one at a time (`PlaylistTransferCoordinator`); then
+    /// `completion`.
+    func performPlaylistImport(urls: [URL], completion: @escaping @MainActor () -> Void = {}) {
+        guard !urls.isEmpty else {
+            completion()
+            return
         }
+        revealPlaylistImportSurface()
+        playlistTransferCoordinator.handleImportedFiles(urls, completion: completion)
     }
 
     func performServerProfileImport(url: URL) {

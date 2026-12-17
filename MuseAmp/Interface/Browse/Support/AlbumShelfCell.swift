@@ -42,6 +42,9 @@ final class AlbumShelfCell: TableBaseCell {
     /// Gives a cover the same menu as VoiceOver actions, from the page's
     /// menu host. Set it before `configure(items:)`.
     var accessibilityActionsProvider: ((UIView, ResolvedArtistAlbum) -> Void)?
+    /// A cover's drag items, from the page's menu host; the session when
+    /// the cover is added to a drag under way.
+    var dragItemsProvider: ((ResolvedArtistAlbum, UIDragSession?) -> [UIDragItem])?
     /// Dragging the shelf or opening a cover's menu holds the page's
     /// updates, as touching the page itself does (UI 8, rule 3).
     var onHoldChange: (AlbumPageModel.HoldReason, Bool) -> Void = { _, _ in }
@@ -65,6 +68,8 @@ final class AlbumShelfCell: TableBaseCell {
         // content inset would add that width a second time.
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.delegate = self
+        collectionView.dragDelegate = self
+        collectionView.dragInteractionEnabled = true
         collectionView.applySoftEdgeEffects()
         collectionView.register(AlbumShelfItemCell.self, forCellWithReuseIdentifier: AlbumShelfItemCell.reuseID)
         contentView.addSubview(collectionView)
@@ -109,6 +114,7 @@ final class AlbumShelfCell: TableBaseCell {
         onSelect = { _ in }
         contextMenuProvider = nil
         accessibilityActionsProvider = nil
+        dragItemsProvider = nil
         onHoldChange = { _, _ in }
     }
 
@@ -229,6 +235,37 @@ extension AlbumShelfCell: UICollectionViewDelegate {
     }
 }
 
+/// A cover drags as its album (plan §7.1), with the shape of its long-press
+/// preview.
+extension AlbumShelfCell: UICollectionViewDragDelegate {
+    func collectionView(_: UICollectionView, itemsForBeginning _: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+        album(at: indexPath).flatMap { dragItemsProvider?($0, nil) } ?? []
+    }
+
+    func collectionView(
+        _: UICollectionView,
+        itemsForAddingTo session: UIDragSession,
+        at indexPath: IndexPath,
+        point _: CGPoint,
+    ) -> [UIDragItem] {
+        album(at: indexPath).flatMap { dragItemsProvider?($0, session) } ?? []
+    }
+
+    func collectionView(_ collectionView: UICollectionView, dragPreviewParametersForItemAt indexPath: IndexPath) -> UIDragPreviewParameters? {
+        (collectionView.cellForItem(at: indexPath) as? AlbumShelfItemCell)?.coverDragParameters()
+    }
+
+    /// Whether a cover of this shelf is being dragged.
+    var hasActiveDrag: Bool {
+        collectionView.hasActiveDrag
+    }
+
+    private func album(at indexPath: IndexPath) -> ResolvedArtistAlbum? {
+        guard let id = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        return items.first { $0.id == id }?.album
+    }
+}
+
 /// One cover of a shelf. The cover dims on touch, as the Music app's do.
 @MainActor
 final class AlbumShelfItemCell: UICollectionViewCell {
@@ -319,6 +356,11 @@ final class AlbumShelfItemCell: UICollectionViewCell {
         }
         text.append(NSAttributedString(string: item.detail))
         return text
+    }
+
+    /// The cover alone lifts, not the titles under it.
+    func coverDragParameters() -> UIDragPreviewParameters {
+        MenuPreview.dragParameters(forCover: artworkView, in: self, cornerRadius: 8)
     }
 
     func coverPreview() -> UITargetedPreview? {

@@ -225,6 +225,32 @@ struct StateStore {
         }
     }
 
+    /// Inserts the entries at `index`, clamped to `0 ... count`, in one
+    /// transaction: the entries from there on move down by the number
+    /// inserted. Each entry gets a new ID, as an append gives it. Throws
+    /// `PlaylistWriteError.playlistNotFound` for an unknown playlist.
+    func insertPlaylistEntries(_ entries: [PlaylistEntry], at index: Int, playlistID: UUID) throws {
+        guard !entries.isEmpty else {
+            return
+        }
+        try writeTransaction {
+            try requirePlaylist(id: playlistID)
+            let count = try normalizedEntryCount(playlistID: playlistID)
+            let start = max(0, min(index, count))
+            let entryIDs = try assignEntryIDs(entries.map(\.entryID), playlistID: playlistID, keepingOwnIDs: false)
+            if start < count {
+                try shiftPositions(playlistID: playlistID, from: start, through: nil, by: entries.count)
+            }
+            for (offset, (entry, entryID)) in zip(entries, entryIDs).enumerated() {
+                try database.insert(
+                    PlaylistEntryRow(entry: entry.withEntryID(entryID), playlistID: playlistID, position: start + offset),
+                    intoTable: PlaylistEntryRow.tableName,
+                )
+            }
+            try touchPlaylist(id: playlistID)
+        }
+    }
+
     func removePlaylistEntry(index: Int, playlistID: UUID) throws {
         try writeTransaction {
             let count = try normalizedEntryCount(playlistID: playlistID)

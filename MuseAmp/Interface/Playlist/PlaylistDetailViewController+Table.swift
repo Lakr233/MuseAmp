@@ -123,36 +123,3 @@ extension PlaylistDetailViewController {
         }
     }
 }
-
-// MARK: - UITableViewDragDelegate
-
-extension PlaylistDetailViewController {
-    func tableView(_: UITableView, itemsForBeginning _: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
-        guard let item = dataSource.itemIdentifier(for: indexPath),
-              case let .song(entryID, _) = item,
-              let songs = playlist?.songs,
-              let song = songs.first(where: { $0.entryID == entryID }),
-              let exportItem = exportItem(for: song)
-        else { return [] }
-
-        let fileExtension = exportItem.sourceURL.pathExtension
-        let fileName = fileExtension.isEmpty
-            ? exportItem.preferredFileBaseName
-            : "\(exportItem.preferredFileBaseName).\(fileExtension)"
-
-        let provider = NSItemProvider()
-        provider.suggestedName = fileName
-        provider.registerFileRepresentation(
-            forTypeIdentifier: "public.audio",
-            fileOptions: [],
-            visibility: .all,
-        ) { completion in
-            completion(exportItem.sourceURL, false, nil)
-            return nil
-        }
-
-        let dragItem = UIDragItem(itemProvider: provider)
-        dragItem.localObject = song
-        return [dragItem]
-    }
-}

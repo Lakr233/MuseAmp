@@ -122,6 +122,10 @@ final class SongsViewController: LibraryListViewController {
         return menus.contextMenu(.song(SongRef(song)), rowKey: item.identifier, playContext: shownSongs)
     }
 
+    override func dragSubject(for item: LibraryListItem) -> MenuSubject? {
+        song(for: item).map { .song(SongRef($0)) }
+    }
+
     /// The list Play plays a song in, read when it is tapped.
     var shownSongs: @MainActor () -> [SongRef] {
         { [weak self] in self?.allSongs.map(SongRef.init) ?? [] }

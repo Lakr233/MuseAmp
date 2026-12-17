@@ -176,6 +176,23 @@ final class PlaylistViewController: LibraryListViewController {
         buildContextMenuConfiguration(for: item, at: indexPath)
     }
 
+    override func dragSubject(for item: LibraryListItem) -> MenuSubject? {
+        UUID(uuidString: item.identifier).flatMap { playlistsByID[$0] != nil ? .playlist($0) : nil }
+    }
+
+    /// A playlist row takes songs; the list around them imports files.
+    override func dropTarget(for item: LibraryListItem?) -> MenuDropTarget {
+        guard let id = item.flatMap({ UUID(uuidString: $0.identifier) }), playlistsByID[id] != nil else {
+            return .library
+        }
+        return .playlist(id)
+    }
+
+    /// Hovering a drag over a playlist opens it, to drop between its songs.
+    override func springLoadsRow(_ item: LibraryListItem) -> Bool {
+        UUID(uuidString: item.identifier).map { playlistsByID[$0] != nil } ?? false
+    }
+
     override func willPerformPreviewAction(
         for configuration: UIContextMenuConfiguration,
         animator: any UIContextMenuInteractionCommitAnimating,

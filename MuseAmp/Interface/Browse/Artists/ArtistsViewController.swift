@@ -99,6 +99,15 @@ final class ArtistsViewController: LibraryListViewController {
         return menus.contextMenu(.artist(ArtistRowContent(artist: artist).reference), rowKey: item.identifier)
     }
 
+    override func dragSubject(for item: LibraryListItem) -> MenuSubject? {
+        artistsByKey[item.identifier].map { .artist(ArtistRowContent(artist: $0).reference) }
+    }
+
+    /// Artists come from the songs' tags: nothing goes on them.
+    override func dropTarget(for _: LibraryListItem?) -> MenuDropTarget {
+        .refusing
+    }
+
     override func libraryDidSync() {
         guard viewIfLoaded?.window != nil else {
             needsReload = true

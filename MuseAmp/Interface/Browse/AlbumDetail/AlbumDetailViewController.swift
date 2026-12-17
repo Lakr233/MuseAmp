@@ -340,6 +340,7 @@ class AlbumDetailViewController: CatalogPageViewController {
         tableView.register(DetailFooterCell.self, forCellReuseIdentifier: DetailFooterCell.reuseID)
         tableView.estimatedRowHeight = 48
         tableView.sectionHeaderTopPadding = 0
+        configureDragAndDrop()
         configureDetailTableView(backgroundColor: .systemBackground)
     }
 

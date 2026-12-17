@@ -45,8 +45,8 @@ final class SidebarViewController: UIViewController {
     private(set) var selectedDestination: RootDestination = .albums
     private(set) var selectedPlaylistID: UUID?
 
-    private var collectionView: UICollectionView!
-    private var dataSource: UICollectionViewDiffableDataSource<SidebarSection, SidebarItem>!
+    private(set) var collectionView: UICollectionView!
+    private(set) var dataSource: UICollectionViewDiffableDataSource<SidebarSection, SidebarItem>!
     private nonisolated(unsafe) var notificationObservers: [any NSObjectProtocol] = []
     private var cancellables: Set<AnyCancellable> = []
     private var isHoldingPlaylistsReload = false
@@ -130,6 +130,7 @@ final class SidebarViewController: UIViewController {
             $0.delegate = self
             $0.applySoftEdgeEffects()
         }
+        configureDragAndDrop()
 
         view.addSubview(collectionView)
         collectionView.snp.makeConstraints { make in

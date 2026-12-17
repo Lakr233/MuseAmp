@@ -224,6 +224,9 @@ protocol MenuFactsSource: AnyObject {
     /// Whether the queue holds `trackID` at `index` now, read when a queue
     /// row's pick runs.
     func queueHolds(_ trackID: String, at index: Int) -> Bool
+    /// An album's, an artist's or a playlist's songs alone, with no
+    /// download state: a drop adds them (`MenuHost+Drag`).
+    func listSongs(for request: MenuRequest) async -> [SongRef]
 }
 
 /// Reads the facts from the app's stores.
@@ -289,6 +292,10 @@ final class LiveMenuFactsSource: MenuFactsSource {
         facts.isOffline = network.hasReported && network.connectionType == .none
         facts.playerIndex = environment.playbackController.latestSnapshot.playerIndex
         return facts
+    }
+
+    func listSongs(for request: MenuRequest) async -> [SongRef] {
+        await listSongs(of: request.subject)
     }
 
     func queueHolds(_ trackID: String, at index: Int) -> Bool {

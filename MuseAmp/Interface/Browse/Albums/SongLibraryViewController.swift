@@ -119,6 +119,16 @@ final class SongLibraryViewController: LibraryListViewController {
         buildContextMenuConfiguration(for: item, at: indexPath)
     }
 
+    override func dragSubject(for item: LibraryListItem) -> MenuSubject? {
+        albumsByID[item.identifier].map { .album(AlbumRef($0)) }
+    }
+
+    /// Albums come from the songs' tags: nothing goes on an album row.
+    /// Files dropped on the list are imported.
+    override func dropTarget(for item: LibraryListItem?) -> MenuDropTarget {
+        item == nil ? .library : .refusing
+    }
+
     override func libraryDidSync() {
         guard viewIfLoaded?.window != nil else {
             albumsNeedReload = true
