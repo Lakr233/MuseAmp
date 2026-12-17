@@ -135,7 +135,7 @@ struct MenuHostTests {
     @Test
     func `an item no longer offered when picked does nothing`() async throws {
         let (host, performer, source, _) = makeHost()
-        let request = host.makeRequest(hello) { [MenuFixtures.hello] }
+        let request = host.makeRequest(hello, playContext: { [MenuFixtures.hello] })
         let facts = MenuFixtures.facts()
         let plan = MenuPlanner.plan(request, facts: facts)
         let export = try #require(MenuFixtures.item(.export, in: plan))
@@ -161,7 +161,7 @@ struct MenuHostTests {
     func `Play reads the list on screen when tapped`() async throws {
         let (host, performer, _, _) = makeHost()
         let list = PlayContextHolder()
-        let request = host.makeRequest(hello) { list.songs }
+        let request = host.makeRequest(hello, playContext: { list.songs })
         let facts = MenuFixtures.facts()
         let play = try #require(MenuFixtures.item(.play, in: MenuPlanner.plan(request, facts: facts)))
 
@@ -195,7 +195,7 @@ struct MenuHostTests {
         await waitUntil("the three picks ran") { performer.calls.count == 3 }
         #expect(performer.calls == [
             "addToPlaylist t1 \(MenuFixtures.mixID.uuidString)",
-            "addToNewPlaylist t1",
+            "addToNewPlaylist t1 named ",
             "copy t1",
         ])
     }

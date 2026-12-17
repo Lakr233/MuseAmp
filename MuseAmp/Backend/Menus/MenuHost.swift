@@ -13,9 +13,9 @@ import UIKit
 /// every surface from the catalogue through the planner and the renderer:
 /// long-press, the page's "…", button menus, swipes and VoiceOver actions.
 ///
-/// Every song menu comes from here. The providers below stay until the
-/// album, artist and playlist menus (phase 3) and the page "…" and Select
-/// mode (phase 4) move too.
+/// Every song, album, artist and playlist menu comes from here. The
+/// providers below stay until the page "…" and Select mode (phase 4) move
+/// too.
 @MainActor
 final class MenuHost {
     let environment: AppEnvironment
@@ -27,6 +27,10 @@ final class MenuHost {
     let factsSource: MenuFactsSource
     /// Tests resolve deferred items through their own factory.
     var deferredFactory: MenuRenderer.DeferredFactory = MenuRenderer.uncached
+    /// How long a deferred item, or a pick that reads a list's songs,
+    /// waits for its facts (the server, for a server album) before it
+    /// gives up: the item shows nothing, the pick does nothing.
+    var factsTimeout: Duration = .seconds(10)
     /// How the mini player and Now Playing show lyrics and the queue.
     var onShowLyrics: (() -> Void)?
     var onShowQueue: (() -> Void)?
@@ -42,6 +46,8 @@ final class MenuHost {
     var onDeleteFromLibrary: (([SongRef]) -> Void)?
     /// Called after songs left the library, so the screen reloads.
     var onLibraryChange: (() -> Void)?
+    /// The row a share sheet points at on iPad; the screen's view when nil.
+    var shareAnchor: ((MenuSubject) -> UIView?)?
 
     /// True from the moment a long-press menu of this screen shows until
     /// its dismiss animation ended. Lists hold their updates meanwhile.
@@ -70,6 +76,11 @@ final class MenuHost {
         locations: environment.paths,
         apiClient: environment.apiClient,
         libraryDatabase: environment.libraryDatabase,
+    )
+
+    lazy var playlistTransfer = PlaylistTransferCoordinator(
+        viewController: viewController,
+        environment: environment,
     )
 
     lazy var navigator = LibraryNavigator(
@@ -113,8 +124,15 @@ final class MenuHost {
         _ subject: MenuSubject,
         surface: MenuSurface = .contextMenu,
         playContext: (@MainActor () -> [SongRef])? = nil,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
     ) -> MenuRequest {
-        MenuRequest(subject: subject, place: place, surface: surface, playContext: playContext)
+        MenuRequest(
+            subject: subject,
+            place: place,
+            surface: surface,
+            playContext: playContext,
+            knownSongs: knownSongs,
+        )
     }
 
     /// The menu as values, with the facts as they are now.
@@ -132,10 +150,11 @@ final class MenuHost {
         _ subject: MenuSubject,
         rowKey: String? = nil,
         playContext: (@MainActor () -> [SongRef])? = nil,
+        previewProvider: UIContextMenuContentPreviewProvider? = nil,
     ) -> UIContextMenuConfiguration {
         UIContextMenuConfiguration(
             identifier: MenuItemID(subject, rowKey: rowKey).identifier,
-            previewProvider: nil,
+            previewProvider: previewProvider,
         ) { [weak self] _ in
             self?.menu(for: subject, playContext: playContext)
         }
@@ -157,6 +176,14 @@ final class MenuHost {
             return
         }
         tableView.contextMenuInteraction?.dismissMenu()
+    }
+
+    /// The same for a collection view, such as the sidebar.
+    func dismissContextMenu(in collectionView: UICollectionView, ifRowIsGone isListed: (String) -> Bool) {
+        guard isShowingContextMenu, let rowKey = openContextMenu?.rowKey, !isListed(rowKey) else {
+            return
+        }
+        collectionView.contextMenuInteraction?.dismissMenu()
     }
 
     /// From the table's `willEndContextMenuInteraction`: the menu counts as
@@ -215,8 +242,9 @@ final class MenuHost {
         for subject: MenuSubject,
         surface: MenuSurface = .contextMenu,
         playContext: (@MainActor () -> [SongRef])? = nil,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
     ) -> UIMenu {
-        let request = makeRequest(subject, surface: surface, playContext: playContext)
+        let request = makeRequest(subject, surface: surface, playContext: playContext, knownSongs: knownSongs)
         let facts = factsSource.quickFacts(for: request)
         return renderer(for: request, facts: facts).menu(for: MenuPlanner.plan(request, facts: facts))
     }
@@ -248,6 +276,26 @@ final class MenuHost {
             let sections = renderer(for: request, facts: facts).sections(for: plan)
             completion(Self.headed(sections, by: plan.header))
         }])
+    }
+
+    /// One action of the subject's menu inside a menu the host does not
+    /// build yet (the album page "…" until phase 4), planned when that
+    /// menu opens.
+    func deferredItem(
+        _ action: MenuActionID,
+        for subject: MenuSubject,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
+    ) -> UIMenuElement {
+        deferredFactory { [weak self] completion in
+            guard let self else {
+                completion([])
+                return
+            }
+            let request = makeRequest(subject, surface: .pageButton, knownSongs: knownSongs)
+            let facts = factsSource.quickFacts(for: request)
+            let nodes = MenuPlanner.nodes(for: [action], request: request, facts: facts)
+            completion(renderer(for: request, facts: facts).elements(for: nodes))
+        }
     }
 
     /// A deferred element cannot title the menu it sits in, and UIKit does
@@ -381,6 +429,35 @@ final class MenuHost {
     /// first; Cancel, or an alert torn down by a fold, performs nothing.
     func perform(_ item: MenuPlanItem, request: MenuRequest, facts openedWith: MenuFacts) {
         let facts = factsSource.quickFacts(for: request).merging(openedWith)
+        // An album's or an artist's songs are read when an item that acts
+        // on them is picked, if the menu did not read them.
+        let missing = Self.kindsToLoad(before: item.action, request: request).subtracting(facts.loaded)
+        guard missing.isEmpty else {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard let loaded = await loadFacts(missing, for: request) else {
+                    AppLog.warning(self, "perform \(item.action.rawValue) skipped: facts did not load in time")
+                    return
+                }
+                perform(item, request: request, checkedFacts: facts.merging(loaded))
+            }
+            return
+        }
+        perform(item, request: request, checkedFacts: facts)
+    }
+
+    /// What `perform` reads before acting: the action's own needs and,
+    /// for an action on a list's songs, the songs.
+    static func kindsToLoad(before id: MenuActionID, request: MenuRequest) -> Set<FactKind> {
+        let action = MenuCatalogue.action(id)
+        var kinds = action.needs(for: request.subject)
+        if action.readsListSongs, request.subject.isList {
+            kinds.formUnion([.songs, .downloaded])
+        }
+        return kinds
+    }
+
+    private func perform(_ item: MenuPlanItem, request: MenuRequest, checkedFacts facts: MenuFacts) {
         guard Self.isOffered(MenuPlanner.node(for: item.action, request: request, facts: facts)) else {
             AppLog.info(self, "perform \(item.action.rawValue) skipped: no longer offered")
             return
@@ -496,19 +573,55 @@ final class MenuHost {
         return factsSource.queueHolds(song.trackID, at: index)
     }
 
+    /// The facts, or nil when they take longer than `factsTimeout`.
+    func loadFacts(_ kinds: Set<FactKind>, for request: MenuRequest) async -> MenuFacts? {
+        let source = factsSource
+        let timeout = factsTimeout
+        return await withCheckedContinuation { continuation in
+            let once = MenuFactsOnce(continuation)
+            let load = Task { @MainActor in
+                let facts = await source.facts(kinds, for: request)
+                once.finish(facts)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: timeout)
+                if once.finish(nil) {
+                    AppLog.warning("MenuHost", "facts \(kinds.count) kinds timed out")
+                    load.cancel()
+                }
+            }
+        }
+    }
+
     private func renderer(for request: MenuRequest, facts: MenuFacts) -> MenuRenderer {
-        MenuRenderer(
+        // What the menu knows: deferred items add what they loaded, so a
+        // pick from one of them acts on the facts it was shown with.
+        let known = MenuFactsBox(facts)
+        return MenuRenderer(
             deferredFactory: deferredFactory,
             perform: { [weak self] item in
-                self?.perform(item, request: request, facts: facts)
+                self?.perform(item, request: request, facts: known.facts)
             },
             resolvePending: { [weak self] actions in
                 guard let self else {
                     return []
                 }
-                let kinds = Set(actions.flatMap { MenuCatalogue.action($0).needs }).filter(\.isAsync)
-                let loaded = await factsSource.facts(kinds, for: request)
-                return MenuPlanner.nodes(for: actions, request: request, facts: facts.merging(loaded))
+                let kinds = Set(actions.flatMap { MenuCatalogue.action($0).needs(for: request.subject) })
+                    .subtracting(known.facts.loaded)
+                if !kinds.isEmpty {
+                    guard let loaded = await loadFacts(kinds, for: request) else {
+                        return []
+                    }
+                    known.facts = known.facts.merging(loaded)
+                }
+                // An item still waiting (a fact that failed to load) shows
+                // nothing rather than another loading row.
+                return MenuPlanner.nodes(for: actions, request: request, facts: known.facts).filter { node in
+                    if case .pending = node {
+                        return false
+                    }
+                    return true
+                }
             },
         )
     }
@@ -523,5 +636,35 @@ private final class AccessibilityRow {
     init(subject: MenuSubject, playContext: (@MainActor () -> [SongRef])?) {
         self.subject = subject
         self.playContext = playContext
+    }
+}
+
+/// The facts a menu has so far, shared by its deferred items.
+@MainActor
+private final class MenuFactsBox {
+    var facts: MenuFacts
+
+    init(_ facts: MenuFacts) {
+        self.facts = facts
+    }
+}
+
+/// Resumes a continuation once: with the facts, or with nil on timeout.
+@MainActor
+private final class MenuFactsOnce {
+    private var continuation: CheckedContinuation<MenuFacts?, Never>?
+
+    init(_ continuation: CheckedContinuation<MenuFacts?, Never>) {
+        self.continuation = continuation
+    }
+
+    @discardableResult
+    func finish(_ facts: MenuFacts?) -> Bool {
+        guard let continuation else {
+            return false
+        }
+        self.continuation = nil
+        continuation.resume(returning: facts)
+        return true
     }
 }

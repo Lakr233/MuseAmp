@@ -19,8 +19,17 @@ struct MenuCatalogueTests {
 
     @Test
     func `every action has a symbol the system draws`() {
-        let subjects: [MenuSubject] = [.song(MenuFixtures.hello), .download(trackID: "t1")]
-        let facts = [MenuFixtures.facts(), MenuFixtures.facts(liked: true, download: .failed)]
+        let subjects: [MenuSubject] = [
+            .song(MenuFixtures.hello),
+            .download(trackID: "t1"),
+            .album(MenuFixtures.album25),
+            .playlist(MenuFixtures.mixID),
+        ]
+        let facts = [
+            MenuFixtures.facts(),
+            MenuFixtures.facts(liked: true, download: .failed),
+            MenuFixtures.listFacts(serverTracks: [MenuFixtures.hello]),
+        ]
         for action in MenuCatalogue.all {
             for subject in subjects {
                 for facts in facts {
@@ -39,7 +48,9 @@ struct MenuCatalogueTests {
         let chinese = try #require(Bundle(path: path))
         let missing = "\u{1}missing"
         var titles = Set<String>()
+        let allDownloaded = MenuFixtures.listFacts(serverTracks: [MenuFixtures.hello])
         for action in MenuCatalogue.all {
+            titles.insert(action.title(allDownloaded, .album(MenuFixtures.album25)))
             titles.insert(action.title(MenuFixtures.facts(), .song(MenuFixtures.hello)))
             titles.insert(action.title(MenuFixtures.facts(liked: true), .song(MenuFixtures.hello)))
             if let shortTitle = action.shortTitle {
@@ -60,7 +71,8 @@ struct MenuCatalogueTests {
             if action.isDestructive {
                 #expect((action.confirmation == nil) == exempt, "\(action.id.rawValue)")
             } else {
-                #expect(action.confirmation == nil, "\(action.id.rawValue) asks but is not red")
+                let asks = MenuCatalogue.confirmedPlainActions.contains(action.id)
+                #expect((action.confirmation != nil) == asks, "\(action.id.rawValue) asks but is not red")
                 #expect(!exempt)
             }
         }
@@ -100,11 +112,11 @@ struct MenuCatalogueTests {
                     #expect(!MenuCatalogue.action(id).isDestructive, "\(layout.name): \(id.rawValue) is red but not last")
                 }
             }
-            // The playing song has no red action; elsewhere the last
-            // section is the red one.
+            // The playing song and an artist have no red action;
+            // elsewhere the last section is the red one.
             let red = last.filter { MenuCatalogue.action($0).isDestructive }
             #expect(red.isEmpty || red == last, "\(layout.name) mixes red and plain actions")
-            #expect(red.isEmpty == (layout.name == "playingSong"), "\(layout.name)")
+            #expect(red.isEmpty == MenuLayout.withoutRedActions.contains(layout.name), "\(layout.name)")
         }
     }
 

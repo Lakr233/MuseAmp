@@ -6,12 +6,14 @@
 //
 
 import Foundation
+import MuseAmpDatabaseKit
 
 /// Every menu action, by a stable name. The raw value names commands on
 /// the Mac menu bar and in logs.
 nonisolated enum MenuActionID: String, CaseIterable, Hashable, Sendable {
     // Play
     case play
+    case shuffle
     case playNext
     case addToQueue
     case like
@@ -22,7 +24,9 @@ nonisolated enum MenuActionID: String, CaseIterable, Hashable, Sendable {
     // Library
     case addToPlaylist
     case newPlaylist
+    case saveAsPlaylist
     case download
+    case downloadAll
     // Go to
     case goToAlbum
     case goToArtist
@@ -32,16 +36,24 @@ nonisolated enum MenuActionID: String, CaseIterable, Hashable, Sendable {
     case export
     case exportLyrics
     case reloadLyrics
+    case sharePlaylist
+    case renamePlaylist
+    case duplicatePlaylist
     // Copy
     case copy
+    case copySongNames
+    case copyArtistName
     case copyLine
     // Fix
+    case removeDuplicates
     case repairArtwork
     // Remove
     case removeFromPlaylist
     case removeFromQueue
     case cancelDownload
     case deleteFromLibrary
+    case clearPlaylist
+    case deletePlaylist
 }
 
 /// The section order every subject follows: play, library, go to, share,
@@ -129,8 +141,13 @@ struct MenuAction {
     let shortTitle: String?
     let symbol: Text
     let isDestructive: Bool
-    /// Facts the rules read. An async kind makes the item pending.
+    /// Facts the rules read. A kind not loaded when the menu opens makes
+    /// the item pending.
     let needs: Set<FactKind>
+    /// Acts on the songs of an album, an artist or a playlist. `perform`
+    /// reads them first when the menu did not; an artist's songs also
+    /// decide whether the item shows (`MenuSubject.songsDecideListItems`).
+    let readsListSongs: Bool
     let availability: Rule
     let subtitle: Subtitle?
     /// Makes the item a submenu of these sections.
@@ -149,6 +166,7 @@ struct MenuAction {
         symbol: @escaping Text,
         isDestructive: Bool = false,
         needs: Set<FactKind> = [],
+        readsListSongs: Bool = false,
         availability: @escaping Rule,
         subtitle: Subtitle? = nil,
         choices: Choices? = nil,
@@ -163,6 +181,7 @@ struct MenuAction {
         self.symbol = symbol
         self.isDestructive = isDestructive
         self.needs = needs
+        self.readsListSongs = readsListSongs
         self.availability = availability
         self.subtitle = subtitle
         self.choices = choices
@@ -174,6 +193,17 @@ struct MenuAction {
     /// The same title for every subject.
     static func fixed(_ text: String) -> Text {
         { _, _ in text }
+    }
+
+    /// What must be loaded before the item can be planned for `subject`.
+    /// An item on a list's songs reads them when picked, so it does not
+    /// wait for them, unless they decide whether it shows (an artist).
+    func needs(for subject: MenuSubject) -> Set<FactKind> {
+        guard readsListSongs, subject.isList else {
+            return needs
+        }
+        let songKinds: Set<FactKind> = [.songs, .downloaded]
+        return subject.songsDecideListItems ? needs.union(songKinds) : needs.subtracting(songKinds)
     }
 }
 
@@ -234,7 +264,8 @@ protocol MenuPerforming: AnyObject {
     func removeFromQueue(at index: Int)
     func toggleLike(_ song: SongRef)
     func addToPlaylist(_ songs: [SongRef], playlistID: UUID)
-    func addToNewPlaylist(_ songs: [SongRef])
+    /// Asks for a name, pre-filled with `name`.
+    func addToNewPlaylist(_ songs: [SongRef], name: String)
     func download(_ song: SongRef) async
     func retryDownload(trackID: String)
     func allowCellularDownload(trackID: String)
@@ -250,6 +281,31 @@ protocol MenuPerforming: AnyObject {
     func repairArtwork(_ song: SongRef)
     func removeFromPlaylist(_ song: SongRef, playlistID: UUID)
     func deleteFromLibrary(_ songs: [SongRef])
+
+    // Lists: an album, an artist or a playlist.
+
+    /// Plays or queues the downloaded songs, in order; with none
+    /// downloaded, asks to download them all (decision 1).
+    func playList(_ songs: [SongRef], mode: MenuListPlayMode, subject: MenuSubject) async
+    /// One write, the album's name, no prompt.
+    func saveAsPlaylist(_ songs: [SongRef], name: String)
+    /// Downloads the songs not on this device. An album asks the server
+    /// for its tracks, which carry their covers.
+    func downloadAll(_ songs: [SongRef], album: AlbumRef?) async
+    func sharePlaylist(_ id: UUID)
+    func renamePlaylist(_ id: UUID)
+    func duplicatePlaylist(_ id: UUID)
+    func removeDuplicates(in id: UUID)
+    func clearPlaylist(_ id: UUID)
+    func deletePlaylist(_ id: UUID)
+}
+
+/// How a list's songs start.
+nonisolated enum MenuListPlayMode: Hashable, Sendable {
+    case play
+    case shuffle
+    case next
+    case queue
 }
 
 /// Every action, declared once in the group files beside this one.
@@ -258,6 +314,7 @@ enum MenuCatalogue {
         + libraryActions
         + goToActions
         + shareActions
+        + playlistActions
         + copyActions
         + fixActions
         + removeActions
@@ -278,12 +335,23 @@ enum MenuCatalogue {
     /// the queue and cancelling one download.
     static let unconfirmedDestructiveActions: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
 
+    /// The one action that asks first without being red: Remove Duplicates
+    /// keeps a copy of every song (plan §4.7).
+    static let confirmedPlainActions: Set<MenuActionID> = [.removeDuplicates]
+
     /// Actions that take away the row the menu was opened on: they run
     /// once the menu has closed (`MenuHost.afterContextMenuCloses`).
     static let waitsForMenuToClose: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
 }
 
 // MARK: - Rules shared by the group files
+
+extension ArtistReference {
+    /// The name a menu shows and copies.
+    var menuName: String {
+        name.nilIfEmpty ?? String(localized: "Unknown Artist")
+    }
+}
 
 nonisolated extension MenuSubject {
     /// The queue index of a queue row.
@@ -297,18 +365,55 @@ nonisolated extension MenuSubject {
 
 extension MenuAction {
     /// Shown for one song (a song row, a queue row, a lyric line, a
-    /// download task).
+    /// download task), never for an album of one song.
     static func oneSong(_ facts: MenuFacts, _ request: MenuRequest) -> MenuAvailability {
-        facts.songs(of: request.subject).count == 1 ? .shown : .hidden
+        request.subject.isSingleSong && facts.songs(of: request.subject).count == 1 ? .shown : .hidden
     }
 
-    /// Shown for songs and song selections, not for queue rows or tasks.
+    /// Shown for songs, song selections and lists that have something to
+    /// play, not for queue rows or tasks. An album row always has songs
+    /// (they are read when picked); an artist needs a downloaded one,
+    /// having no Download All; a playlist needs one.
     static func songList(_ facts: MenuFacts, _ request: MenuRequest) -> MenuAvailability {
         switch request.subject {
-        case .song, .lyricLine, .selection(.songs):
+        case .song, .lyricLine, .selection(.songs), .playlist:
             facts.songs(of: request.subject).isEmpty ? .hidden : .shown
+        case .album:
+            .shown
+        case .artist:
+            facts.listSongs.contains(where: facts.isDownloaded) ? .shown : .hidden
         default:
             .hidden
+        }
+    }
+
+    /// Shown for an album, an artist or a playlist.
+    static func list(_: MenuFacts, _ request: MenuRequest) -> MenuAvailability {
+        request.subject.isList ? .shown : .hidden
+    }
+
+    /// Shown for a playlist; `allowsLiked` false leaves Liked Songs out.
+    static func playlist(allowsLiked: Bool) -> Rule {
+        { _, request in
+            guard let id = request.subject.playlistID else {
+                return .hidden
+            }
+            return allowsLiked || id != Playlist.likedSongsPlaylistID ? .shown : .hidden
+        }
+    }
+
+    /// The name New Playlist… starts with: the album's title, the
+    /// artist's name, "*Name* Copy" for a playlist (decision 2).
+    static func newPlaylistName(_ facts: MenuFacts, _ subject: MenuSubject) -> String {
+        switch subject {
+        case let .album(album):
+            album.title
+        case let .artist(artist):
+            artist.name
+        case let .playlist(id):
+            facts.playlist(id).map { String(localized: "\($0.name) Copy") } ?? ""
+        default:
+            ""
         }
     }
 }

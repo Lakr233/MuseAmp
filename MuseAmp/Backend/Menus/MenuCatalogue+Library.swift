@@ -15,15 +15,20 @@ extension MenuCatalogue {
             title: MenuAction.fixed(String(localized: "Add to Playlist")),
             symbol: MenuAction.fixed("text.badge.plus"),
             needs: [.playlists],
+            readsListSongs: true,
             availability: { facts, request in
-                facts.songs(of: request.subject).isEmpty ? .hidden : .shown
+                if request.subject.isList {
+                    return MenuAction.songList(facts, request)
+                }
+                return facts.songs(of: request.subject).isEmpty ? .hidden : .shown
             },
             choices: { facts, request in
-                // Every playlist but the one on screen (B3). A playlist that
+                // Every playlist but the one on screen (B3) and the one the
+                // menu is about (this replaces Merge Into…). A playlist that
                 // holds the song already takes another copy (owner's call:
                 // duplicates are allowed), so none is greyed out.
                 let playlists = facts.playlists
-                    .filter { $0.id != request.place.playlistID }
+                    .filter { $0.id != request.place.playlistID && $0.id != request.subject.playlistID }
                     .map { playlist in
                         MenuChoice(
                             title: playlist.name,
@@ -49,8 +54,31 @@ extension MenuCatalogue {
             group: .library,
             title: MenuAction.fixed(String(localized: "New Playlist…")),
             symbol: MenuAction.fixed("plus"),
+            readsListSongs: true,
             availability: { _, _ in .shown },
-            perform: { $0.performer.addToNewPlaylist($0.songs) },
+            perform: { invocation in
+                invocation.performer.addToNewPlaylist(
+                    invocation.songs,
+                    name: MenuAction.newPlaylistName(invocation.facts, invocation.subject),
+                )
+            },
+        ),
+        MenuAction(
+            id: .saveAsPlaylist,
+            group: .library,
+            title: MenuAction.fixed(String(localized: "Save as Playlist")),
+            symbol: MenuAction.fixed("music.note.list"),
+            readsListSongs: true,
+            availability: { _, request in
+                guard case .album = request.subject else {
+                    return .hidden
+                }
+                return .shown
+            },
+            perform: { invocation in
+                guard case let .album(album) = invocation.subject else { return }
+                invocation.performer.saveAsPlaylist(invocation.songs, name: album.title)
+            },
         ),
         MenuAction(
             id: .download,
@@ -62,7 +90,7 @@ extension MenuCatalogue {
                 let songs = facts.songs(of: request.subject)
                 // A download is asked for by album, so a song without one
                 // cannot be fetched.
-                guard songs.count == 1, let song = songs.first,
+                guard request.subject.isSingleSong, songs.count == 1, let song = songs.first,
                       !facts.isDownloaded(song), song.albumID != nil
                 else {
                     return .hidden
@@ -72,6 +100,37 @@ extension MenuCatalogue {
             perform: { invocation in
                 guard let song = invocation.songs.first else { return }
                 await invocation.performer.download(song)
+            },
+        ),
+        MenuAction(
+            id: .downloadAll,
+            group: .library,
+            title: { facts, _ in
+                facts.serverTracks?.isAllDownloaded == true
+                    ? String(localized: "All Downloaded")
+                    : String(localized: "Download All Songs")
+            },
+            symbol: { facts, _ in
+                facts.serverTracks?.isAllDownloaded == true ? "checkmark.circle" : "arrow.down.circle"
+            },
+            needs: [.serverTracks, .network],
+            availability: { facts, request in
+                // An album the server does not know (imported files) has
+                // nothing to fetch; an empty playlist neither.
+                switch request.subject {
+                case .album, .playlist:
+                    break
+                default:
+                    return .hidden
+                }
+                guard let tracks = facts.serverTracks, !tracks.songs.isEmpty else {
+                    return .hidden
+                }
+                return tracks.isAllDownloaded || facts.isOffline ? .disabled(subtitle: nil) : .shown
+            },
+            perform: { invocation in
+                guard let tracks = invocation.facts.serverTracks else { return }
+                await invocation.performer.downloadAll(tracks.notDownloaded, album: invocation.subject.albumRef)
             },
         ),
     ]

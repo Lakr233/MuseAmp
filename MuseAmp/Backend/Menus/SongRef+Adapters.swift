@@ -128,6 +128,29 @@ nonisolated extension SongRef {
     }
 }
 
+nonisolated extension AlbumRef {
+    /// An album of the library (the Albums tab, Search).
+    init(_ album: AlbumGroup) {
+        self.init(id: album.albumID, title: album.albumTitle, artistName: album.artistName, origin: .library)
+    }
+
+    /// A shelf cover on an artist page: a library album when one of its
+    /// songs is downloaded.
+    init(_ album: ResolvedArtistAlbum) {
+        self.init(
+            id: album.id,
+            title: album.displayTitle,
+            artistName: album.artistName,
+            origin: album.isServerOnly ? .catalog : .library,
+        )
+    }
+
+    /// An album only on the server (Search).
+    init(_ album: CatalogAlbum) {
+        self.init(id: album.id, title: album.attributes.name, artistName: album.attributes.artistName, origin: .catalog)
+    }
+}
+
 extension PlaybackController {
     /// Likes or unlikes the song with the full entry its adapter built, so
     /// Liked Songs keeps its album (B2).

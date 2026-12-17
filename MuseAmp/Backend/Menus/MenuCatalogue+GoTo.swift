@@ -20,7 +20,7 @@ extension MenuCatalogue {
                 // album page finds its album from the song, as a tap on a
                 // server song does.
                 let songs = facts.songs(of: request.subject)
-                guard songs.count == 1, let song = songs.first else {
+                guard request.subject.isSingleSong, songs.count == 1, let song = songs.first else {
                     return .hidden
                 }
                 // On its own album's page the song is there already.
@@ -42,26 +42,30 @@ extension MenuCatalogue {
             title: MenuAction.fixed(String(localized: "Go to Artist")),
             symbol: MenuAction.fixed(ArtistMenuProvider.symbol),
             needs: [.credits],
-            availability: MenuAction.oneSong,
+            availability: { facts, request in
+                if case .album = request.subject {
+                    return .shown
+                }
+                return MenuAction.oneSong(facts, request)
+            },
             choices: { facts, request in
-                // Main performers, then guests (`ArtistMenuProvider`); not
-                // the artist whose page this is, and never "Various
-                // Artists".
+                // Main performers, then guests (`ArtistMenuProvider`); an
+                // album's owners. Not the artist whose page this is, and
+                // never "Various Artists" (so a compilation has none).
                 let pageArtistKey = request.place.artistKey
-                var choices: [MenuChoice] = []
-                for song in facts.songs(of: request.subject) {
-                    for artist in facts.credits[song.trackID] ?? [] {
-                        guard artist.key != pageArtistKey,
-                              ArtistIdentity.kind(forKey: artist.key) == .artist
-                        else {
-                            continue
-                        }
-                        choices.append(MenuChoice(
-                            title: artist.name,
-                            symbol: ArtistMenuProvider.symbol,
-                            argument: .artist(artist),
-                        ))
+                var seen: Set<String> = []
+                let choices = facts.artists(of: request.subject).compactMap { artist -> MenuChoice? in
+                    guard artist.key != pageArtistKey,
+                          ArtistIdentity.kind(forKey: artist.key) == .artist,
+                          seen.insert(artist.key).inserted
+                    else {
+                        return nil
                     }
+                    return MenuChoice(
+                        title: artist.name,
+                        symbol: ArtistMenuProvider.symbol,
+                        argument: .artist(artist),
+                    )
                 }
                 return [choices]
             },

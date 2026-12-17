@@ -135,11 +135,15 @@ enum MenuPlanner {
         actions.compactMap { node(for: $0, request: request, facts: facts) }
     }
 
-    /// The subject's swipe: its first red item, with the short title.
+    /// The subject's swipe: its first red item, or the one its layout
+    /// names, with the short title.
     static func swipeItem(_ request: MenuRequest, facts: MenuFacts) -> MenuPlanItem? {
         var request = request
         request.surface = .swipe
-        return plan(request, facts: facts).items.first { $0.isDestructive && !$0.isDisabled }
+        let wanted = MenuLayout.swipeAction(for: request.subject)
+        return plan(request, facts: facts).items.first { item in
+            item.isDestructive && !item.isDisabled && (wanted == nil || item.action == wanted)
+        }
     }
 
     /// Every long-press menu names its subject, a song as its row shows
@@ -158,9 +162,9 @@ enum MenuPlanner {
         case let .album(album):
             return album.title
         case let .artist(artist):
-            return artist.name
+            return artist.menuName
         case let .playlist(id):
-            return facts.playlists.first { $0.id == id }?.name
+            return facts.playlist(id)?.name
         case .selection, .page, .searchHistory:
             return nil
         }
@@ -169,7 +173,7 @@ enum MenuPlanner {
     static func node(for id: MenuActionID, request: MenuRequest, facts: MenuFacts) -> MenuPlanNode? {
         let action = MenuCatalogue.action(id)
         let subject = request.subject
-        guard action.needs.isSubset(of: facts.loaded) else {
+        guard action.needs(for: subject).isSubset(of: facts.loaded) else {
             return .pending(id, title: action.title(facts, subject))
         }
 

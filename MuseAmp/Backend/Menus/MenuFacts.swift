@@ -8,9 +8,9 @@
 import Foundation
 import MuseAmpDatabaseKit
 
-/// A kind of fact an action reads. Quick kinds are read when the menu
-/// opens; async kinds make the action a pending item the renderer turns
-/// into one deferred element.
+/// A kind of fact an action reads. Most are read when the menu opens;
+/// the ones `loadedLater(for:)` names for the subject need the database or
+/// the server, so the actions needing them are pending until they arrive.
 nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     /// The subject's songs that have a file on this device: one query for
     /// all of them.
@@ -24,14 +24,42 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     /// The current queue position.
     case queue
     case downloadTasks
-    /// Artist credits for Go to Artist: a library query, so async.
+    /// Artist credits for Go to Artist: a library query.
     case credits
+    /// The songs of an album, an artist or a playlist (`listSongs`). A
+    /// playlist's are in memory; an album's and an artist's are a library
+    /// query, or the server for an album only there.
+    case songs
+    /// What the server holds of an album, for Download All Songs.
+    case serverTracks
 
-    var isAsync: Bool {
-        self == .credits
+    /// What the facts read when the menu opens cannot know about this
+    /// subject: a song's credits; an album's or an artist's songs, and
+    /// with them which are downloaded.
+    static func loadedLater(for subject: MenuSubject) -> Set<FactKind> {
+        switch subject {
+        case .album:
+            [.songs, .downloaded, .credits, .serverTracks]
+        case .artist:
+            [.songs, .downloaded]
+        default:
+            [.credits]
+        }
     }
 
-    static let quick: Set<FactKind> = Set(allCases.filter { !$0.isAsync })
+    /// What a menu of one song knows when it opens; tests start from it.
+    static let quick: Set<FactKind> = Set(allCases).subtracting([.credits])
+}
+
+/// The songs the server holds of an album or a playlist, and which of them
+/// are not on this device: Download All Songs fetches those.
+nonisolated struct MenuServerTracksFact: Hashable, Sendable {
+    var songs: [SongRef]
+    var notDownloaded: [SongRef]
+
+    var isAllDownloaded: Bool {
+        notDownloaded.isEmpty
+    }
 }
 
 nonisolated struct MenuPlaylistFact: Hashable, Sendable {
@@ -75,8 +103,16 @@ nonisolated struct MenuFacts: Hashable, Sendable {
     /// The queue index of the playing song.
     var playerIndex: Int?
     var downloadTasks: [String: MenuDownloadFact]
-    /// Artist credits by track ID, main performers first.
+    /// Artist credits by track ID, main performers first; an album's
+    /// owners under `albumCreditsKey(_:)`.
     var credits: [String: [ArtistReference]]
+    /// The songs of an album, an artist or a playlist, in play order.
+    var listSongs: [SongRef]
+    /// How many songs a playlist holds more than once.
+    var duplicateCount: Int
+    /// What Download All Songs fetches; nil when the subject has nothing
+    /// the server could send (an imported album).
+    var serverTracks: MenuServerTracksFact?
 
     init(
         loaded: Set<FactKind> = FactKind.quick,
@@ -88,6 +124,9 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         playerIndex: Int? = nil,
         downloadTasks: [String: MenuDownloadFact] = [:],
         credits: [String: [ArtistReference]] = [:],
+        listSongs: [SongRef] = [],
+        duplicateCount: Int = 0,
+        serverTracks: MenuServerTracksFact? = nil,
     ) {
         self.loaded = loaded
         self.downloadedTrackIDs = downloadedTrackIDs
@@ -98,14 +137,36 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         self.playerIndex = playerIndex
         self.downloadTasks = downloadTasks
         self.credits = credits
+        self.listSongs = listSongs
+        self.duplicateCount = duplicateCount
+        self.serverTracks = serverTracks
     }
 
-    /// The songs of the subject, a download task's included.
+    /// Where an album's owners sit in `credits`.
+    static func albumCreditsKey(_ albumID: String) -> String {
+        "album:\(albumID)"
+    }
+
+    /// The songs of the subject: a download task's, a list's, or the ones
+    /// the subject names.
     func songs(of subject: MenuSubject) -> [SongRef] {
-        if case let .download(trackID) = subject {
-            return downloadTasks[trackID].map { [$0.song] } ?? []
+        switch subject {
+        case let .download(trackID):
+            downloadTasks[trackID].map { [$0.song] } ?? []
+        case .album, .artist, .playlist:
+            listSongs
+        default:
+            subject.songs
         }
-        return subject.songs
+    }
+
+    /// The artists Go to Artist offers: a song's credits, an album's
+    /// owners.
+    func artists(of subject: MenuSubject) -> [ArtistReference] {
+        if case let .album(album) = subject {
+            return credits[Self.albumCreditsKey(album.id)] ?? []
+        }
+        return songs(of: subject).flatMap { credits[$0.trackID] ?? [] }
     }
 
     func isDownloaded(_ song: SongRef) -> Bool {
@@ -116,12 +177,35 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         likedTrackIDs.contains(song.trackID)
     }
 
-    /// The same facts with what `other` loaded on top.
+    /// The playlist named in the facts.
+    func playlist(_ id: UUID) -> MenuPlaylistFact? {
+        playlists.first { $0.id == id }
+    }
+
+    /// The same facts with what `other` loaded on top. A kind both loaded
+    /// keeps these values (read later, so newer); credits add up.
     func merging(_ other: MenuFacts) -> MenuFacts {
         var merged = self
+        let added = other.loaded.subtracting(loaded)
         merged.loaded.formUnion(other.loaded)
         if other.loaded.contains(.credits) {
             merged.credits.merge(other.credits) { _, new in new }
+        }
+        for kind in added {
+            switch kind {
+            case .downloaded: merged.downloadedTrackIDs = other.downloadedTrackIDs
+            case .repairable: merged.repairableTrackIDs = other.repairableTrackIDs
+            case .liked: merged.likedTrackIDs = other.likedTrackIDs
+            case .playlists: merged.playlists = other.playlists
+            case .network: merged.isOffline = other.isOffline
+            case .queue: merged.playerIndex = other.playerIndex
+            case .downloadTasks: merged.downloadTasks = other.downloadTasks
+            case .credits: break
+            case .songs:
+                merged.listSongs = other.listSongs
+                merged.duplicateCount = other.duplicateCount
+            case .serverTracks: merged.serverTracks = other.serverTracks
+            }
         }
         return merged
     }
@@ -148,8 +232,9 @@ final class LiveMenuFactsSource: MenuFactsSource {
     }
 
     func quickFacts(for request: MenuRequest) -> MenuFacts {
-        var facts = MenuFacts()
-        if case let .download(trackID) = request.subject,
+        let subject = request.subject
+        var facts = MenuFacts(loaded: Set(FactKind.allCases).subtracting(FactKind.loadedLater(for: subject)))
+        if case let .download(trackID) = subject,
            let task = environment.downloadManager.tasks[trackID]
         {
             facts.downloadTasks[trackID] = MenuDownloadFact(
@@ -158,20 +243,38 @@ final class LiveMenuFactsSource: MenuFactsSource {
             )
         }
 
-        let songs = facts.songs(of: request.subject)
-        let trackIDs = Set(songs.map(\.trackID))
-        // One query for every song of the subject, never a read per song.
-        facts.downloadedTrackIDs = trackIDs.isEmpty
-            ? []
-            : environment.downloadStore.downloadedTrackIDs(among: Array(trackIDs))
-        for song in songs where facts.downloadedTrackIDs.contains(song.trackID) {
-            if song.trackID.isCatalogID || song.albumID?.isCatalogID == true {
-                facts.repairableTrackIDs.insert(song.trackID)
-            }
+        let store = environment.playlistStore
+        if case let .playlist(id) = subject, let playlist = store.playlist(for: id) {
+            // In memory: a playlist's songs are known when its menu opens.
+            facts.listSongs = playlist.songs.map(SongRef.init)
+            facts.duplicateCount = store.duplicateSongCount(in: id)
+        } else if subject.isList, let known = request.knownSongs?() {
+            facts.listSongs = known
+            facts.loaded.formUnion([.songs, .downloaded])
         }
 
-        let store = environment.playlistStore
-        facts.likedTrackIDs = trackIDs.filter { store.isLiked(trackID: $0) }
+        if facts.loaded.contains(.downloaded) {
+            let songs = facts.songs(of: subject)
+            facts.downloadedTrackIDs = downloadedTrackIDs(among: songs)
+            for song in songs where facts.downloadedTrackIDs.contains(song.trackID) {
+                if song.trackID.isCatalogID || song.albumID?.isCatalogID == true {
+                    facts.repairableTrackIDs.insert(song.trackID)
+                }
+            }
+            let trackIDs = Set(songs.map(\.trackID))
+            facts.likedTrackIDs = trackIDs.filter { store.isLiked(trackID: $0) }
+        }
+        switch subject {
+        case .playlist:
+            facts.serverTracks = serverTracks(facts.listSongs, downloaded: facts.downloadedTrackIDs)
+        case let .album(album) where album.origin == .catalog && facts.loaded.contains(.songs):
+            // The album page's songs are the server's.
+            facts.serverTracks = serverTracks(facts.listSongs, downloaded: facts.downloadedTrackIDs)
+            facts.loaded.insert(.serverTracks)
+        default:
+            break
+        }
+
         facts.playlists = store.playlists.map { playlist in
             MenuPlaylistFact(
                 id: playlist.id,
@@ -192,19 +295,101 @@ final class LiveMenuFactsSource: MenuFactsSource {
     }
 
     func facts(_ kinds: Set<FactKind>, for request: MenuRequest) async -> MenuFacts {
+        let subject = request.subject
         var facts = MenuFacts(loaded: [])
+        if subject.isList, !kinds.isDisjoint(with: [.songs, .downloaded]) {
+            let songs = await listSongs(of: subject)
+            facts.listSongs = songs
+            facts.downloadedTrackIDs = downloadedTrackIDs(among: songs)
+            facts.loaded.formUnion([.songs, .downloaded])
+            if case let .album(album) = subject, album.origin == .catalog {
+                facts.serverTracks = serverTracks(songs, downloaded: facts.downloadedTrackIDs)
+                facts.loaded.insert(.serverTracks)
+            }
+        }
+        if kinds.contains(.serverTracks), !facts.loaded.contains(.serverTracks) {
+            if case let .album(album) = subject {
+                let songs = await serverSongs(of: album)
+                facts.serverTracks = songs.map { serverTracks($0, downloaded: downloadedTrackIDs(among: $0)) }
+            }
+            facts.loaded.insert(.serverTracks)
+        }
         if kinds.contains(.credits) {
             let resolver = environment.libraryResolver
-            let songs = quickSongs(for: request)
-            for song in songs {
-                facts.credits[song.trackID] = await resolver.artistReferences(
-                    forTrackID: song.trackID,
-                    fallbackArtistName: song.artistName,
+            if case let .album(album) = subject {
+                facts.credits[MenuFacts.albumCreditsKey(album.id)] = await resolver.artistReferences(
+                    forAlbumID: album.id,
+                    fallbackArtistName: album.artistName,
                 )
+            } else {
+                for song in quickSongs(for: request) {
+                    facts.credits[song.trackID] = await resolver.artistReferences(
+                        forTrackID: song.trackID,
+                        fallbackArtistName: song.artistName,
+                    )
+                }
             }
             facts.loaded.insert(.credits)
         }
         return facts
+    }
+
+    /// One query for every song, never a read per song.
+    private func downloadedTrackIDs(among songs: [SongRef]) -> Set<String> {
+        let trackIDs = Set(songs.map(\.trackID))
+        return trackIDs.isEmpty ? [] : environment.downloadStore.downloadedTrackIDs(among: Array(trackIDs))
+    }
+
+    private func serverTracks(_ songs: [SongRef], downloaded: Set<String>) -> MenuServerTracksFact {
+        MenuServerTracksFact(songs: songs, notDownloaded: songs.filter { !downloaded.contains($0.trackID) })
+    }
+
+    /// An album's songs from the library, or from the server for an album
+    /// only there; an artist's in the order its page plays them; empty when
+    /// the read fails.
+    private func listSongs(of subject: MenuSubject) async -> [SongRef] {
+        let database = environment.databaseManager
+        switch subject {
+        case let .album(album) where album.origin == .library:
+            do {
+                let id = album.id
+                return try await database.read { try $0.tracks(inAlbumID: id) }.map(SongRef.init)
+            } catch {
+                AppLog.error(self, "listSongs album read failed albumID=\(album.id) error=\(error)")
+                return []
+            }
+        case let .album(album):
+            return await serverSongs(of: album) ?? []
+        case let .artist(artist):
+            do {
+                let key = artist.key
+                return try await database.read { try $0.artistPlaybackQueue(key: key) }.map(SongRef.init)
+            } catch {
+                AppLog.error(self, "listSongs artist read failed key=\(artist.key) error=\(error)")
+                return []
+            }
+        case let .playlist(id):
+            return environment.playlistStore.playlist(for: id)?.songs.map(SongRef.init) ?? []
+        default:
+            return []
+        }
+    }
+
+    /// The album as the server has it; nil for an album the server cannot
+    /// know (imported files) or when it does not answer.
+    private func serverSongs(of album: AlbumRef) async -> [SongRef]? {
+        guard album.id.isKnownAlbumID, environment.apiClient.catalogServerKey != nil else {
+            return nil
+        }
+        do {
+            let detail = try await environment.apiClient.album(id: album.id)
+            return detail?.relationships?.tracks?.data.map {
+                SongRef($0, albumID: album.id, albumName: $0.attributes.albumName ?? album.title)
+            }
+        } catch {
+            AppLog.warning(self, "serverSongs failed albumID=\(album.id) error=\(error)")
+            return nil
+        }
     }
 
     private func quickSongs(for request: MenuRequest) -> [SongRef] {

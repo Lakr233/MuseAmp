@@ -16,6 +16,7 @@ nonisolated enum MenuFixtures {
     static let skyfall = SongRef(trackID: "t2", title: "Skyfall", artistName: "Adele", albumID: "al2", albumTitle: "Skyfall")
 
     static let adele = ArtistReference(name: "Adele")
+    static let variousArtists = ArtistReference(name: "Various Artists")
     static let ed = ArtistReference(name: "Ed Sheeran")
 
     static let likedID = Playlist.likedSongsPlaylistID
@@ -29,6 +30,53 @@ nonisolated enum MenuFixtures {
         MenuPlaylistFact(id: mixID, name: "Mix"),
         MenuPlaylistFact(id: roadTripID, name: "Road Trip"),
     ]
+
+    static let album25 = AlbumRef(id: "al1", title: "25", artistName: "Adele", origin: .library)
+    static let serverAlbum = AlbumRef(id: "900", title: "Skyfall", artistName: "Adele", origin: .catalog)
+
+    /// Facts for an album, an artist or a playlist holding `songs`: what
+    /// the menu knows once the songs were read. `serverTracks` is what the
+    /// server holds; nil for an album it does not know.
+    static func listFacts(
+        songs: [SongRef] = [hello, skyfall],
+        downloaded: Set<String> = ["t1", "t2"],
+        serverTracks: [SongRef]? = nil,
+        owners: [ArtistReference]? = nil,
+        albumID: String = "al1",
+        duplicates: Int = 0,
+        offline: Bool = false,
+    ) -> MenuFacts {
+        var facts = MenuFacts(
+            downloadedTrackIDs: downloaded,
+            playlists: playlists,
+            isOffline: offline,
+            listSongs: songs,
+            duplicateCount: duplicates,
+            serverTracks: serverTracks.map { tracks in
+                MenuServerTracksFact(songs: tracks, notDownloaded: tracks.filter { !downloaded.contains($0.trackID) })
+            },
+        )
+        if let owners {
+            facts.loaded.insert(.credits)
+            facts.credits[MenuFacts.albumCreditsKey(albumID)] = owners
+        }
+        return facts
+    }
+
+    /// What a list's menu knows when it opens: no songs yet for an album
+    /// or an artist (`FactKind.loadedLater`).
+    static func openingFacts(for subject: MenuSubject, playlistSongs: [SongRef] = []) -> MenuFacts {
+        var facts = MenuFacts(
+            loaded: Set(FactKind.allCases).subtracting(FactKind.loadedLater(for: subject)),
+            playlists: playlists,
+        )
+        if case .playlist = subject {
+            facts.listSongs = playlistSongs
+            facts.downloadedTrackIDs = Set(playlistSongs.map(\.trackID))
+            facts.serverTracks = MenuServerTracksFact(songs: playlistSongs, notDownloaded: [])
+        }
+        return facts
+    }
 
     /// Facts for `hello` and `skyfall`. Credits are loaded only when given.
     static func facts(
@@ -148,8 +196,8 @@ final class RecordingMenuPerformer: MenuPerforming {
         record("addToPlaylist \(Self.ids(songs)) \(playlistID.uuidString)")
     }
 
-    func addToNewPlaylist(_ songs: [SongRef]) {
-        record("addToNewPlaylist \(Self.ids(songs))")
+    func addToNewPlaylist(_ songs: [SongRef], name: String) {
+        record("addToNewPlaylist \(Self.ids(songs)) named \(name)")
     }
 
     func download(_ song: SongRef) async {
@@ -210,6 +258,42 @@ final class RecordingMenuPerformer: MenuPerforming {
 
     func deleteFromLibrary(_ songs: [SongRef]) {
         record("deleteFromLibrary \(Self.ids(songs))")
+    }
+
+    func playList(_ songs: [SongRef], mode: MenuListPlayMode, subject _: MenuSubject) async {
+        record("playList \(mode) \(Self.ids(songs))")
+    }
+
+    func saveAsPlaylist(_ songs: [SongRef], name: String) {
+        record("saveAsPlaylist \(Self.ids(songs)) named \(name)")
+    }
+
+    func downloadAll(_ songs: [SongRef], album: AlbumRef?) async {
+        record("downloadAll \(Self.ids(songs)) album \(album?.id ?? "-")")
+    }
+
+    func sharePlaylist(_ id: UUID) {
+        record("sharePlaylist \(id.uuidString)")
+    }
+
+    func renamePlaylist(_ id: UUID) {
+        record("renamePlaylist \(id.uuidString)")
+    }
+
+    func duplicatePlaylist(_ id: UUID) {
+        record("duplicatePlaylist \(id.uuidString)")
+    }
+
+    func removeDuplicates(in id: UUID) {
+        record("removeDuplicates \(id.uuidString)")
+    }
+
+    func clearPlaylist(_ id: UUID) {
+        record("clearPlaylist \(id.uuidString)")
+    }
+
+    func deletePlaylist(_ id: UUID) {
+        record("deletePlaylist \(id.uuidString)")
     }
 }
 

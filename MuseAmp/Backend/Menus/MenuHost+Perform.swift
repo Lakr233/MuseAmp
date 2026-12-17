@@ -209,13 +209,14 @@ extension MenuHost: MenuPerforming {
 
     /// Asks for a name, then creates the playlist with the songs in one
     /// write (B15).
-    func addToNewPlaylist(_ songs: [SongRef]) {
+    func addToNewPlaylist(_ songs: [SongRef], name: String) {
         guard let viewController else {
             return
         }
         CreatePlaylistAlertPresenter.present(
             on: viewController,
             store: environment.playlistStore,
+            initialName: name,
             entries: songs.map(\.playlistEntry),
         ) { playlist in
             PlaylistFeedbackPresenter.presentAdded(songs, to: playlist.name)
