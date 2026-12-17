@@ -1207,8 +1207,6 @@ MENUS_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
     "MuseAmp/Interface/Browse/Support/AlbumShelfCell.swift": (1, "shelf covers; phase 3"),
     "MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": (1, "lyric lines keep their own menu (plan 4.4)"),
     "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": (1, "playlist page drag; phase 5"),
-    "MuseAmp/Interface/Playlist/PlaylistViewController+Table.swift": (1, "playlist rows; phase 3"),
-    "MuseAmp/Interface/Root/SidebarViewController.swift": (1, "sidebar playlist rows; phase 3"),
     "MuseAmp/Interface/Search/SearchViewController+Table.swift": (4, "album, artist and playlist rows (phase 3); history (phase 4)"),
 }
 

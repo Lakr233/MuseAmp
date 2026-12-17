@@ -5,7 +5,8 @@ import Testing
 import UIKit
 
 /// Album, artist and playlist menus through the host: songs read when a
-/// pick needs them, deferred loads that give up and Rename on top (B14).
+/// pick needs them, deferred loads that give up, the Playlists preview
+/// (B12) and Rename on top (B14).
 @Suite(.serialized)
 @MainActor
 struct MenuHostListTests {
@@ -119,6 +120,16 @@ struct MenuHostListTests {
         host.perform(play, request: request, facts: opened)
         try await Task.sleep(for: .milliseconds(300))
         #expect(performer.calls.isEmpty)
+    }
+
+    @Test
+    func `a playlist row's menu is named by its playlist, not its index path (B12)`() {
+        let (host, _, _) = makeHost(at: .playlists, source: FakeMenuFactsSource())
+        let id = MenuFixtures.mixID
+        let configuration = host.contextMenu(.playlist(id), rowKey: id.uuidString, previewProvider: { UIViewController() })
+
+        #expect(!(configuration.identifier is IndexPath))
+        #expect(PlaylistViewController.playlistID(of: configuration) == id)
     }
 
     @Test

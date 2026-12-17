@@ -252,9 +252,6 @@ class MainController: UIViewController {
         sidebarViewController.onPlaylistsDidReload = { [weak self] playlistIDs in
             self?.cleanupStalePlaylistControllers(activeIDs: Set(playlistIDs))
         }
-        sidebarViewController.onImportPlaylistRequested = { [weak self] in
-            self?.playlistTransferCoordinator.presentImportPicker()
-        }
         environment.playbackController.presentNowPlaying = { [weak self] in
             self?.openNowPlayingAsMiniPlayerTap()
         }

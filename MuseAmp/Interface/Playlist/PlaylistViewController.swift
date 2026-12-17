@@ -25,10 +25,6 @@ final class PlaylistViewController: LibraryListViewController {
     private nonisolated(unsafe) var playlistsDidChangeObserver: NSObjectProtocol?
     private nonisolated(unsafe) var playlistArtworkObserver: NSObjectProtocol?
 
-    lazy var playlistContextMenuProvider = PlaylistContextMenuProvider(
-        playlistStore: store,
-        viewController: self,
-    )
     lazy var playlistTransferCoordinator: PlaylistTransferCoordinator = {
         let coordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
         coordinator.onImportCompleted = { [weak self] _ in
@@ -70,6 +66,13 @@ final class PlaylistViewController: LibraryListViewController {
                 menuAccessibilityLabel: String(localized: "Playlist Actions"),
             ),
         )
+        // On iPad, Share Playlist points at the row.
+        menus.shareAnchor = { [weak self] subject in
+            guard let self, let id = subject.playlistID,
+                  let indexPath = dataSource.indexPath(for: .primary(id.uuidString))
+            else { return nil }
+            return tableView.cellForRow(at: indexPath)
+        }
     }
 
     @available(*, unavailable)
@@ -160,6 +163,10 @@ final class PlaylistViewController: LibraryListViewController {
         openPlaylistDetail(for: id)
     }
 
+    override func trailingSwipeActions(for item: LibraryListItem) -> UISwipeActionsConfiguration? {
+        buildTrailingSwipeActions(for: item)
+    }
+
     override func contextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
         buildContextMenuConfiguration(for: item, at: indexPath)
     }
@@ -174,9 +181,10 @@ final class PlaylistViewController: LibraryListViewController {
                 navigationController?.pushViewController(detailViewController, animated: true)
                 return
             }
-            guard let indexPath = configuration.identifier as? IndexPath,
-                  let item = dataSource.itemIdentifier(for: indexPath),
-                  let playlistID = UUID(uuidString: item.identifier)
+            // By the playlist, never the index path: the row may have moved
+            // while the menu was open (B12).
+            guard let playlistID = Self.playlistID(of: configuration),
+                  store.playlist(for: playlistID) != nil
             else { return }
             openPlaylistDetail(for: playlistID)
         }
