@@ -31,11 +31,14 @@ final class LyricTimelineCell: TableBaseCell {
     private var leadingConstraint: Constraint?
     private var trailingConstraint: Constraint?
 
+    /// Rows sit over the artwork background. A row the list creates while
+    /// it scrolls with a spring would otherwise fade from an opaque box.
+    override class var initialBackgroundColor: UIColor {
+        .clear
+    }
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = .clear
-        contentView.backgroundColor = .clear
-
         contentView.addSubview(lyricLabel)
         lyricLabel.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview().inset(Self.verticalInset)
@@ -94,11 +97,12 @@ final class LyricTimelineMessageCell: TableBaseCell {
         return label
     }()
 
+    override class var initialBackgroundColor: UIColor {
+        .clear
+    }
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = .clear
-        contentView.backgroundColor = .clear
-
         contentView.addSubview(messageLabel)
         messageLabel.snp.makeConstraints { make in
             make.center.equalToSuperview()
@@ -124,10 +128,12 @@ final class LyricTimelineMessageCell: TableBaseCell {
 final class LyricTimelineSpacerCell: TableBaseCell {
     private let spacerView = UIView()
 
+    override class var initialBackgroundColor: UIColor {
+        .clear
+    }
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = .clear
-        contentView.backgroundColor = .clear
         contentView.addSubview(spacerView)
     }
 
