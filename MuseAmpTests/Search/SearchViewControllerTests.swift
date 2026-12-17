@@ -271,12 +271,20 @@ struct SearchViewControllerTests {
             let cases: [(SearchRow, String)] = [
                 (songSection().rows[0], String(localized: "Go to Album")),
                 (serverSongRow(), String(localized: "Go to Album")),
-                (serverAlbumRow(), String(localized: "Open")),
-                (albumRow(), String(localized: "Open Album")),
             ]
             for (row, anchor) in cases {
                 let menu = try #require(controller.contextMenu(for: row))
                 #expect(sectionHoldsDeferredElement(beside: anchor, in: menu), "\(row.id)")
+            }
+            // An album's Go to Artist is a section of its own, and no row
+            // opens its album from the menu: a tap does (plan §4.5).
+            for row in [serverAlbumRow(), albumRow()] {
+                let menu = try #require(controller.contextMenu(for: row))
+                let sections = menu.children.compactMap { $0 as? UIMenu }
+                #expect(sections.contains { $0.children.count == 1 && $0.children.first is UIDeferredMenuElement }, "\(row.id)")
+                let titles = sections.flatMap(\.children).compactMap { ($0 as? UIAction)?.title }
+                #expect(!titles.contains("Open Album"), "\(row.id)")
+                #expect(titles.contains(String(localized: "Save as Playlist")), "\(row.id)")
             }
         }
     }

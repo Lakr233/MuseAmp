@@ -321,17 +321,12 @@ extension SearchViewController: UITableViewDelegate {
                 self?.historyMenu(for: query)
             }
         }
+        // Every result row but "more lyrics": the host's menu, named by
+        // the row.
         guard case let .row(id) = resultsDataSource.itemIdentifier(for: indexPath), let row = rowsByID[id],
-              hasContextMenu(for: row)
+              let subject = menuSubject(for: row)
         else { return nil }
-        // Songs, lyric rows and server songs: the host's menu, named by
-        // the row. Albums, artists and playlists keep theirs (phase 3).
-        if let subject = menuSubject(for: row) {
-            return menus.contextMenu(subject, rowKey: id.menuKey, playContext: playContext(for: row))
-        }
-        return UIContextMenuConfiguration(identifier: identifier, previewProvider: nil) { [weak self] _ in
-            self?.contextMenu(for: row)
-        }
+        return menus.contextMenu(subject, rowKey: id.menuKey, playContext: playContext(for: row))
     }
 
     func tableView(
