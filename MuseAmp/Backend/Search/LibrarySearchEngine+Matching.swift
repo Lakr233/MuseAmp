@@ -194,6 +194,12 @@ extension LibrarySearchEngine {
         return lhsID < rhsID
     }
 
+    /// `ranked` with the elements titled exactly as the query first; both
+    /// parts keep their order.
+    nonisolated static func exactTitlesFirst<Element>(_ ranked: [Element], isExactTitle: (Element) -> Bool) -> [Element] {
+        ranked.filter(isExactTitle) + ranked.filter { !isExactTitle($0) }
+    }
+
     nonisolated static func buildResults(
         _ hits: LocalHits,
         index: LibrarySearchIndex,
@@ -204,24 +210,27 @@ extension LibrarySearchEngine {
         cachedLines: [String: LyricsDisplayLines],
     ) throws -> LibrarySearchOutcome {
         var sections: [(section: SearchResultSection, band: Int)] = []
-        // Ranks `hits`, ties by title and ID, and adds up to the scope's
-        // cap of rows; `row` returns nil for a hit it cannot show.
+        // Ranks `hits`, ties by title and ID, puts the hits `leads` picks
+        // first, and adds up to the scope's cap of rows; `row` returns nil
+        // for a hit it cannot show.
         func add<Match: SearchMatchRanking>(
             _ kind: SearchSectionKind,
             _ hits: [RankedMatch<Match>],
             key: (Int) -> (String, String),
+            leads: (Int) -> Bool = { _ in false },
             row: (RankedMatch<Match>) throws -> SearchRow?,
         ) rethrows {
             guard kind.isShown(in: scope), !hits.isEmpty else {
                 return
             }
-            let ranked = hits.sorted { lhs, rhs in
+            let sorted = hits.sorted { lhs, rhs in
                 if let ranks = Match.ranks(lhs.match, before: rhs.match) {
                     return ranks
                 }
                 let (left, right) = (key(lhs.position), key(rhs.position))
                 return isTitleOrderedBefore(left.0, left.1, right.0, right.1)
             }
+            let ranked = exactTitlesFirst(sorted) { leads($0.position) }
             let limit = scope == .all ? kind.rowsInAll : kind.rowsInScope
             var rows: [SearchRow] = []
             for hit in ranked where rows.count < limit {
@@ -231,7 +240,7 @@ extension LibrarySearchEngine {
             }
             if !rows.isEmpty {
                 let section = SearchResultSection(kind: kind, rows: rows, canShowAll: scope == .all && ranked.count > rows.count)
-                sections.append((section, ranked[0].match.band))
+                sections.append((section, sorted[0].match.band))
             }
         }
         let trackKey = { (position: Int) in (index.tracks[position].record.title, index.tracks[position].record.trackID) }
@@ -263,7 +272,13 @@ extension LibrarySearchEngine {
         }
 
         var loadedLines: [String: LyricsDisplayLines] = [:]
-        try add(.lyrics, hits.lyrics, key: trackKey) { hit in
+        // A song named exactly as the query leads the songs its lyrics found.
+        let exactTitles: Set<Int> = SearchSectionKind.lyrics.isShown(in: scope)
+            ? Set(hits.lyrics.lazy.map(\.position).filter { position in
+                query.isExactTitle(index.tracks[position].record.title.sanitizedTrackTitle)
+            })
+            : []
+        try add(.lyrics, hits.lyrics, key: trackKey, leads: exactTitles.contains) { hit in
             try Task.checkCancellation()
             let track = index.tracks[hit.position]
             let trackID = track.record.trackID

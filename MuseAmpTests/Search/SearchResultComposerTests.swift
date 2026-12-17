@@ -111,6 +111,81 @@ struct SearchResultComposerTests {
         #expect(hit.albumCount == 4)
     }
 
+    // MARK: Exact titles
+
+    private func lyricsSection(_ query: SearchQuery) -> SearchResultSection {
+        let track = searchTrack("l1", title: "晚风")
+        let line = LyricsSnippetLine(
+            text: HighlightedText(text: "你好吗 我的老朋友", ranges: [NSRange(location: 0, length: 2)]),
+            time: 51,
+            isMatch: true,
+        )
+        let hit = LyricsSearchHit(
+            track: track,
+            title: SearchMatcher.highlight(track.title, query: query),
+            artist: HighlightedText(text: track.artistName),
+            best: LyricsPassage(index: 0, lines: [line]),
+            others: [],
+        )
+        return SearchResultSection(kind: .lyrics, rows: [.lyrics(hit)], canShowAll: false)
+    }
+
+    @Test
+    func `a server song titled as the query comes before songs found by their lyrics`() {
+        let nihao = searchQuery("你好")
+        let composition = SearchComposition(
+            query: nihao,
+            scope: .all,
+            local: LocalSearchResults(sections: [lyricsSection(nihao)], indexState: .ready, isFuzzy: false),
+            server: ServerReconciliation(results: ServerSearchResults(
+                songs: [catalogSong("s1", title: "你好吗"), catalogSong("s2", title: "你好", artist: "王大文")],
+                albums: [catalogAlbum("a1", title: "你好世界")],
+                artists: [catalogArtist("ar", name: "你好乐队")],
+            )),
+        )
+        let sections = SearchResultComposer.sections(for: composition)
+        #expect(sections.map(\.kind) == [.serverSongs, .lyrics, .serverAlbums, .serverArtists])
+    }
+
+    @Test
+    func `without an exact title the server sections stay after the lyrics`() {
+        let nihao = searchQuery("你好")
+        let composition = SearchComposition(
+            query: nihao,
+            scope: .all,
+            local: LocalSearchResults(sections: [lyricsSection(nihao)], indexState: .ready, isFuzzy: false),
+            server: ServerReconciliation(results: ServerSearchResults(
+                songs: [catalogSong("s1", title: "你好吗")],
+                albums: [catalogAlbum("a1", title: "你好", artist: "王大文")],
+            )),
+        )
+        // Only the album is named 你好, so only Albums on Server moves up.
+        #expect(SearchResultComposer.sections(for: composition).map(\.kind) == [.serverAlbums, .lyrics, .serverSongs])
+
+        let lyricsOnly = SearchComposition(
+            query: nihao,
+            scope: .all,
+            local: LocalSearchResults(sections: [lyricsSection(nihao)], indexState: .ready, isFuzzy: false),
+            server: ServerReconciliation(results: ServerSearchResults(
+                songs: [catalogSong("s1", title: "你好吗")],
+                artists: [catalogArtist("ar", name: "你好")],
+            )),
+        )
+        #expect(SearchResultComposer.sections(for: lyricsOnly).map(\.kind) == [.lyrics, .serverSongs, .serverArtists])
+    }
+
+    @Test
+    func `sections already before the lyrics keep their place`() {
+        let nihao = searchQuery("你好")
+        let song = SearchRow.song(LibrarySearchEngine.songHit(searchTrack("t1", title: "你好"), query: nihao, isFuzzy: false))
+        let sections = [
+            SearchResultSection(kind: .artists, rows: [], canShowAll: false),
+            SearchResultSection(kind: .songs, rows: [song], canShowAll: false),
+            lyricsSection(nihao),
+        ]
+        #expect(SearchResultComposer.placingExactTitlesBeforeLyrics(sections, query: nihao) == sections)
+    }
+
     @Test
     func `a row listed twice keeps its first place`() {
         let sections = SearchResultComposer.withUniqueRows([

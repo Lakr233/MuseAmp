@@ -11,7 +11,7 @@ import UIKit
 
 /// A song row that answers a touch and shows highlighted matches.
 @MainActor
-final class SearchSongCell: AmSongCell {
+class SearchSongCell: AmSongCell {
     private let highlightView = CellTintHighlightView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
