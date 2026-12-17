@@ -73,33 +73,4 @@ extension ArtistDetailViewController {
             }
         }
     }
-
-    // MARK: - Albums
-
-    func albumMenu(for album: ResolvedArtistAlbum, in section: ArtistSection) -> UIMenu {
-        var open: [UIMenuElement] = [
-            UIAction(title: String(localized: "Open Album"), image: UIImage(systemName: "chevron.forward")) { [weak self] _ in
-                self?.openAlbum(album)
-            },
-        ]
-        if section == .appearsOn, !album.isCompilation {
-            open.append(ArtistMenuProvider.goToArtist(
-                forAlbumID: album.id,
-                artistName: album.artistName,
-                excluding: reference.key,
-                environment: environment,
-                open: { [weak self] artist in self?.menus.navigator.open(.artist(artist)) },
-            ))
-        }
-        let copy = CopyMenuProvider.copyAction(
-            title: String(localized: "Copy Album Name"),
-            subtitle: album.displayTitle,
-            symbol: "square.on.square",
-            value: album.displayTitle,
-        )
-        return UIMenu(title: album.displayTitle, children: [
-            UIMenu(options: .displayInline, children: open),
-            UIMenu(options: .displayInline, children: [copy]),
-        ])
-    }
 }

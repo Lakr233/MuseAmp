@@ -40,7 +40,6 @@ final class SidebarViewController: UIViewController {
     /// to show and reports it back through `selectItem(_:)`.
     var onItemTapped: (SidebarItem) -> Void = { _ in }
     var onPlaylistsDidReload: ([UUID]) -> Void = { _ in }
-    var onImportPlaylistRequested: () -> Void = {}
 
     /// What the owner shows, as last reported through `selectItem(_:)`.
     private(set) var selectedDestination: RootDestination = .albums
@@ -50,10 +49,18 @@ final class SidebarViewController: UIViewController {
     private var dataSource: UICollectionViewDiffableDataSource<SidebarSection, SidebarItem>!
     private nonisolated(unsafe) var notificationObservers: [any NSObjectProtocol] = []
     private var cancellables: Set<AnyCancellable> = []
-    private lazy var playlistMenuProvider = PlaylistContextMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: self,
-    )
+    private var isHoldingPlaylistsReload = false
+    /// The full playlist menu, Share included (plan §4.7, §8.8).
+    lazy var menus: MenuHost = {
+        let host = MenuHost(environment: environment, viewController: self, place: MenuPlace(.sidebar))
+        host.shareAnchor = { [weak self] subject in
+            guard let self, let id = subject.playlistID,
+                  let indexPath = dataSource.indexPath(for: .playlist(id))
+            else { return nil }
+            return collectionView.cellForItem(at: indexPath)
+        }
+        return host
+    }()
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -85,6 +92,19 @@ final class SidebarViewController: UIViewController {
             // would only push the first row down below the traffic lights.
             navigationController?.setNavigationBarHidden(true, animated: false)
         #endif
+    }
+
+    /// A menu open when the sidebar goes or changes size (a Duo fold, Split
+    /// View) may never report its end: held playlist updates go through now
+    /// (review-p3 M4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 
     deinit {
@@ -144,6 +164,7 @@ final class SidebarViewController: UIViewController {
             [weak self] cell, _, playlistID in
             guard let self else { return }
             cell.configure(with: environment.playlistStore.playlist(for: playlistID), environment: environment)
+            menus.applyAccessibilityActions(to: cell, for: .playlist(playlistID))
         }
 
         let headerRegistration = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
@@ -217,6 +238,22 @@ final class SidebarViewController: UIViewController {
 
     func reloadPlaylistsSection() {
         environment.playlistStore.reload()
+        // The rows hold still while a playlist's menu shows and catch up
+        // when it closes; a menu whose playlist went away closes now.
+        if menus.isShowingContextMenu {
+            let store = environment.playlistStore
+            menus.dismissContextMenu(in: collectionView) { key in
+                UUID(uuidString: key).flatMap(store.playlist(for:)) != nil
+            }
+            if !isHoldingPlaylistsReload {
+                isHoldingPlaylistsReload = true
+                menus.afterContextMenuCloses { [weak self] in
+                    self?.isHoldingPlaylistsReload = false
+                    self?.reloadPlaylistsSection()
+                }
+            }
+            return
+        }
 
         var snapshot = buildSnapshot()
         let playlistItems = snapshot.itemIdentifiers(inSection: .playlists)
@@ -371,23 +408,6 @@ final class SidebarViewController: UIViewController {
         guard collectionView.indexPathsForSelectedItems != [indexPath] else { return }
         collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
     }
-
-    private func contextMenu(for playlistID: UUID) -> UIMenu? {
-        playlistMenuProvider.menu(
-            playlistProvider: { [weak self] in
-                self?.environment.playlistStore.playlist(for: playlistID)
-            },
-            onOpen: { [weak self] playlist in
-                self?.onItemTapped(.playlist(playlist.id))
-            },
-            onImport: { [weak self] in
-                self?.onImportPlaylistRequested()
-            },
-            onDidChange: { [weak self] in
-                self?.reloadPlaylistsSection()
-            },
-        )
-    }
 }
 
 // MARK: - UICollectionViewDelegate
@@ -422,11 +442,22 @@ extension SidebarViewController: UICollectionViewDelegate {
             return nil
         }
 
-        return UIContextMenuConfiguration(
-            identifier: playlistID.uuidString as NSString,
-            previewProvider: nil,
-        ) { [weak self] _ in
-            self?.contextMenu(for: playlistID)
-        }
+        return menus.contextMenu(.playlist(playlistID), rowKey: playlistID.uuidString)
+    }
+
+    func collectionView(
+        _: UICollectionView,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator _: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillDisplay(configuration)
+    }
+
+    func collectionView(
+        _: UICollectionView,
+        willEndContextMenuInteraction _: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillEnd(animator: animator)
     }
 }

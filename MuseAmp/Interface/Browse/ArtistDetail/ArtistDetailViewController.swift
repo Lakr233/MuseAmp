@@ -293,9 +293,16 @@ final class ArtistDetailViewController: CatalogPageViewController {
             guard let cell = tableView.dequeueReusableCell(withIdentifier: AlbumShelfCell.reuseID, for: indexPath) as? AlbumShelfCell else {
                 return UITableViewCell()
             }
-            cell.configure(items: shelfItems(for: section))
             cell.onSelect = { [weak self] album in self?.openAlbum(album) }
-            cell.menuProvider = { [weak self] album in self?.albumMenu(for: album, in: section) }
+            // The full album menu (plan §4.5); Go to Artist leaves out
+            // this page's artist. VoiceOver gets it too (review-p3 M3).
+            cell.contextMenuProvider = { [weak self] album in
+                self?.menus.contextMenu(.album(AlbumRef(album)), rowKey: "\(section):\(album.id)")
+            }
+            cell.accessibilityActionsProvider = { [weak self] view, album in
+                self?.menus.applyAccessibilityActions(to: view, for: .album(AlbumRef(album)))
+            }
+            cell.configure(items: shelfItems(for: section))
             cell.onHoldChange = { [weak self] reason, isActive in
                 if isActive {
                     self?.model.beginHolding(reason)

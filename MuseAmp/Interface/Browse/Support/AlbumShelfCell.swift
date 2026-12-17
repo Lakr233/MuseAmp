@@ -37,7 +37,11 @@ final class AlbumShelfCell: TableBaseCell {
     }
 
     var onSelect: (ResolvedArtistAlbum) -> Void = { _ in }
-    var menuProvider: ((ResolvedArtistAlbum) -> UIMenu?)?
+    /// A cover's long-press menu, from the page's menu host.
+    var contextMenuProvider: ((ResolvedArtistAlbum) -> UIContextMenuConfiguration?)?
+    /// Gives a cover the same menu as VoiceOver actions, from the page's
+    /// menu host. Set it before `configure(items:)`.
+    var accessibilityActionsProvider: ((UIView, ResolvedArtistAlbum) -> Void)?
     /// Dragging the shelf or opening a cover's menu holds the page's
     /// updates, as touching the page itself does (UI 8, rule 3).
     var onHoldChange: (AlbumPageModel.HoldReason, Bool) -> Void = { _, _ in }
@@ -74,6 +78,7 @@ final class AlbumShelfCell: TableBaseCell {
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: AlbumShelfItemCell.reuseID, for: indexPath)
             if let self, let cell = cell as? AlbumShelfItemCell, let item = items.first(where: { $0.id == id }) {
                 cell.configure(item)
+                accessibilityActionsProvider?(cell, item.album)
             }
             return cell
         }
@@ -102,7 +107,8 @@ final class AlbumShelfCell: TableBaseCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         onSelect = { _ in }
-        menuProvider = nil
+        contextMenuProvider = nil
+        accessibilityActionsProvider = nil
         onHoldChange = { _, _ in }
     }
 
@@ -171,11 +177,9 @@ extension AlbumShelfCell: UICollectionViewDelegate {
         guard indexPaths.count == 1, let indexPath = indexPaths.first,
               let id = dataSource.itemIdentifier(for: indexPath),
               let item = items.first(where: { $0.id == id }),
-              let menuProvider
+              let contextMenuProvider
         else { return nil }
-        return UIContextMenuConfiguration(identifier: id as NSString, previewProvider: nil) { _ in
-            menuProvider(item.album)
-        }
+        return contextMenuProvider(item.album)
     }
 
     func scrollViewWillBeginDragging(_: UIScrollView) {

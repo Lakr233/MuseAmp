@@ -15,10 +15,35 @@ struct AlbumDeletionTests {
 
             delete.handler(delete, UIView()) { _ in }
 
+            // The alert counts the album's songs, which are read first.
+            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
             let alert = try #require(controller.presentedViewController as? UIAlertController)
             #expect(alert.preferredAction?.style == .destructive)
             let remainingTracks = try environment.libraryDatabase.allTracks()
             #expect(remainingTracks.count == 2)
+        }
+    }
+
+    @Test
+    func `deleting an album removes a song whose file is gone too (review-p3 M5)`() async throws {
+        try await withAlbumList { controller, environment in
+            let missing = try #require(environment.libraryDatabase.allTracks().first)
+            try FileManager.default.removeItem(at: environment.paths.absoluteAudioURL(for: missing.relativePath))
+            let album = try #require(controller.albums.first)
+            let configuration = try #require(controller.buildTrailingSwipeActions(for: .primary(album.id)))
+            let delete = try #require(configuration.actions.first)
+
+            delete.handler(delete, UIView()) { _ in }
+
+            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            // The question counts both songs, and Delete removes both.
+            #expect(alert.message?.contains("2") == true)
+            await tap(String(localized: "Delete from Library"), in: alert)
+            await waitUntil("the album's songs are gone") {
+                (try? environment.libraryDatabase.allTracks().isEmpty) == true
+            }
+            #expect(try environment.libraryDatabase.allTracks().isEmpty)
         }
     }
 
@@ -39,7 +64,7 @@ struct AlbumDeletionTests {
     }
 
     private func withAlbumList(
-        _ body: @MainActor (SongLibraryViewController, AppEnvironment) throws -> Void,
+        _ body: @MainActor (SongLibraryViewController, AppEnvironment) async throws -> Void,
     ) async throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
@@ -55,7 +80,7 @@ struct AlbumDeletionTests {
             controller.reloadAlbums(animatingDifferences: false)
             await waitUntil("the album is listed") { controller.tableView.numberOfSections > 0 }
             window.layoutIfNeeded()
-            try body(controller, environment)
+            try await body(controller, environment)
         }
         withExtendedLifetime(sandbox) {}
     }

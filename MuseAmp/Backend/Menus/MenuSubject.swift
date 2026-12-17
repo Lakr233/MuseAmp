@@ -214,17 +214,22 @@ nonisolated struct MenuRequest {
     /// What Play plays around one song (the list on screen), read at tap
     /// time.
     var playContext: (@MainActor () -> [SongRef])?
+    /// The songs of a list subject when the screen holds them already (an
+    /// album page shows its album's songs), so they are not read again.
+    var knownSongs: (@MainActor () -> [SongRef]?)?
 
     init(
         subject: MenuSubject,
         place: MenuPlace,
         surface: MenuSurface = .contextMenu,
         playContext: (@MainActor () -> [SongRef])? = nil,
+        knownSongs: (@MainActor () -> [SongRef]?)? = nil,
     ) {
         self.subject = subject
         self.place = place
         self.surface = surface
         self.playContext = playContext
+        self.knownSongs = knownSongs
     }
 }
 
@@ -303,5 +308,50 @@ nonisolated extension MenuSubject {
         case let .selection(.songs(songs)): songs
         default: []
         }
+    }
+
+    /// One song: a song row, a queue row, a lyric line or a download task.
+    /// Song actions (Like, Go to Album, Repair, …) are offered only for
+    /// these, never for an album that happens to hold one song.
+    var isSingleSong: Bool {
+        switch self {
+        case .song, .queueItem, .lyricLine, .download: true
+        default: false
+        }
+    }
+
+    /// An album, an artist or a playlist: a list whose songs are a fact.
+    var isList: Bool {
+        switch self {
+        case .album, .artist, .playlist: true
+        default: false
+        }
+    }
+
+    /// An artist may have no downloaded song, and has no Download All, so
+    /// its play items wait for its songs; Add to Playlist reads them when
+    /// picked. An album row always has songs (read when an item is
+    /// picked) and a playlist's are in memory.
+    var songsDecideListItems: Bool {
+        guard case .artist = self else {
+            return false
+        }
+        return true
+    }
+
+    /// The album the menu is about.
+    var albumRef: AlbumRef? {
+        guard case let .album(album) = self else {
+            return nil
+        }
+        return album
+    }
+
+    /// The playlist the menu is about.
+    var playlistID: UUID? {
+        guard case let .playlist(id) = self else {
+            return nil
+        }
+        return id
     }
 }

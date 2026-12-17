@@ -113,6 +113,22 @@
         }
       }
     },
+    "%@ Copy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Copy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 副本"
+          }
+        }
+      }
+    },
     "%@, %@" : {
       "localizations" : {
         "en" : {
@@ -1665,6 +1681,22 @@
         }
       }
     },
+    "Clear Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空歌单"
+          }
+        }
+      }
+    },
     "Close Now Playing" : {
       "localizations" : {
         "en" : {
@@ -2557,6 +2589,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放此专辑前先下载所有歌曲。"
+          }
+        }
+      }
+    },
+    "Download all songs before playing this playlist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download all songs before playing this playlist."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放此歌单前先下载所有歌曲。"
           }
         }
       }
@@ -3841,22 +3889,6 @@
         }
       }
     },
-    "Merge Into…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Merge Into…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合并到…"
-          }
-        }
-      }
-    },
     "Merge into Existing…" : {
       "localizations" : {
         "en" : {
@@ -4543,54 +4575,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅发送已存储在此 iPhone 本地的曲目。"
-          }
-        }
-      }
-    },
-    "Open" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开"
-          }
-        }
-      }
-    },
-    "Open Album" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Album"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开专辑"
-          }
-        }
-      }
-    },
-    "Open Artist" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Artist"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开艺人"
           }
         }
       }
@@ -5939,6 +5923,22 @@
         }
       }
     },
+    "Rename…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名…"
+          }
+        }
+      }
+    },
     "Reorder Songs" : {
       "localizations" : {
         "en" : {
@@ -6095,22 +6095,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "另存为歌单"
-          }
-        }
-      }
-    },
-    "Save to Playlist" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save to Playlist"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加到歌单"
           }
         }
       }

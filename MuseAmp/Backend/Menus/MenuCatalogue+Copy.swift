@@ -14,8 +14,18 @@ extension MenuCatalogue {
             group: .copy,
             title: MenuAction.fixed(String(localized: "Copy")),
             symbol: MenuAction.fixed("square.on.square"),
-            availability: MenuAction.oneSong,
+            availability: { facts, request in
+                switch request.subject {
+                case .album, .playlist:
+                    .shown
+                default:
+                    MenuAction.oneSong(facts, request)
+                }
+            },
             choices: { facts, request in
+                if let listChoices = MenuCatalogue.listCopyChoices(facts, request.subject) {
+                    return listChoices
+                }
                 guard let song = facts.songs(of: request.subject).first else {
                     return []
                 }
@@ -66,6 +76,35 @@ extension MenuCatalogue {
             },
         ),
         MenuAction(
+            id: .copySongNames,
+            group: .copy,
+            title: MenuAction.fixed(String(localized: "All Song Names")),
+            symbol: MenuAction.fixed("music.note.list"),
+            readsListSongs: true,
+            availability: MenuAction.list,
+            perform: { invocation in
+                let names = invocation.songs.map(\.title)
+                guard !names.isEmpty else { return }
+                invocation.performer.copy(names.joined(separator: "\n"))
+            },
+        ),
+        MenuAction(
+            id: .copyArtistName,
+            group: .copy,
+            title: MenuAction.fixed(String(localized: "Copy Artist Name")),
+            symbol: MenuAction.fixed("square.on.square"),
+            availability: { _, request in
+                guard case .artist = request.subject else {
+                    return .hidden
+                }
+                return .shown
+            },
+            perform: { invocation in
+                guard case let .artist(artist) = invocation.subject else { return }
+                invocation.performer.copy(artist.menuName)
+            },
+        ),
+        MenuAction(
             id: .copyLine,
             group: .copy,
             title: MenuAction.fixed(String(localized: "Copy Line")),
@@ -82,4 +121,64 @@ extension MenuCatalogue {
             },
         ),
     ]
+
+    /// Copy for an album or a playlist: names, then the album's ID. All
+    /// Song Names reads the songs when picked.
+    private static func listCopyChoices(_ facts: MenuFacts, _ subject: MenuSubject) -> [[MenuChoice]]? {
+        let allSongNames = MenuChoice(
+            action: .copySongNames,
+            title: String(localized: "All Song Names"),
+            symbol: "music.note.list",
+        )
+        switch subject {
+        case let .album(album):
+            var ids: [MenuChoice] = []
+            if album.id.isKnownAlbumID {
+                ids.append(MenuChoice(
+                    title: String(localized: "Album ID"),
+                    subtitle: album.id,
+                    symbol: "square.stack",
+                    argument: .text(album.id),
+                ))
+            }
+            return [
+                [
+                    MenuChoice(
+                        title: String(localized: "Album Name"),
+                        subtitle: album.title,
+                        symbol: "square.stack",
+                        argument: .text(album.title),
+                    ),
+                    MenuChoice(
+                        title: String(localized: "Artist Name"),
+                        subtitle: album.artistName,
+                        symbol: "person.text.rectangle",
+                        argument: .text(album.artistName),
+                    ),
+                    allSongNames,
+                ],
+                ids,
+            ]
+        case let .playlist(id):
+            guard let playlist = facts.playlist(id) else {
+                return []
+            }
+            var names = [
+                MenuChoice(
+                    title: String(localized: "Playlist Name"),
+                    subtitle: playlist.name,
+                    symbol: "textformat",
+                    argument: .text(playlist.name),
+                ),
+            ]
+            if let first = facts.listSongs.first {
+                var songNames = allSongNames
+                songNames.subtitle = first.title
+                names.append(songNames)
+            }
+            return [names]
+        default:
+            return nil
+        }
+    }
 }

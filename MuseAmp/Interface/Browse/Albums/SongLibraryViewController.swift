@@ -31,7 +31,6 @@ final class SongLibraryViewController: LibraryListViewController {
         viewController: self,
         importer: environment.audioFileImporter,
     )
-    lazy var albumMenuProvider = AlbumContextMenuProvider(environment: environment, menus: menus)
     lazy var importButton = UIBarButtonItem(
         image: UIImage(systemName: "plus"),
         primaryAction: UIAction { [weak self] _ in
@@ -54,6 +53,10 @@ final class SongLibraryViewController: LibraryListViewController {
             ),
         )
         title = String(localized: "Library")
+        // An album deleted from its menu or swipe leaves the list at once.
+        menus.onLibraryChange = { [weak self] in
+            self?.reloadAlbums()
+        }
     }
 
     @available(*, unavailable)
@@ -69,6 +72,9 @@ final class SongLibraryViewController: LibraryListViewController {
         switch item {
         case let .primary(albumID):
             let cell = tableView.dequeueReusableCell(withIdentifier: AmMediaCell.reuseID, for: indexPath) as! AmMediaCell
+            // The row's menu for VoiceOver, Switch Control and Voice
+            // Control (review-p3 M3).
+            menus.applyAccessibilityActions(to: cell, for: albumsByID[albumID].map { MenuSubject.album(AlbumRef($0)) })
             guard let album = albumsByID[albumID] else { return cell }
             let artworkTrackID = album.artworkTrackID ?? album.albumID
             cell.configure(

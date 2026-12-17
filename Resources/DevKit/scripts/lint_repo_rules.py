@@ -1204,14 +1204,9 @@ MENU_HOST = "MuseAmp/Backend/Menus/MenuHost.swift"
 # their entries; nothing may be added, and an entry above its file's count
 # fails until it is lowered.
 MENUS_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
-    "MuseAmp/Interface/Browse/Albums/SongLibraryViewController+Table.swift": (3, "album rows; phase 3"),
-    "MuseAmp/Interface/Browse/Artists/ArtistsViewController.swift": (1, "artist rows; phase 3"),
-    "MuseAmp/Interface/Browse/Support/AlbumShelfCell.swift": (1, "shelf covers; phase 3"),
     "MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": (1, "lyric lines keep their own menu (plan 4.4)"),
     "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": (1, "playlist page drag; phase 5"),
-    "MuseAmp/Interface/Playlist/PlaylistViewController+Table.swift": (1, "playlist rows; phase 3"),
-    "MuseAmp/Interface/Root/SidebarViewController.swift": (1, "sidebar playlist rows; phase 3"),
-    "MuseAmp/Interface/Search/SearchViewController+Table.swift": (4, "album, artist and playlist rows (phase 3); history (phase 4)"),
+    "MuseAmp/Interface/Search/SearchViewController+Table.swift": (3, "search history rows; phase 4"),
 }
 
 BAR_MENU_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
@@ -1219,7 +1214,7 @@ BAR_MENU_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
     "MuseAmp/Interface/Browse/ArtistDetail/ArtistDetailViewController.swift": (3, "artist page \u2026; phase 4"),
     "MuseAmp/Interface/Browse/Downloads/DownloadsViewController.swift": (1, "Downloads \u2026; phase 4"),
     "MuseAmp/Interface/Browse/Support/LibraryListViewController.swift": (2, "list and Select mode \u2026; phase 4"),
-    "MuseAmp/Interface/Common/MediaHeaderCell.swift": (1, "header artist links; phase 3"),
+    "MuseAmp/Interface/Common/MediaHeaderCell.swift": (1, "album page header artist links; phase 4"),
     "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Menu.swift": (1, "playlist page \u2026; phase 4"),
     "MuseAmp/Interface/Playlist/PlaylistViewController.swift": (1, "Playlists +; phase 4"),
     "MuseAmp/Interface/Settings/ConfigurableInfoView.swift": (1, "settings value copy, not a media menu"),

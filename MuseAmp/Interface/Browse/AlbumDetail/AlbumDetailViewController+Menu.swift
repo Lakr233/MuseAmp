@@ -29,11 +29,10 @@ extension AlbumDetailViewController {
         if !exportActions.isEmpty {
             menuSections.append(UIMenu(options: .displayInline, children: exportActions))
         }
-        var playlistActions: [UIMenuElement] = [makeSaveAsPlaylistAction()]
-        if let saveToPlaylistMenu = makeSaveToPlaylistMenu() {
-            playlistActions.append(saveToPlaylistMenu)
-        }
-        menuSections.append(UIMenu(options: .displayInline, children: playlistActions))
+        menuSections.append(UIMenu(options: .displayInline, children: [
+            makeAddToPlaylistMenu(),
+            makeSaveAsPlaylistAction(),
+        ]))
         let resolved = model.state.album
         let goToArtist = ArtistMenuProvider.goToArtist(resolved.isCompilation ? [] : resolved.artists) { [weak self] in
             self?.menus.navigator.open(.artist($0))
@@ -133,15 +132,18 @@ extension AlbumDetailViewController {
         }
     }
 
-    func makeSaveToPlaylistMenu() -> UIMenu? {
-        guard !environment.playlistStore.playlists.isEmpty else { return nil }
-
-        return menus.playlist.menu(
-            songsProvider: { [weak self] in
-                self?.playlistEntriesForCurrentTracks() ?? []
+    /// Add to Playlist > every playlist, then New Playlist… named after the
+    /// album (decision 2), from the menu host; it replaces Save to
+    /// Playlist. The playlists are read when the menu opens.
+    func makeAddToPlaylistMenu() -> UIMenuElement {
+        let albumID = album.id
+        let albumName = album.attributes.name
+        return menus.deferredItem(
+            .addToPlaylist,
+            for: .album(AlbumRef(album)),
+            knownSongs: { [weak self] in
+                self?.tracks.map { SongRef($0, albumID: albumID, albumName: $0.attributes.albumName ?? albumName) }
             },
-            title: String(localized: "Save to Playlist"),
-            allowsCreatingPlaylist: false,
         )
     }
 }

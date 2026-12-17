@@ -15,6 +15,7 @@ extension MenuCatalogue {
             title: MenuAction.fixed(String(localized: "Export")),
             symbol: MenuAction.fixed("square.and.arrow.up"),
             needs: [.downloaded],
+            readsListSongs: true,
             availability: hasLocalFile,
             perform: { invocation in
                 invocation.performer.exportSongs(invocation.songs.filter(invocation.facts.isDownloaded))
@@ -26,6 +27,7 @@ extension MenuCatalogue {
             title: MenuAction.fixed(String(localized: "Export Lyrics")),
             symbol: MenuAction.fixed("text.quote"),
             needs: [.downloaded],
+            readsListSongs: true,
             availability: hasLocalFile,
             perform: { invocation in
                 invocation.performer.exportLyrics(invocation.songs.filter(invocation.facts.isDownloaded))
@@ -50,8 +52,16 @@ extension MenuCatalogue {
         ),
     ]
 
-    /// Export needs a file on this device (B5).
+    /// Export needs a file on this device (B5). A library album has its
+    /// files (its songs are read when picked); a server album has none.
     private static func hasLocalFile(_ facts: MenuFacts, _ request: MenuRequest) -> MenuAvailability {
-        facts.songs(of: request.subject).contains(where: facts.isDownloaded) ? .shown : .hidden
+        switch request.subject {
+        case let .album(album):
+            album.origin == .library ? .shown : .hidden
+        case .artist, .playlist:
+            .hidden
+        default:
+            facts.songs(of: request.subject).contains(where: facts.isDownloaded) ? .shown : .hidden
+        }
     }
 }

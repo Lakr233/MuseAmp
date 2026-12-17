@@ -104,13 +104,6 @@ final class SearchViewController: UIViewController {
     private var heldResults: (sections: [SearchResultSection], activity: SearchActivity, isNewScope: Bool)?
 
     lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.search))
-    lazy var albumMenuProvider = AlbumContextMenuProvider(environment: environment, menus: menus)
-    lazy var artistMenuProvider = ArtistContextMenuProvider(environment: environment, menus: menus)
-    lazy var playlistMenuProvider = PlaylistContextMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: self,
-    )
-    lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
 
     lazy var resultsDataSource: UITableViewDiffableDataSource<SearchTableSection, SearchTableItem> = {
         let dataSource = UITableViewDiffableDataSource<SearchTableSection, SearchTableItem>(

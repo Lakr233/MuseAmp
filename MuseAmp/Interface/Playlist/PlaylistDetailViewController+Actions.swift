@@ -53,41 +53,17 @@ extension PlaylistDetailViewController {
         )
     }
 
+    /// Forwards to the host, so the page's Download All signs each cover
+    /// as the row menu's does (review-p3 M6). Songs here already are left
+    /// out before any server lookup.
     func downloadAllSongs() async {
         guard let playlist else {
             AppLog.warning(self, "downloadAllSongs missing playlist playlistID=\(playlistID)")
             return
         }
-        await downloadSongs(playlist.songs)
-    }
-
-    func downloadSongs(_ entries: [PlaylistEntry]) async {
-        let apiClient = environment.apiClient
-        let apiBaseURL = apiClient.baseURL
-        let requests = await withTaskGroup(of: SongDownloadRequest.self) { group in
-            for entry in entries {
-                group.addTask {
-                    let albumID = await self.resolvedAlbumID(for: entry, apiClient: apiClient)
-                    return entry.downloadRequest(
-                        albumID: albumID ?? "unknown",
-                        apiBaseURL: apiBaseURL,
-                    )
-                }
-            }
-            var results: [SongDownloadRequest] = []
-            for await request in group {
-                results.append(request)
-            }
-            return results
-        }
-
-        guard !requests.isEmpty else {
-            AppLog.warning(self, "downloadSongs no requests to submit playlistID=\(playlistID)")
-            return
-        }
-        let result = environment.downloadManager.submitRequests(requests)
-        AppLog.info(self, "downloadSongs submit result queued=\(result.queued) skipped=\(result.skipped) playlistID=\(playlistID)")
-        DownloadSubmissionFeedbackPresenter.present(result)
+        let downloaded = environment.downloadStore.downloadedTrackIDs(among: playlist.songs.map(\.trackID))
+        let songs = playlist.songs.filter { !downloaded.contains($0.trackID) }.map(SongRef.init)
+        await menus.downloadAll(songs, album: nil)
     }
 
     /// The host forwards the tap to the player, or offers the download:
@@ -149,16 +125,6 @@ extension PlaylistDetailViewController {
     /// The resolver prefers the library's album for a downloaded song.
     func openAlbum(for entry: PlaylistEntry) {
         menus.navigator.open(.album(AlbumReference(entry: entry)))
-    }
-
-    func resolvedAlbumID(for entry: PlaylistEntry, apiClient: APIClient) async -> String? {
-        if let albumID = entry.albumID, albumID.isKnownAlbumID {
-            return albumID
-        }
-        guard let resolved = try? await apiClient.song(id: entry.trackID) else {
-            return entry.albumID
-        }
-        return resolved.relationships?.albums?.data.first?.id.nilIfEmpty
     }
 
     func generatedCoverImage(for playlist: Playlist, sideLength: CGFloat, shuffled: Bool = false) async -> UIImage? {

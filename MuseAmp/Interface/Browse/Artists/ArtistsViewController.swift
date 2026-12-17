@@ -21,7 +21,6 @@ final class ArtistsViewController: LibraryListViewController {
         viewController: self,
         importer: environment.audioFileImporter,
     )
-    lazy var artistMenuProvider = ArtistContextMenuProvider(environment: environment, menus: menus)
     lazy var importButton = UIBarButtonItem(
         image: UIImage(systemName: "plus"),
         primaryAction: UIAction { [weak self] _ in
@@ -61,6 +60,11 @@ final class ArtistsViewController: LibraryListViewController {
 
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: AmMediaCell.reuseID, for: indexPath) as! AmMediaCell
+        // The row's menu for VoiceOver and Switch Control (review-p3 M3).
+        menus.applyAccessibilityActions(
+            to: cell,
+            for: artistsByKey[item.identifier].map { MenuSubject.artist(ArtistRowContent(artist: $0).reference) },
+        )
         guard let artist = artistsByKey[item.identifier] else { return cell }
         cell.configure(
             artist: ArtistRowContent(artist: artist),
@@ -90,13 +94,9 @@ final class ArtistsViewController: LibraryListViewController {
         open(artist)
     }
 
-    override func contextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+    override func contextMenuConfiguration(for item: LibraryListItem, at _: IndexPath) -> UIContextMenuConfiguration? {
         guard let artist = artistsByKey[item.identifier] else { return nil }
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            guard let self else { return nil }
-            let reference = ArtistRowContent(artist: artist).reference
-            return artistMenuProvider.menu(for: reference) { [weak self] in self?.open(artist) }
-        }
+        return menus.contextMenu(.artist(ArtistRowContent(artist: artist).reference), rowKey: item.identifier)
     }
 
     override func libraryDidSync() {

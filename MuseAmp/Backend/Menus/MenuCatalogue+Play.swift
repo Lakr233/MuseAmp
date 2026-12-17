@@ -14,8 +14,28 @@ extension MenuCatalogue {
             group: .play,
             title: MenuAction.fixed(String(localized: "Play")),
             symbol: MenuAction.fixed("play.fill"),
+            readsListSongs: true,
             availability: MenuAction.songList,
-            perform: { await $0.performer.play($0.songs, context: $0.playContext) },
+            perform: { invocation in
+                if invocation.subject.isList {
+                    await invocation.performer.playList(invocation.songs, mode: .play, subject: invocation.subject)
+                } else {
+                    await invocation.performer.play(invocation.songs, context: invocation.playContext)
+                }
+            },
+        ),
+        MenuAction(
+            id: .shuffle,
+            group: .play,
+            title: MenuAction.fixed(String(localized: "Shuffle")),
+            symbol: MenuAction.fixed("shuffle"),
+            readsListSongs: true,
+            availability: { facts, request in
+                request.subject.isList ? MenuAction.songList(facts, request) : .hidden
+            },
+            perform: { invocation in
+                await invocation.performer.playList(invocation.songs, mode: .shuffle, subject: invocation.subject)
+            },
         ),
         MenuAction(
             id: .playNext,
@@ -23,6 +43,7 @@ extension MenuCatalogue {
             title: MenuAction.fixed(String(localized: "Play Next")),
             symbol: MenuAction.fixed("text.insert"),
             needs: [.queue],
+            readsListSongs: true,
             availability: { facts, request in
                 // A queue row offers it only once played: the rows after
                 // the playing one are next already.
@@ -38,6 +59,8 @@ extension MenuCatalogue {
                 // A queue row is the queue's own song, with its file.
                 if let index = invocation.subject.queueIndex {
                     await invocation.performer.playQueueItemNext(at: index)
+                } else if invocation.subject.isList {
+                    await invocation.performer.playList(invocation.songs, mode: .next, subject: invocation.subject)
                 } else {
                     await invocation.performer.playNext(invocation.songs)
                 }
@@ -48,8 +71,15 @@ extension MenuCatalogue {
             group: .play,
             title: MenuAction.fixed(String(localized: "Add to Queue")),
             symbol: MenuAction.fixed("text.append"),
+            readsListSongs: true,
             availability: MenuAction.songList,
-            perform: { await $0.performer.addToQueue($0.songs) },
+            perform: { invocation in
+                if invocation.subject.isList {
+                    await invocation.performer.playList(invocation.songs, mode: .queue, subject: invocation.subject)
+                } else {
+                    await invocation.performer.addToQueue(invocation.songs)
+                }
+            },
         ),
         MenuAction(
             id: .like,

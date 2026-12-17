@@ -19,7 +19,7 @@ extension MenuCatalogue {
                 // A downloaded song with a server ID can fetch its cover
                 // again.
                 let songs = facts.songs(of: request.subject)
-                guard songs.count == 1, let song = songs.first else {
+                guard request.subject.isSingleSong, songs.count == 1, let song = songs.first else {
                     return .hidden
                 }
                 return facts.repairableTrackIDs.contains(song.trackID) ? .shown : .hidden
