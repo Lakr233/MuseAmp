@@ -275,9 +275,6 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
             tableView: tableView,
             playlistID: playlistID,
             store: store,
-            onDeleteSong: { [weak self] song in
-                self?.removeSongFromPlaylist(song)
-            },
             onMoveSong: { [weak self] entryID, source, destination in
                 guard let self else { return }
                 menus.moveRow(entryID, in: playlistID, from: source, to: destination)
@@ -423,7 +420,6 @@ extension PlaylistDetailViewController: UIImagePickerControllerDelegate, UINavig
 final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<PlaylistDetailSection, PlaylistDetailItem> {
     private let playlistID: UUID
     private let store: PlaylistStore
-    private let onDeleteSong: (PlaylistEntry) -> Void
     /// A song row the table moved: its entry ID, and where it was and is
     /// among the songs. The page hands it to its menu host.
     private let onMoveSong: (_ entryID: String, _ source: Int, _ destination: Int) -> Void
@@ -432,17 +428,17 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
         tableView: UITableView,
         playlistID: UUID,
         store: PlaylistStore,
-        onDeleteSong: @escaping (PlaylistEntry) -> Void,
         onMoveSong: @escaping (_ entryID: String, _ source: Int, _ destination: Int) -> Void,
         cellProvider: @escaping UITableViewDiffableDataSource<PlaylistDetailSection, PlaylistDetailItem>.CellProvider,
     ) {
         self.playlistID = playlistID
         self.store = store
-        self.onDeleteSong = onDeleteSong
         self.onMoveSong = onMoveSong
         super.init(tableView: tableView, cellProvider: cellProvider)
     }
 
+    /// Reorder mode moves songs only; removing one is its menu's or its
+    /// swipe's, which ask first (B7).
     override func tableView(_: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
         isSongItem(at: indexPath)
     }
@@ -464,19 +460,6 @@ final class PlaylistDetailDiffableDataSource: UITableViewDiffableDataSource<Play
             ?? max(tracksSnapshot.count - 1, 0)
         // By entry ID: a stale row index can never move the wrong song.
         onMoveSong(entryID, sourceTrackIndex, destTrackIndex)
-    }
-
-    override func tableView(
-        _: UITableView,
-        commit editingStyle: UITableViewCell.EditingStyle,
-        forRowAt indexPath: IndexPath,
-    ) {
-        guard editingStyle == .delete,
-              let item = itemIdentifier(for: indexPath),
-              case let .song(entryID, _) = item,
-              let song = store.playlist(for: playlistID)?.songs.first(where: { $0.entryID == entryID })
-        else { return }
-        onDeleteSong(song)
     }
 
     private func isSongItem(at indexPath: IndexPath) -> Bool {
