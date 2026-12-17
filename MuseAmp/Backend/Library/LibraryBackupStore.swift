@@ -24,12 +24,18 @@ import UIKit
 /// it starts, as soon as the switch moves, and each time the app goes to
 /// the background (where backups run, and which flags anything added to the
 /// library folder meanwhile) or comes back (which retries a change that
-/// could not be written). The settings page only shows the switch with the
+/// could not be written). Each time it applies the choice stored then, and
+/// every change goes through the one serial path of
+/// `LibraryPaths.applyBackupExclusion(includingSongs:)`, which reads the
+/// flags again a moment later, so the flags end as the switch was last
+/// set. The settings page only shows the switch with the
 /// text this store gives it.
 final class LibraryBackupStore {
     let paths: LibraryPaths
-    /// The preference behind the switch; tests pass a key of their own.
+    /// The preference behind the switch, in `preferences`; tests pass a key
+    /// and a store of their own.
     let enabledKey: String
+    let preferences: KeyValueStorage
     /// Bytes of the downloaded songs, from the last count; `nil` until the
     /// first one finishes.
     private(set) var songsSize: Int64?
@@ -41,11 +47,13 @@ final class LibraryBackupStore {
     init(
         paths: LibraryPaths,
         enabledKey: String = AppPreferences.includeSongsInBackupKey,
+        preferences: KeyValueStorage = ConfigurableKit.storage,
         notificationCenter: NotificationCenter = .default,
         measureSize: @escaping @Sendable (URL) -> Int64 = LibraryBackupStore.fileSize(under:),
     ) {
         self.paths = paths
         self.enabledKey = enabledKey
+        self.preferences = preferences
         self.measureSize = measureSize
         applyCurrentChoice()
         observeSwitch()
@@ -53,14 +61,27 @@ final class LibraryBackupStore {
     }
 
     var includesSongs: Bool {
-        AppPreferences.isSongsInBackupEnabled(forKey: enabledKey)
+        ConfigurableKit.value(forKey: enabledKey, defaultValue: false, storage: preferences)
+    }
+
+    /// Stops following the switch and the app. A store also stops by
+    /// itself once its library folder is gone; tests stop theirs when they
+    /// end.
+    func stop() {
+        cancellables.removeAll()
     }
 
     /// Sets the backup flags of the library for `includesSongs`. Returns
-    /// whether every flag was written; the app tries again when it comes
-    /// back to the foreground.
+    /// whether every flag was written and holds; the app tries again when
+    /// it comes back to the foreground.
     @discardableResult
     func apply(includesSongs: Bool) -> Bool {
+        guard FileManager.default.fileExists(atPath: paths.baseDirectory.path) else {
+            // Nothing is left to keep out; a new library gets a new store.
+            AppLog.info(self, "apply skipped, the library folder is gone, the store stops")
+            stop()
+            return false
+        }
         let applied = paths.applyBackupExclusion(includingSongs: includesSongs)
         if applied {
             AppLog.info(self, "apply includesSongs=\(includesSongs)")
@@ -138,14 +159,13 @@ private extension LibraryBackupStore {
         apply(includesSongs: includesSongs)
     }
 
-    /// Applies the switch when it changes; `init` applied its value.
+    /// Applies the switch when it changes, as stored then; `init` applied
+    /// its value.
     func observeSwitch() {
-        ConfigurableKit.publisher(forKey: enabledKey, type: Bool.self)
+        ConfigurableKit.publisher(forKey: enabledKey, type: Bool.self, storage: preferences)
             .dropFirst()
-            .map { $0 ?? false }
-            .removeDuplicates()
-            .sink { [weak self] includesSongs in
-                self?.apply(includesSongs: includesSongs)
+            .sink { [weak self] _ in
+                self?.applyCurrentChoice()
             }
             .store(in: &cancellables)
     }

@@ -16,9 +16,9 @@ struct LibraryBackupExclusionTests {
         let library = try BackupTestLibrary()
         try library.paths.ensureDirectoriesExist()
 
-        #expect(try !isExcluded(library.paths.baseDirectory))
+        #expect(settles(library.paths.baseDirectory, excluded: false))
         for item in library.items {
-            #expect(try isExcluded(item), "\(item.lastPathComponent) stays out")
+            #expect(settles(item, excluded: true), "\(item.lastPathComponent) stays out")
         }
     }
 
@@ -29,12 +29,12 @@ struct LibraryBackupExclusionTests {
         try FileManager.default.createDirectory(at: recovered, withIntermediateDirectories: true)
         try library.paths.ensureDirectoriesExist()
 
-        #expect(try !isExcluded(library.paths.baseDirectory))
-        #expect(try !isExcluded(library.paths.audioDirectory))
-        #expect(try !isExcluded(library.paths.databaseDirectory))
-        #expect(try isExcluded(recovered))
+        #expect(settles(library.paths.baseDirectory, excluded: false))
+        #expect(settles(library.paths.audioDirectory, excluded: false))
+        #expect(settles(library.paths.databaseDirectory, excluded: false))
+        #expect(settles(recovered, excluded: true))
         for item in library.items where !library.songItems.contains(item) {
-            #expect(try isExcluded(item), "\(item.lastPathComponent) stays out")
+            #expect(settles(item, excluded: true), "\(item.lastPathComponent) stays out")
         }
     }
 
@@ -42,26 +42,29 @@ struct LibraryBackupExclusionTests {
     func `a library flagged as a whole by an earlier build moves its flag to the items without a moment where one goes in`() throws {
         for includesSongs in [false, true] {
             let library = try BackupTestLibrary(includesSongsInBackup: includesSongs)
-            try library.paths.ensureDirectoriesExist()
-            try library.flagAsEarlierBuildsDid()
-            #expect(try isExcluded(library.paths.baseDirectory))
+            try library.leaveAsEarlierBuildsDid()
+            #expect(settles(library.paths.baseDirectory, excluded: true))
 
             var changes = 0
-            let applied = library.paths.applyBackupExclusion(includingSongs: includesSongs, writeFlag: LibraryPaths.writeBackupFlag) { changed in
-                changes += 1
-                let folderIsOut = (try? isExcluded(library.paths.baseDirectory)) ?? false
-                for item in library.items where !(includesSongs && library.songItems.contains(item)) {
-                    let itemIsOut = (try? isExcluded(item)) ?? false
-                    #expect(itemIsOut || folderIsOut, "\(item.lastPathComponent) went into backups after \(changed.lastPathComponent) changed")
-                }
-            }
+            let applied = library.paths.applyBackupExclusion(
+                includingSongs: includesSongs,
+                writeFlag: LibraryPaths.writeBackupFlag,
+                afterEachChange: { changed in
+                    changes += 1
+                    let folderIsOut = (try? isExcluded(library.paths.baseDirectory)) ?? false
+                    for item in library.items where !(includesSongs && library.songItems.contains(item)) {
+                        let itemIsOut = (try? isExcluded(item)) ?? false
+                        #expect(itemIsOut || folderIsOut, "\(item.lastPathComponent) went into backups after \(changed.lastPathComponent) changed")
+                    }
+                },
+            )
 
             #expect(applied)
             #expect(changes > library.items.count)
-            #expect(try !isExcluded(library.paths.baseDirectory))
+            #expect(settles(library.paths.baseDirectory, excluded: false))
             for item in library.items {
                 let goesIn = includesSongs && library.songItems.contains(item)
-                #expect(try isExcluded(item) == !goesIn, "\(item.lastPathComponent)")
+                #expect(settles(item, excluded: !goesIn), "\(item.lastPathComponent)")
             }
         }
     }
@@ -69,14 +72,13 @@ struct LibraryBackupExclusionTests {
     @Test
     func `the next launch of an earlier build's library gives the off layout`() throws {
         let library = try BackupTestLibrary()
-        try library.paths.ensureDirectoriesExist()
-        try library.flagAsEarlierBuildsDid()
+        try library.leaveAsEarlierBuildsDid()
 
         try LibraryPaths(baseDirectory: library.paths.baseDirectory).ensureDirectoriesExist()
 
-        #expect(try !isExcluded(library.paths.baseDirectory))
+        #expect(settles(library.paths.baseDirectory, excluded: false))
         for item in library.items {
-            #expect(try isExcluded(item), "\(item.lastPathComponent) stays out")
+            #expect(settles(item, excluded: true), "\(item.lastPathComponent) stays out")
         }
     }
 
@@ -84,17 +86,16 @@ struct LibraryBackupExclusionTests {
     func `turning songs on and off changes only the songs and their databases`() throws {
         let library = try BackupTestLibrary()
         try library.paths.ensureDirectoriesExist()
-        let offLayout = try library.flags()
+        let offLayout = library.layout(songsIn: false)
+        let onLayout = library.layout(songsIn: true)
+        #expect(Set(offLayout.keys.filter { offLayout[$0] != onLayout[$0] }) == ["Audio", "Database"])
+        #expect(library.flagsSettle(to: offLayout))
 
         #expect(library.paths.applyBackupExclusion(includingSongs: true))
-        let onLayout = try library.flags()
-        let changed = Set(offLayout.keys.filter { offLayout[$0] != onLayout[$0] })
-        #expect(changed == ["Audio", "Database"])
-        #expect(onLayout["Audio"] == false)
-        #expect(onLayout["Database"] == false)
+        #expect(library.flagsSettle(to: onLayout))
 
         #expect(library.paths.applyBackupExclusion(includingSongs: false))
-        #expect(try library.flags() == offLayout)
+        #expect(library.flagsSettle(to: offLayout))
     }
 
     @Test
@@ -131,23 +132,170 @@ struct LibraryBackupExclusionTests {
         }
 
         #expect(!applied)
-        #expect(try isExcluded(library.paths.audioDirectory))
-        #expect(try isExcluded(library.paths.databaseDirectory))
+        #expect(settles(library.paths.audioDirectory, excluded: true))
+        #expect(settles(library.paths.databaseDirectory, excluded: true))
         // The songs are never let in while the databases stay out.
         if failing == "Database" {
             #expect(!cleared.contains("Audio"))
         }
         for item in library.items {
-            #expect(try isExcluded(item), "\(item.lastPathComponent) stays out")
+            #expect(settles(item, excluded: true), "\(item.lastPathComponent) stays out")
         }
+    }
+
+    @Test(arguments: ["Database", "Audio"])
+    func `a clear that does not read back keeps the songs and their databases out`(failing: String) throws {
+        let library = try BackupTestLibrary()
+        try library.paths.ensureDirectoriesExist()
+        var cleared: [String] = []
+
+        let applied = library.paths.applyBackupExclusion(
+            includingSongs: true,
+            writeFlag: { isExcluded, url in
+                if !isExcluded {
+                    cleared.append(url.lastPathComponent)
+                }
+                try LibraryPaths.writeBackupFlag(isExcluded, at: url)
+            },
+            readFlag: { url in
+                // Reads back as still flagged, as a clear that did not hold.
+                if url.lastPathComponent == failing {
+                    return true
+                }
+                return try LibraryPaths.readBackupFlag(at: url)
+            },
+        )
+
+        #expect(!applied)
+        #expect(settles(library.paths.audioDirectory, excluded: true))
+        #expect(settles(library.paths.databaseDirectory, excluded: true))
+        if failing == "Database" {
+            #expect(!cleared.contains("Audio"))
+        }
+        for item in library.items {
+            #expect(settles(item, excluded: true), "\(item.lastPathComponent) stays out")
+        }
+    }
+
+    @Test
+    func `an item whose flag does not read back keeps the whole library out`() throws {
+        let library = try BackupTestLibrary()
+        try library.paths.ensureDirectoriesExist()
+
+        let applied = library.paths.applyBackupExclusion(
+            includingSongs: true,
+            writeFlag: LibraryPaths.writeBackupFlag,
+            readFlag: { url in
+                if url.lastPathComponent == "Logs" {
+                    return false
+                }
+                return try LibraryPaths.readBackupFlag(at: url)
+            },
+        )
+
+        #expect(!applied)
+        #expect(settles(library.paths.baseDirectory, excluded: true), "the library folder keeps its flag")
+        for item in library.items {
+            #expect(settles(item, excluded: true), "\(item.lastPathComponent) stays out with the folder")
+        }
+    }
+
+    @Test
+    func `turning songs off takes the songs out before their databases`() throws {
+        let library = try BackupTestLibrary(includesSongsInBackup: true)
+        try library.paths.ensureDirectoriesExist()
+        var flagged: [String] = []
+
+        let applied = library.paths.applyBackupExclusion(includingSongs: false) { isExcluded, url in
+            if isExcluded {
+                flagged.append(url.lastPathComponent)
+            }
+            try LibraryPaths.writeBackupFlag(isExcluded, at: url)
+        }
+
+        #expect(applied)
+        #expect(Array(flagged.prefix(2)) == ["Audio", "Database"])
+        #expect(settles(library.paths.audioDirectory, excluded: true))
+        #expect(settles(library.paths.databaseDirectory, excluded: true))
+    }
+
+    @Test
+    func `changes of the flags run one at a time, and one asked for while others wait replaces them`() async throws {
+        let library = try BackupTestLibrary()
+        try library.paths.ensureDirectoriesExist()
+        let paths = library.paths
+        let probe = FlagWriteProbe()
+        let libraryKey = paths.backupFlagLibraryKey
+
+        // The first change holds its turn at its first write.
+        let first = onThread {
+            paths.applyBackupExclusion(includingSongs: true) { isExcluded, url in
+                try probe.write("first", isExcluded, url, holdFirst: true)
+            }
+        }
+        #expect(await poll { probe.isHolding })
+        let before = LibraryPaths.backupFlagQueue.requestCount(library: libraryKey)
+        let second = onThread {
+            paths.applyBackupExclusion(includingSongs: false) { isExcluded, url in
+                try probe.write("second", isExcluded, url)
+            }
+        }
+        #expect(await poll { LibraryPaths.backupFlagQueue.requestCount(library: libraryKey) == before + 1 })
+        let third = onThread {
+            paths.applyBackupExclusion(includingSongs: true) { isExcluded, url in
+                try probe.write("third", isExcluded, url)
+            }
+        }
+        #expect(await poll { LibraryPaths.backupFlagQueue.requestCount(library: libraryKey) == before + 2 })
+        probe.release()
+
+        let results = await [first.value, second.value, third.value]
+
+        #expect(results == [true, true, true])
+        #expect(probe.writes(by: "first") > 0)
+        #expect(probe.writes(by: "second") == 0, "replaced before its turn")
+        #expect(probe.writes(by: "third") > 0)
+        #expect(probe.mostAtOnce == 1)
+        // The flags end as asked for last: songs in.
+        #expect(settles(paths.audioDirectory, excluded: false))
+        #expect(settles(paths.databaseDirectory, excluded: false))
+        #expect(settles(paths.logsDirectory, excluded: true))
+    }
+
+    @Test
+    func `changes asked for from many threads at once never overlap and end as asked for last`() async throws {
+        let library = try BackupTestLibrary()
+        try library.paths.ensureDirectoriesExist()
+        let paths = library.paths
+        let probe = FlagWriteProbe()
+
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0 ..< 24 {
+                group.addTask {
+                    _ = await onThread {
+                        paths.applyBackupExclusion(includingSongs: index.isMultiple(of: 2)) { isExcluded, url in
+                            try probe.write("change \(index)", isExcluded, url)
+                        }
+                    }.value
+                }
+            }
+        }
+        #expect(probe.mostAtOnce == 1)
+
+        // Whatever ran, the next change asked for is the one that holds.
+        #expect(paths.applyBackupExclusion(includingSongs: true))
+        #expect(settles(paths.audioDirectory, excluded: false))
+        #expect(settles(paths.databaseDirectory, excluded: false))
+        #expect(paths.applyBackupExclusion(includingSongs: false))
+        #expect(settles(paths.audioDirectory, excluded: true))
+        #expect(settles(paths.databaseDirectory, excluded: true))
     }
 
     @Test
     func `an item that cannot be flagged keeps the whole library out`() throws {
         for includesSongs in [false, true] {
             let library = try BackupTestLibrary()
-            try library.paths.ensureDirectoriesExist()
-            try library.flagAsEarlierBuildsDid()
+            try library.leaveAsEarlierBuildsDid()
 
             let applied = library.paths.applyBackupExclusion(includingSongs: includesSongs) { isExcluded, url in
                 if url.lastPathComponent == "Logs" {
@@ -157,9 +305,9 @@ struct LibraryBackupExclusionTests {
             }
 
             #expect(!applied)
-            #expect(try isExcluded(library.paths.baseDirectory), "the library folder keeps its flag")
+            #expect(settles(library.paths.baseDirectory, excluded: true), "the library folder keeps its flag")
             for item in library.items {
-                #expect(try isExcluded(item), "\(item.lastPathComponent) stays out with the folder")
+                #expect(settles(item, excluded: true), "\(item.lastPathComponent) stays out with the folder")
             }
         }
     }
@@ -180,9 +328,9 @@ struct LibraryBackupExclusionTests {
         }
 
         #expect(applied)
-        #expect(try !isExcluded(library.paths.baseDirectory))
-        #expect(try !isExcluded(library.paths.audioDirectory))
-        #expect(try !isExcluded(library.paths.databaseDirectory))
+        #expect(settles(library.paths.baseDirectory, excluded: false))
+        #expect(settles(library.paths.audioDirectory, excluded: false))
+        #expect(settles(library.paths.databaseDirectory, excluded: false))
     }
 
     @Test
@@ -201,8 +349,8 @@ struct LibraryBackupExclusionTests {
 
         #expect(manager.recoveryReport.indexRecreated)
         #expect(!fixture.recoveredFiles().isEmpty)
-        #expect(try isExcluded(fixture.recoveredDirectory))
-        #expect(try !isExcluded(fixture.paths.databaseDirectory))
+        #expect(settles(fixture.recoveredDirectory, excluded: true))
+        #expect(settles(fixture.paths.databaseDirectory, excluded: false))
     }
 
     @Test
@@ -216,11 +364,11 @@ struct LibraryBackupExclusionTests {
         try manager.initializeSynchronously()
 
         #expect(manager.paths.includesSongsInBackup)
-        #expect(try !isExcluded(library.paths.baseDirectory))
-        #expect(try !isExcluded(library.paths.audioDirectory))
-        #expect(try !isExcluded(library.paths.databaseDirectory))
-        #expect(try isExcluded(library.paths.logsDirectory))
-        #expect(try isExcluded(library.paths.lyricsCacheDirectory))
+        #expect(settles(library.paths.baseDirectory, excluded: false))
+        #expect(settles(library.paths.audioDirectory, excluded: false))
+        #expect(settles(library.paths.databaseDirectory, excluded: false))
+        #expect(settles(library.paths.logsDirectory, excluded: true))
+        #expect(settles(library.paths.lyricsCacheDirectory, excluded: true))
     }
 }
 
@@ -260,13 +408,41 @@ private final class BackupTestLibrary {
         [paths.audioDirectory, paths.databaseDirectory]
     }
 
-    /// The flag on the library folder only, as builds before the switch
-    /// left it.
-    func flagAsEarlierBuildsDid() throws {
-        for item in items {
-            try setExcluded(false, item)
+    /// The library as builds before the switch left it: its folders, never
+    /// flagged, in a library folder flagged as a whole.
+    func leaveAsEarlierBuildsDid() throws {
+        let directories = [
+            paths.audioDirectory,
+            paths.incomingDirectory,
+            paths.databaseDirectory,
+            paths.logsDirectory,
+            paths.artworkCacheDirectory,
+            paths.lyricsCacheDirectory,
+        ]
+        for directory in directories {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
         try setExcluded(true, paths.baseDirectory)
+    }
+
+    /// The flags the library should end with, by name as in `flags()`:
+    /// every item out but the songs and their databases when `songsIn`.
+    func layout(songsIn: Bool) -> [String: Bool] {
+        var result = ["": false]
+        for item in items {
+            result[item.lastPathComponent] = !(songsIn && songItems.contains(item))
+        }
+        return result
+    }
+
+    /// Whether the flags come to read as `layout` within thirty seconds;
+    /// see `settles(_:excluded:)`.
+    func flagsSettle(to layout: [String: Bool]) -> Bool {
+        let deadline = Date().addingTimeInterval(30)
+        while (try? flags()) != layout, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return (try? flags()) == layout
     }
 
     /// Each item's flag by name, the library folder's under "".
@@ -286,9 +462,96 @@ private final class BackupTestLibrary {
     }
 }
 
-/// Read from a new URL each time, so no cached value answers. An item in
-/// a flagged folder reads as excluded too.
+/// Whether the flag of `url` comes to read `excluded` within thirty
+/// seconds. On a Mac the system writes each flag again a moment after the
+/// call, earlier values first, so a flag read at once may still show the
+/// value before; the tests read what it settles to.
+private func settles(_ url: URL, excluded: Bool) -> Bool {
+    let deadline = Date().addingTimeInterval(30)
+    while (try? isExcluded(url)) != excluded, Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    return (try? isExcluded(url)) == excluded
+}
+
+/// Read afresh, in turn with the changes of the flags. An item in a
+/// flagged folder reads as excluded too.
 private func isExcluded(_ url: URL) throws -> Bool {
-    let fresh = URL(fileURLWithPath: url.path)
-    return try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup ?? false
+    guard let flag = LibraryPaths.backupFlags(of: [url]).first ?? nil else {
+        throw CocoaError(.fileReadUnknown)
+    }
+    return flag
+}
+
+/// Counts the flag writes of each change and how many ran at once; the
+/// write marked `holdFirst` waits for `release()`.
+private final class FlagWriteProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private let gate = DispatchSemaphore(value: 0)
+    private var holding = false
+    private var held = false
+    private var inside = 0
+    private var most = 0
+    private var counts: [String: Int] = [:]
+
+    var isHolding: Bool {
+        lock.withLock { holding }
+    }
+
+    var mostAtOnce: Int {
+        lock.withLock { most }
+    }
+
+    func writes(by change: String) -> Int {
+        lock.withLock { counts[change, default: 0] }
+    }
+
+    func release() {
+        gate.signal()
+    }
+
+    func write(_ change: String, _ isExcluded: Bool, _ url: URL, holdFirst: Bool = false) throws {
+        let hold = lock.withLock {
+            inside += 1
+            most = max(most, inside)
+            counts[change, default: 0] += 1
+            guard holdFirst, !held else {
+                return false
+            }
+            held = true
+            holding = true
+            return true
+        }
+        defer { lock.withLock { inside -= 1 } }
+        if hold {
+            gate.wait()
+        }
+        try LibraryPaths.writeBackupFlag(isExcluded, at: url)
+        // A little time inside, so overlapping changes would show.
+        Thread.sleep(forTimeInterval: 0.001)
+    }
+}
+
+/// Runs `body` on a thread of its own, so a change that waits for its turn
+/// blocks no task.
+private func onThread<T: Sendable>(_ body: @escaping @Sendable () -> T) -> Task<T, Never> {
+    Task {
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                continuation.resume(returning: body())
+            }
+        }
+    }
+}
+
+/// Polls `condition` for up to thirty seconds, which a loaded CI machine
+/// may need.
+private func poll(_ condition: @escaping @Sendable () -> Bool) async -> Bool {
+    for _ in 0 ..< 3000 {
+        if condition() {
+            return true
+        }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return condition()
 }

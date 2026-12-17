@@ -1,3 +1,4 @@
+import Combine
 import ConfigurableKit
 import Foundation
 @testable import MuseAmp
@@ -5,27 +6,33 @@ import MuseAmpDatabaseKit
 import Testing
 import UIKit
 
+/// Each test has a library folder, a preference suite and a store of its
+/// own, and stops its store when it ends; no change of one test's switch
+/// reaches another test's store.
+///
+/// The songs and their databases are read with `settles(_:songsOut:)`: the
+/// system writes each flag again a moment after the call, earlier values
+/// first (seen on a Mac), so a flag read at once may still show an earlier
+/// value.
 @Suite(.serialized)
 @MainActor
 struct LibraryBackupStoreTests {
     @Test
-    func `the switch starts off, and moving it changes the library's flags at once, only for the songs and their databases`() async throws {
+    func `the switch starts off, and moving it changes the library's flags, only for the songs and their databases`() async throws {
         try await withStore { store, paths, _ in
             #expect(!store.includesSongs)
-            #expect(isExcluded(paths.audioDirectory) == true)
+            #expect(await settles(paths, songsOut: true))
 
-            ConfigurableKit.set(value: true, forKey: store.enabledKey)
-            await waitUntil("the songs go into backups") { isExcluded(paths.audioDirectory) == false }
+            ConfigurableKit.set(value: true, forKey: store.enabledKey, storage: store.preferences)
             #expect(store.includesSongs)
-            #expect(isExcluded(paths.databaseDirectory) == false)
+            #expect(await settles(paths, songsOut: false))
             #expect(isExcluded(paths.baseDirectory) == false)
             for item in [paths.incomingDirectory, paths.logsDirectory, paths.lyricsCacheDirectory, paths.playHistoryURL] {
                 #expect(isExcluded(item) == true, "\(item.lastPathComponent) stays out")
             }
 
-            ConfigurableKit.set(value: false, forKey: store.enabledKey)
-            await waitUntil("the songs leave backups") { isExcluded(paths.audioDirectory) == true }
-            #expect(isExcluded(paths.databaseDirectory) == true)
+            ConfigurableKit.set(value: false, forKey: store.enabledKey, storage: store.preferences)
+            #expect(await settles(paths, songsOut: true))
             #expect(isExcluded(paths.baseDirectory) == false)
         }
     }
@@ -112,30 +119,65 @@ struct LibraryBackupStoreTests {
         try await withStore(includesSongs: true) { store, paths, notifications in
             // Launch applied off; the store follows the stored choice.
             #expect(store.includesSongs)
-            #expect(isExcluded(paths.audioDirectory) == false)
-            #expect(isExcluded(paths.databaseDirectory) == false)
+            #expect(await settles(paths, songsOut: false))
 
-            // A change that could not be written is tried again.
+            // Left out, as a change that could not be written leaves them;
+            // coming back writes the choice again.
             paths.applyBackupExclusion(includingSongs: false)
-            #expect(isExcluded(paths.audioDirectory) == true)
+            #expect(await settles(paths, songsOut: true))
             notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-            #expect(isExcluded(paths.audioDirectory) == false)
-            #expect(isExcluded(paths.databaseDirectory) == false)
+            #expect(await settles(paths, songsOut: false))
+        }
+    }
+
+    @Test
+    func `fifty turns of the switch, among trips to the background and back while the library opens on other threads, always leave the songs with their databases where the switch is`() async throws {
+        try await withStore { store, paths, notifications in
+            let song = paths.absoluteAudioURL(for: "album/song.m4a")
+            try FileManager.default.createDirectory(at: song.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(count: 64).write(to: song)
+            try Data(count: 64).write(to: paths.indexDatabaseURL)
+
+            var lastOn = false
+            for turn in 1 ... 50 {
+                let on = !turn.isMultiple(of: 2)
+                lastOn = on
+                // The library opening elsewhere: it asks for the choice it
+                // read before the switch moved, then for the new one.
+                let opening = Task.detached {
+                    paths.applyBackupExclusion(includingSongs: !on)
+                    paths.applyBackupExclusion(includingSongs: on)
+                }
+                notifications.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+                ConfigurableKit.set(value: on, forKey: store.enabledKey, storage: store.preferences)
+                notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+                notifications.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+                await opening.value
+
+                #expect(store.includesSongs == on)
+                let settled = await settles(paths, songsOut: !on)
+                #expect(settled, "turn \(turn): the switch is \(on ? "on" : "off")")
+                #expect(isExcluded(paths.logsDirectory) == true, "turn \(turn)")
+                guard settled else {
+                    break
+                }
+            }
+            // And there they stay once their flags were read again, a
+            // second and three seconds after the last change.
+            try await Task.sleep(for: .seconds(3.5))
+            #expect(await settles(paths, songsOut: !lastOn), "after the last turn")
         }
     }
 
     @Test
     func `the app opens the library with the stored switch, through the real preference`() throws {
         let key = AppPreferences.includeSongsInBackupKey
-        let wasStored = UserDefaults.standard.object(forKey: key) != nil
-        let wasOn = AppPreferences.isSongsInBackupEnabled()
-        defer {
-            ConfigurableKit.set(value: wasOn, forKey: key)
-            if !wasStored {
-                UserDefaults.standard.removeObject(forKey: key)
-            }
-        }
-        ConfigurableKit.set(value: true, forKey: key)
+        // The app's own preferences, written without telling the stores of
+        // other tests.
+        let appPreferences = TestPreferences(suite: .standard)
+        let stored = appPreferences.value(forKey: key)
+        defer { appPreferences.setValue(stored, forKey: key) }
+        ConfigurableKit.set(value: true, forKey: key, storage: appPreferences)
         let sandbox = TestLibrarySandbox()
 
         let manager = AppEnvironment.makeDatabaseManager(baseDirectory: sandbox.baseDirectory)
@@ -147,9 +189,37 @@ struct LibraryBackupStoreTests {
         #expect(isExcluded(paths.databaseDirectory) == false)
         #expect(isExcluded(paths.logsDirectory) == true)
         let environment = AppEnvironment(databaseManager: manager)
+        defer { environment.libraryBackupStore.stop() }
         #expect(environment.libraryBackupStore.enabledKey == key)
         #expect(environment.libraryBackupStore.includesSongs)
         withExtendedLifetime(sandbox) {}
+    }
+
+    @Test
+    func `a store stops once its library folder is gone, and changes nothing`() throws {
+        let sandbox = TestLibrarySandbox()
+        let paths = LibraryPaths(baseDirectory: sandbox.baseDirectory)
+        try paths.ensureDirectoriesExist()
+        let preferences = TestPreferences()
+        defer { preferences.remove() }
+        let notifications = NotificationCenter()
+        let store = LibraryBackupStore(
+            paths: paths,
+            enabledKey: "LibraryBackupStoreTests.switch",
+            preferences: preferences,
+            notificationCenter: notifications,
+        )
+        defer { store.stop() }
+        try FileManager.default.removeItem(at: paths.baseDirectory)
+
+        notifications.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try FileManager.default.createDirectory(at: paths.baseDirectory, withIntermediateDirectories: true)
+        notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        ConfigurableKit.set(value: true, forKey: store.enabledKey, storage: preferences)
+
+        let items = try FileManager.default.contentsOfDirectory(atPath: paths.baseDirectory.path)
+        #expect(items.isEmpty, "the store made nothing")
+        #expect(isExcluded(paths.baseDirectory) == false)
     }
 
     @Test
@@ -173,16 +243,18 @@ struct LibraryBackupStoreTests {
 
 private extension LibraryBackupStoreTests {
     /// A store on a library of its own, opened with the switch off, with a
-    /// preference key and a notification center of its own.
+    /// preference suite and a notification center of its own. The store
+    /// stops and the suite is removed when `body` ends.
     func withStore(
         includesSongs: Bool = false,
         measureSize: @escaping @Sendable (URL) -> Int64 = LibraryBackupStore.fileSize(under:),
         _ body: @MainActor (LibraryBackupStore, LibraryPaths, NotificationCenter) async throws -> Void,
     ) async throws {
-        let key = "LibraryBackupStoreTests.\(UUID().uuidString)"
-        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let preferences = TestPreferences()
+        defer { preferences.remove() }
+        let key = "LibraryBackupStoreTests.switch"
         if includesSongs {
-            ConfigurableKit.set(value: true, forKey: key)
+            ConfigurableKit.set(value: true, forKey: key, storage: preferences)
         }
         let sandbox = TestLibrarySandbox()
         let paths = LibraryPaths(baseDirectory: sandbox.baseDirectory)
@@ -192,11 +264,50 @@ private extension LibraryBackupStoreTests {
         let store = LibraryBackupStore(
             paths: paths,
             enabledKey: key,
+            preferences: preferences,
             notificationCenter: notifications,
             measureSize: measureSize,
         )
+        defer { store.stop() }
         try await body(store, paths, notifications)
         withExtendedLifetime(sandbox) {}
+    }
+}
+
+/// Preferences a test owns: a UserDefaults suite of its own, or the app's
+/// own suite written quietly. Changes reach only the store given these
+/// preferences, at once, and no store of another test.
+private final nonisolated class TestPreferences: KeyValueStorage, @unchecked Sendable {
+    nonisolated(unsafe) static let valueUpdatePublisher = PassthroughSubject<(String, Data?), Never>()
+    let valueUpdatePublisher = PassthroughSubject<(String, Data?), Never>()
+    private let suite: UserDefaults
+    private let suiteName: String?
+
+    /// A suite of its own; `remove()` deletes it.
+    init() {
+        let name = "MuseAmpTests.LibraryBackupStore.\(UUID().uuidString)"
+        suiteName = name
+        suite = UserDefaults(suiteName: name) ?? .standard
+    }
+
+    init(suite: UserDefaults) {
+        self.suite = suite
+        suiteName = nil
+    }
+
+    func value(forKey key: String) -> Data? {
+        suite.data(forKey: key)
+    }
+
+    func setValue(_ data: Data?, forKey key: String) {
+        suite.set(data, forKey: key)
+        valueUpdatePublisher.send((key, data))
+    }
+
+    func remove() {
+        if let suiteName {
+            suite.removePersistentDomain(forName: suiteName)
+        }
     }
 }
 
@@ -213,12 +324,26 @@ private final nonisolated class WalkCounter: @unchecked Sendable {
     }
 }
 
-/// Read from a new URL each time, so no cached value answers; `nil` when
-/// the flag cannot be read.
-private nonisolated func isExcluded(_ url: URL) -> Bool? {
-    let fresh = URL(fileURLWithPath: url.path)
-    guard let values = try? fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]) else {
+/// Read afresh, in turn with the changes of the library's flags; `nil`
+/// when the flag cannot be read.
+private func isExcluded(_ url: URL) -> Bool? {
+    LibraryPaths.backupFlags(of: [url]).first ?? nil
+}
+
+/// Whether the songs and their databases are both out of backups (`true`)
+/// or both in (`false`), read together between changes; `nil` when they
+/// differ or cannot be read.
+private func songsWithTheirDatabases(_ paths: LibraryPaths) -> Bool? {
+    let flags = LibraryPaths.backupFlags(of: [paths.audioDirectory, paths.databaseDirectory])
+    guard let songs = flags[0], let databases = flags[1], songs == databases else {
         return nil
     }
-    return values.isExcludedFromBackup ?? false
+    return songs
+}
+
+/// Whether the songs and their databases come to read as out of backups
+/// (`songsOut`) or in, together, within the shared thirty seconds.
+@MainActor
+private func settles(_ paths: LibraryPaths, songsOut: Bool) async -> Bool {
+    await waitUntil { songsWithTheirDatabases(paths) == songsOut }
 }

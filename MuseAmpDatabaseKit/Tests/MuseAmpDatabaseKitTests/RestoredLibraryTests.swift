@@ -212,13 +212,19 @@ private struct TestLibrary {
     }
 
     /// The flag on the library folder only, and no marker, as builds
-    /// before the switch left a library.
+    /// before the switch left a library. Written in one turn of the
+    /// library's flag changes, so a later reading of the flags of the last
+    /// launch does not land in the middle; it leaves a library folder
+    /// flagged as a whole alone.
     func leaveAsEarlierBuildsDid() throws {
         try FileManager.default.removeItem(at: paths.restoreCheckMarkerURL)
-        for item in try FileManager.default.contentsOfDirectory(at: paths.baseDirectory, includingPropertiesForKeys: nil) {
-            try LibraryPaths.writeBackupFlag(false, at: item)
+        let items = try FileManager.default.contentsOfDirectory(at: paths.baseDirectory, includingPropertiesForKeys: nil)
+        try LibraryPaths.backupFlagQueue.inTurn {
+            for item in items {
+                try LibraryPaths.writeBackupFlag(false, at: item)
+            }
+            try LibraryPaths.writeBackupFlag(true, at: paths.baseDirectory)
         }
-        try LibraryPaths.writeBackupFlag(true, at: paths.baseDirectory)
     }
 }
 

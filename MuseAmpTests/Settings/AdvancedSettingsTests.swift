@@ -52,6 +52,7 @@ struct AdvancedSettingsTests {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
         let store = environment.libraryBackupStore
+        defer { store.stop() }
         let controller = SettingsViewController(environment: environment)
         let object = controller.makeSongsInBackupObject()
         #expect(object.key == store.enabledKey)
