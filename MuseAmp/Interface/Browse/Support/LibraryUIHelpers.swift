@@ -186,35 +186,6 @@ enum LibraryUI {
             return []
         }
     }
-
-    static func repairArtworkAction(
-        for track: AudioTrackRecord,
-        on viewController: UIViewController,
-        repairService: TrackArtworkRepairService,
-    ) -> UIAction? {
-        guard track.trackID.isCatalogID || track.albumID.isCatalogID else { return nil }
-        return TrackArtworkRepairPresenter.makeMenuAction { [weak viewController] _ in
-            guard let viewController else { return }
-            TrackArtworkRepairPresenter.present(
-                on: viewController,
-                track: track,
-                repairService: repairService,
-            )
-        }
-    }
-
-    static func repairArtworkAction(
-        forTrackID trackID: String,
-        on viewController: UIViewController,
-        environment: AppEnvironment,
-    ) -> UIAction? {
-        guard let localTrack = environment.libraryDatabase.trackOrNil(byID: trackID) else { return nil }
-        return repairArtworkAction(
-            for: localTrack,
-            on: viewController,
-            repairService: environment.trackArtworkRepairService,
-        )
-    }
 }
 
 // MARK: - Cell Tint Highlight

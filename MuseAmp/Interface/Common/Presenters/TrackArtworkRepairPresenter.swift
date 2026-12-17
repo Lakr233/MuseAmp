@@ -9,14 +9,6 @@ import MuseAmpDatabaseKit
 import UIKit
 
 enum TrackArtworkRepairPresenter {
-    static func makeMenuAction(handler: @escaping UIActionHandler) -> UIAction {
-        UIAction(
-            title: String(localized: "Repair Album Artwork"),
-            image: UIImage(systemName: "photo.badge.arrow.down"),
-            handler: handler,
-        )
-    }
-
     static func present(
         on viewController: UIViewController,
         track: AudioTrackRecord,
