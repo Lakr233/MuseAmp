@@ -59,9 +59,9 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
         case let .page(page) where page.playsItsRows:
             [.songs, .downloaded]
         case .selection(.playlists):
-            // The songs are in memory; which have a file is a query and a
-            // stat per song, made only when an item needs it.
-            [.downloaded]
+            // Only their count is read when the menu opens; the songs, and
+            // which have a file, when an item is picked (review-p4 L7).
+            [.songs, .downloaded]
         default:
             [.credits]
         }
@@ -193,6 +193,9 @@ nonisolated struct MenuFacts: Hashable, Sendable {
     var credits: [String: [ArtistReference]]
     /// The songs of an album, an artist or a playlist, in play order.
     var listSongs: [SongRef]
+    /// How many songs selected playlists hold, read when their menu
+    /// opens; their songs are read when an item is picked.
+    var listSongCount = 0
     /// How many songs a playlist holds more than once.
     var duplicateCount: Int
     /// What Download All Songs fetches; nil when the subject has nothing
@@ -375,7 +378,7 @@ final class LiveMenuFactsSource: MenuFactsSource {
             facts.listSongs = playlist.songs.map(SongRef.init)
             facts.duplicateCount = store.duplicateSongCount(in: id)
         } else if case let .selection(.playlists(ids)) = subject {
-            facts.listSongs = ids.compactMap(store.playlist(for:)).flatMap(\.songs).map(SongRef.init)
+            facts.listSongCount = ids.compactMap(store.playlist(for:)).reduce(0) { $0 + $1.songs.count }
         } else if subject.readsSongsAsFact, let known = request.knownSongs?() {
             facts.listSongs = known
             facts.loaded.formUnion([.songs, .downloaded])

@@ -346,6 +346,7 @@ extension MenuCatalogue {
                     title: String(localized: "Clear Recent Searches"),
                     message: String(localized: "Clear all recent searches?"),
                     confirmTitle: String(localized: "Clear"),
+                    isDestructive: false,
                 )
             },
             perform: { $0.performer.clearSearches() },

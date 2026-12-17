@@ -105,6 +105,9 @@ nonisolated struct MenuConfirmation: Hashable, Sendable {
     var title: String
     var message: String
     var confirmTitle: String
+    /// Red for what cannot be undone; Clear Recent Searches asks first
+    /// without being red (plan §6.3, review-p4 L6).
+    var isDestructive = true
 }
 
 /// What a pick in a submenu carries to `perform`.
@@ -453,6 +456,8 @@ extension MenuAction {
     /// having no Download All; a playlist needs one.
     static func songList(_ facts: MenuFacts, _ request: MenuRequest) -> MenuAvailability {
         switch request.subject {
+        case .selection(.playlists) where !facts.loaded.contains(.songs):
+            facts.listSongCount > 0 ? .shown : .hidden
         case .song, .lyricLine, .selection(.songs), .playlist, .selection(.playlists):
             facts.songs(of: request.subject).isEmpty ? .hidden : .shown
         case .album:

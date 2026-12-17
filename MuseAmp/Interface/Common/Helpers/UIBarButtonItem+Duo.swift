@@ -18,7 +18,7 @@ extension UIBarButtonItem {
     /// overflow, which would put a menu inside a menu.
     func keepsOutOfOverflow() {
         #if MUSEAMP_HAS_RESERVED_REGIONS && !targetEnvironment(macCatalyst)
-            if #available(iOS 27.0, *) {
+            if #available(iOS 27.1, *) {
                 visibilityPriority = .high
             }
         #endif
@@ -28,7 +28,7 @@ extension UIBarButtonItem {
     /// short of room.
     func yieldsToOverflow() {
         #if MUSEAMP_HAS_RESERVED_REGIONS && !targetEnvironment(macCatalyst)
-            if #available(iOS 27.0, *) {
+            if #available(iOS 27.1, *) {
                 visibilityPriority = .low
             }
         #endif

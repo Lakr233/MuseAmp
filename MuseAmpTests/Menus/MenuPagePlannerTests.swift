@@ -1,5 +1,6 @@
 import Foundation
 @testable import MuseAmp
+import MuseAmpDatabaseKit
 import Testing
 import UIKit
 
@@ -147,7 +148,8 @@ struct MenuPagePlannerTests {
     func `selected playlists leave Liked Songs out of Delete and say so (B6)`() throws {
         let subject = MenuSubject.selection(.playlists([MenuFixtures.mixID, MenuFixtures.likedID]))
         var facts = MenuFixtures.openingFacts(for: subject)
-        facts.listSongs = [MenuFixtures.hello]
+        // Only their count is read when the menu opens (review-p4 L7).
+        facts.listSongCount = 1
         let plan = MenuFixtures.plan(subject, at: .playlists, surface: .pageButton, facts: facts)
         #expect(plan.outline == "«2 Playlists» [Play|Shuffle|Play Next|Add to Queue] [Add to Playlist >] [Delete Playlist!⚠]")
         // The selected playlists are not offered to add to.
@@ -231,6 +233,9 @@ struct MenuPagePlannerTests {
         #expect(alert.title == "Clear Recent Searches")
         #expect(alert.message == "Clear all recent searches?")
         #expect(alert.confirmTitle == "Clear")
+        // It asks without being red (review-p4 L6); Delete is red.
+        #expect(!alert.isDestructive)
+        #expect(MenuAction.deleteConfirmation(MenuFixtures.facts(), .song(MenuFixtures.hello)).isDestructive)
     }
 }
 
@@ -279,6 +284,72 @@ struct MenuHostPageTests {
         #expect(done.accessibilityIdentifier == "albums.done")
         let more = host.pageButton(.albums)
         #expect(more.accessibilityIdentifier == "albums.more")
+    }
+
+    @Test
+    func `Clear Recent Searches asks with a button that is not red`() async throws {
+        let controller = UIViewController()
+        let performer = RecordingMenuPerformer()
+        let host = MenuHost(
+            environment: TestLibrarySandbox().makeEnvironment(),
+            viewController: controller,
+            place: MenuPlace(.search),
+            factsSource: FakeMenuFactsSource(),
+            performer: performer,
+        )
+        try await withWindow(showing: controller) { _ in
+            #expect(host.performFirstOffered([.clearSearches], on: .page(.search)))
+            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            #expect(alert.actions.map(\.title) == [String(localized: "Cancel"), String(localized: "Clear")])
+            #expect(alert.actions.map(\.style) == [.cancel, .default])
+            await tap(String(localized: "Clear"), in: alert)
+            await waitUntil("Clear ran") { !performer.calls.isEmpty }
+            #expect(performer.calls == ["clearSearches"])
+        }
+    }
+
+    /// Selected playlists' menu counts their songs when it opens, and maps
+    /// none; Play and Add to Playlist read them when picked (review-p4 L7).
+    @Test
+    func `selected playlists read their songs only when an item is picked`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let store = environment.playlistStore
+        let mix = store.createPlaylist(name: "Mix")
+        let roadTrip = store.createPlaylist(name: "Road Trip")
+        let target = store.createPlaylist(name: "Target")
+        #expect(store.addSong(MenuFixtures.hello.playlistEntry, to: mix.id))
+        #expect(store.addSong(MenuFixtures.skyfall.playlistEntry, to: roadTrip.id))
+        let performer = RecordingMenuPerformer()
+        let host = MenuHost(
+            environment: environment,
+            viewController: UIViewController(),
+            place: MenuPlace(.playlists, isSelecting: true),
+            performer: performer,
+        )
+        let request = host.makeRequest(.selection(.playlists([mix.id, roadTrip.id])), surface: .pageButton)
+
+        let opened = host.factsSource.quickFacts(for: request)
+        #expect(opened.listSongs.isEmpty)
+        #expect(opened.listSongCount == 2)
+        #expect(!opened.loaded.contains(.songs))
+        let plan = MenuPlanner.plan(request, facts: opened)
+        #expect(plan.outline.hasPrefix("«2 Playlists» [Play|Shuffle|Play Next|Add to Queue] [Add to Playlist >]"), "\(plan.outline)")
+
+        let play = try #require(MenuFixtures.item(.play, in: plan))
+        host.perform(play, request: request, facts: opened)
+        await waitUntil("Play read the songs") { performer.calls.count == 1 }
+        #expect(performer.calls == ["playList play t1,t2"])
+
+        let addToTarget = try #require(plan.sections.joined().lazy.compactMap { node -> MenuPlanItem? in
+            guard case let .submenu(submenu) = node else { return nil }
+            return submenu.sections.joined().first { $0.argument == .playlist(target.id) }
+        }.first)
+        host.perform(addToTarget, request: request, facts: opened)
+        await waitUntil("Add to Playlist read the songs") { performer.calls.count == 2 }
+        #expect(performer.calls.last == "addToPlaylist t1,t2 \(target.id.uuidString)")
+        withExtendedLifetime(sandbox) {}
     }
 }
 

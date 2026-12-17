@@ -447,7 +447,7 @@ class AlbumDetailViewController: CatalogPageViewController {
         case "shuffle":
             playFromHeader(shuffle: true)
         case "download":
-            saveToLibrary()
+            menus.download(tracks, albumID: album.id)
         case "downloads":
             openDownloads()
         default:
@@ -536,7 +536,10 @@ class AlbumDetailViewController: CatalogPageViewController {
                 if let index = rowIndexByID[id], tracks.indices.contains(index) {
                     cell.configure(trackContent(for: rows[index], at: index))
                     let song = tracks[index]
-                    cell.onDownload = { [weak self] in self?.saveTrackToLibrary(song) }
+                    cell.onDownload = { [weak self] in
+                        guard let self else { return }
+                        menus.download([song], albumID: album.id)
+                    }
                     menus.applyAccessibilityActions(to: cell, for: .song(songRef(for: song, row: rows[index])), playContext: albumSongs)
                 }
                 return cell

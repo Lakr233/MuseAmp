@@ -141,16 +141,14 @@ extension MenuHost {
 
     func allowCellularForAllDownloads() {
         let manager = environment.downloadManager
-        for task in manager.tasksPublisher.value where task.state == .waitingForNetwork {
-            manager.allowCellularDownload(trackID: task.trackID)
-        }
+        let waiting = manager.tasksPublisher.value.filter { $0.state == .waitingForNetwork }
+        manager.allowCellularDownloads(trackIDs: waiting.map(\.trackID))
     }
 
     func retryFailedDownloads() {
         let manager = environment.downloadManager
-        for task in manager.tasksPublisher.value where task.state == .failed {
-            manager.retryFailed(trackID: task.trackID)
-        }
+        let failed = manager.tasksPublisher.value.filter { $0.state == .failed }
+        manager.retryFailed(trackIDs: failed.map(\.trackID))
     }
 
     func setConcurrentDownloads(_ count: Int) {

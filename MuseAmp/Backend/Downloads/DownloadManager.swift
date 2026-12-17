@@ -242,17 +242,27 @@ final class DownloadManager {
     }
 
     func retryFailed(trackID: String) {
-        guard var task = tasks[trackID], task.state == .failed else { return }
-        AppLog.info(self, "retryFailed trackID=\(trackID)")
-        cleanupLocalAudioArtifacts(for: task)
-        clearDiggerTracking(for: task.url)
-        task.state = .waiting
-        task.url = nil
-        task.progress = 0
-        task.speed = 0
-        task.retryCount += 1
-        tasks[trackID] = task
-        persistRecord(trackID: trackID, state: .queued, retryCount: task.retryCount)
+        retryFailed(trackIDs: [trackID])
+    }
+
+    /// Retries every failed task named, then publishes once (review-p4 L4).
+    func retryFailed(trackIDs: [String]) {
+        var retried = 0
+        for trackID in trackIDs {
+            guard var task = tasks[trackID], task.state == .failed else { continue }
+            AppLog.info(self, "retryFailed trackID=\(trackID)")
+            cleanupLocalAudioArtifacts(for: task)
+            clearDiggerTracking(for: task.url)
+            task.state = .waiting
+            task.url = nil
+            task.progress = 0
+            task.speed = 0
+            task.retryCount += 1
+            tasks[trackID] = task
+            persistRecord(trackID: trackID, state: .queued, retryCount: task.retryCount)
+            retried += 1
+        }
+        guard retried > 0 else { return }
         publishSnapshot()
         processNextIfNeeded()
     }
@@ -283,11 +293,17 @@ final class DownloadManager {
     }
 
     func allowCellularDownload(trackID: String) {
-        cellularAllowedTrackIDs.insert(trackID)
+        allowCellularDownloads(trackIDs: [trackID])
+    }
+
+    /// Lets every task named use cellular, then publishes once (L4).
+    func allowCellularDownloads(trackIDs: [String]) {
+        guard !trackIDs.isEmpty else { return }
+        cellularAllowedTrackIDs.formUnion(trackIDs)
         guard networkMonitor.connectionType == .cellular, !isPausedAll else { return }
 
-        if let task = tasks[trackID] {
-            if task.state == .waitingForNetwork {
+        for trackID in trackIDs {
+            if let task = tasks[trackID], task.state == .waitingForNetwork {
                 tasks[trackID]?.state = .waiting
                 persistRecord(trackID: trackID, state: .queued)
                 AppLog.info(self, "Allowing cellular download trackID=\(trackID)")

@@ -158,6 +158,18 @@ extension MenuHost {
         DownloadSubmissionFeedbackPresenter.present(environment.downloadManager.submitRequests(requests))
     }
 
+    /// The album page's own tracks: the server's songs with their covers,
+    /// so nothing is looked up (review-p4 L2). Its header Download and a
+    /// row's download button come here.
+    func download(_ tracks: [CatalogSong], albumID: String) {
+        guard !tracks.isEmpty else {
+            return
+        }
+        let apiClient = environment.apiClient
+        let requests = tracks.map { $0.downloadRequest(albumID: albumID, apiClient: apiClient) }
+        DownloadSubmissionFeedbackPresenter.present(environment.downloadManager.submitRequests(requests))
+    }
+
     /// How many songs `downloadRequests(for:)` looks up at once.
     static let downloadLookupWidth = 6
 

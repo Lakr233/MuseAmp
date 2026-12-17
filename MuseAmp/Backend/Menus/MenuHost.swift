@@ -413,6 +413,8 @@ final class MenuHost {
         )
         item.style = .done
         item.accessibilityIdentifier = "\(page.identifierPrefix).done"
+        // The only way out of Select mode stays on a short bar (L5).
+        item.keepsOutOfOverflow()
         return item
     }
 
@@ -634,25 +636,30 @@ final class MenuHost {
         confirm(action, invocation, confirmation: makeConfirmation(facts, request.subject))
     }
 
-    /// The files' size, or nil when it is not read within `limit`.
+    /// The files' size, or nil when it is not read within `limit`. The
+    /// read that loses the race is cancelled (review-p4 L3).
     private func fileBytes(of songs: [SongRef], within limit: Duration) async -> Int64? {
         let source = factsSource
         return await withCheckedContinuation { continuation in
             let answer = SingleAnswer(continuation)
-            Task { @MainActor in
-                let bytes = await source.fileBytes(of: songs)
-                answer.give(bytes)
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: limit)
-                answer.give(nil)
-            }
+            answer.racers = [
+                Task { @MainActor in
+                    let bytes = await source.fileBytes(of: songs)
+                    answer.give(bytes)
+                },
+                Task { @MainActor in
+                    try? await Task.sleep(for: limit)
+                    answer.give(nil)
+                },
+            ]
         }
     }
 
+    /// Asks on the screen the pick came from, while it is still shown: a
+    /// page closed while the size was measured gets no alert (L3).
     private func confirm(_ action: MenuAction, _ invocation: MenuInvocation, confirmation: MenuConfirmation) {
-        guard let viewController else {
-            AppLog.warning(self, "perform \(action.id.rawValue) skipped: no view controller to confirm on")
+        guard let viewController, viewController.viewIfLoaded?.window != nil else {
+            AppLog.warning(self, "perform \(action.id.rawValue) skipped: no view controller on screen to confirm on")
             return
         }
         ConfirmationAlertPresenter.present(
@@ -660,7 +667,7 @@ final class MenuHost {
             title: confirmation.title,
             message: confirmation.message,
             confirmTitle: confirmation.confirmTitle,
-            confirmStyle: .destructive,
+            confirmStyle: confirmation.isDestructive ? .destructive : .default,
         ) { [weak self] in
             self?.run(action, invocation)
         }
@@ -877,8 +884,13 @@ private final class SingleAnswer<Value: Sendable> {
         self.continuation = continuation
     }
 
+    /// The tasks racing to answer; the first answer cancels the rest.
+    var racers: [Task<Void, Never>] = []
+
     func give(_ value: Value) {
         continuation?.resume(returning: value)
         continuation = nil
+        racers.forEach { $0.cancel() }
+        racers = []
     }
 }
