@@ -4947,6 +4947,22 @@
         }
       }
     },
+    "Open ${target}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open ${target}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开${target}"
+          }
+        }
+      }
+    },
     "Open Muse Amp on Apple TV to make it appear here." : {
       "localizations" : {
         "en" : {
@@ -4975,6 +4991,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开正在播放"
+          }
+        }
+      }
+    },
+    "Open Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开歌单"
           }
         }
       }
@@ -5039,6 +5071,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开 Muse Amp 的搜索并搜索这段文字。"
+          }
+        }
+      }
+    },
+    "Opens a playlist in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens a playlist in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开一个歌单。"
+          }
+        }
+      }
+    },
+    "Opens an album in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens an album in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开一张专辑。"
+          }
+        }
+      }
+    },
+    "Opens an artist in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens an artist in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开一位艺人。"
           }
         }
       }

@@ -11,7 +11,7 @@ import MuseAmpDatabaseKit
 
 /// A playlist, Liked Songs included, by its persistent ID.
 @available(iOS 17.0, *)
-nonisolated struct PlaylistEntity: AppEntity {
+nonisolated struct PlaylistEntity: AppEntity, Equatable {
     static var typeDisplayRepresentation: TypeDisplayRepresentation {
         TypeDisplayRepresentation(name: "Playlist")
     }

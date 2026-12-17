@@ -11,7 +11,7 @@ import MuseAmpDatabaseKit
 
 /// An album in the library, by its album ID.
 @available(iOS 17.0, *)
-nonisolated struct AlbumEntity: AppEntity {
+nonisolated struct AlbumEntity: AppEntity, Equatable {
     static var typeDisplayRepresentation: TypeDisplayRepresentation {
         TypeDisplayRepresentation(name: "Album")
     }

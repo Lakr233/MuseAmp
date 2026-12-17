@@ -177,6 +177,33 @@ struct IntentLibraryLookup {
         }
     }
 
+    // MARK: - Spotlight
+
+    /// Every playlist, Liked Songs included.
+    func allPlaylists() -> [Playlist] {
+        playlistStore.playlists
+    }
+
+    /// Every album, as the Albums list shows them. Nil while the browse
+    /// index is building, when the list may not be whole.
+    func allAlbums() async throws -> [AlbumGroup]? {
+        try await databaseManager.read { manager in
+            let list = try manager.albums(order: .title)
+            return list.isComplete ? list.rows : nil
+        }
+    }
+
+    /// The artists the Artists list shows, without the unknown artist. Nil
+    /// while the browse index is building.
+    func allArtists() async throws -> [LibraryArtist]? {
+        try await databaseManager.read { manager in
+            let list = try manager.artists()
+            return list.isComplete ? list.rows.filter { !$0.key.isEmpty } : nil
+        }
+    }
+
+    // MARK: - Play history
+
     /// Most recent first; ties keep a stable order.
     nonisolated static func recentlyPlayedTrackIDs(_ lastPlayed: [String: Date], limit: Int) -> [String] {
         lastPlayed

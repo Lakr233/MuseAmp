@@ -12,7 +12,7 @@ import MuseAmpDatabaseKit
 /// An artist in the library, by its `ArtistIdentity` key. The unknown
 /// artist is never one.
 @available(iOS 17.0, *)
-nonisolated struct ArtistEntity: AppEntity {
+nonisolated struct ArtistEntity: AppEntity, Equatable {
     static var typeDisplayRepresentation: TypeDisplayRepresentation {
         TypeDisplayRepresentation(name: "Artist")
     }
