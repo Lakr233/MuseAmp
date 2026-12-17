@@ -15,6 +15,13 @@ nonisolated enum MenuFixtures {
     )
     static let skyfall = SongRef(trackID: "t2", title: "Skyfall", artistName: "Adele", albumID: "al2", albumTitle: "Skyfall")
 
+    /// The song as a library row shows it: with its file.
+    static func libraryRow(_ song: SongRef) -> SongRef {
+        var row = song
+        row.relativePath = "\(song.artistName)/\(song.albumTitle ?? "")/\(song.title).m4a"
+        return row
+    }
+
     static let adele = ArtistReference(name: "Adele")
     static let variousArtists = ArtistReference(name: "Various Artists")
     static let ed = ArtistReference(name: "Ed Sheeran")

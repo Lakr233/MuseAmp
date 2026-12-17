@@ -422,11 +422,11 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     }
 
     func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
-        dataSource.itemIdentifier(for: indexPath) != nil
+        menus.beginsSelectionOnTwoFingerPan(overRow: dataSource.itemIdentifier(for: indexPath) != nil)
     }
 
     func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
-        setEditing(true, animated: true)
+        menus.twoFingerPanDidBegin()
     }
 
     func tableView(

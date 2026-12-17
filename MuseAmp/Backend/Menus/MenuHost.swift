@@ -580,6 +580,10 @@ final class MenuHost {
         if MenuAction.addsAlbumTracks(id), case let .album(album) = request.subject, album.id.isCatalogID {
             kinds.insert(.serverTracks)
         }
+        // Its alert tells the space Delete frees, read from the files.
+        if MenuAction.measuresFreedBytes(id, request.subject) {
+            kinds.insert(.freedBytes)
+        }
         return kinds
     }
 

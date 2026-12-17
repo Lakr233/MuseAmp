@@ -71,6 +71,18 @@ enum MenuLayout {
         [.copyArtistName],
     ]
 
+    /// The album page's "…": the album's menu with Select, which picks
+    /// songs to play, add, export or delete together.
+    static let albumPage: [[MenuActionID]] = [
+        [.play, .shuffle, .playNext, .addToQueue],
+        [.addToPlaylist, .saveAsPlaylist, .downloadAll],
+        [.goToArtist],
+        [.export, .exportLyrics],
+        [.select],
+        [.copy],
+        [.deleteFromLibrary],
+    ]
+
     /// A playlist row in the Playlists tab, the sidebar and Search (plan
     /// §4.7). Add to Playlist replaces Merge Into….
     static let playlist: [[MenuActionID]] = [
@@ -171,6 +183,7 @@ enum MenuLayout {
         ("queueItem", queueItem),
         ("download", download),
         ("album", album),
+        ("albumPage", albumPage),
         ("artist", artist),
         ("playlist", playlist),
         ("playlistPage", playlistPage),
@@ -205,7 +218,7 @@ enum MenuLayout {
             // Now Playing lyric lines keep `LyricLineMenuProvider`.
             request.place.screen == .search ? searchLyricLine : []
         case .album:
-            album
+            MenuAction.isAlbumPage(request) ? albumPage : album
         case .artist:
             artist
         case .playlist:

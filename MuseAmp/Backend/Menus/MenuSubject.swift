@@ -243,6 +243,15 @@ nonisolated struct MenuPlace: Hashable, Sendable {
     var showsPlayingSong: Bool {
         screen == .miniPlayer || screen == .nowPlaying
     }
+
+    /// The lists with a Select mode (plan §4.8): the four library tabs and
+    /// the album page. A two-finger pan over their rows enters it.
+    var hasSelectMode: Bool {
+        switch screen {
+        case .albums, .artists, .songs, .playlists, .album: true
+        default: false
+        }
+    }
 }
 
 nonisolated enum MenuSurface: Hashable, Sendable {

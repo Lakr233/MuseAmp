@@ -2529,6 +2529,22 @@
         }
       }
     },
+    "Delete %lld Downloaded Songs?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %lld Downloaded Songs?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %lld 首已下载的歌曲？"
+          }
+        }
+      }
+    },
     "Delete %lld albums and their %lld songs? This cannot be undone." : {
       "localizations" : {
         "en" : {
@@ -2589,6 +2605,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要从曲库中删除 %lld 首歌曲吗？此操作不可撤销。"
+          }
+        }
+      }
+    },
+    "Delete 1 Downloaded Song?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete 1 Downloaded Song?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 1 首已下载的歌曲？"
           }
         }
       }
@@ -9279,6 +9311,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这里显示已有多少首歌曲准备好通过局域网共享。"
+          }
+        }
+      }
+    },
+    "This frees %@. The %lld selected songs that are not downloaded stay. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This frees %@. The %lld selected songs that are not downloaded stay. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将释放 %1$@。所选的 %2$lld 首未下载歌曲会保留。此操作不可撤销。"
+          }
+        }
+      }
+    },
+    "This frees %@. The selected song that is not downloaded stays. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This frees %@. The selected song that is not downloaded stays. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将释放 %@。所选的 1 首未下载歌曲会保留。此操作不可撤销。"
+          }
+        }
+      }
+    },
+    "This frees %@. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This frees %@. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将释放 %@。此操作不可撤销。"
           }
         }
       }

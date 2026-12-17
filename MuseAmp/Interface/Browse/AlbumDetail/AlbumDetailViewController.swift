@@ -28,6 +28,17 @@ nonisolated enum AlbumItem: Hashable {
     case footer
 }
 
+/// Only song rows swipe and take part in Select mode; the header, the
+/// placeholders, the message and the footer never indent or select.
+final class AlbumDataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem> {
+    override func tableView(_: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        guard case .track = itemIdentifier(for: indexPath) else {
+            return false
+        }
+        return true
+    }
+}
+
 /// The album page. Its data comes from `AlbumPageModel`, which reads the
 /// library, the catalog cache and the server through `LibraryResolver`, so
 /// an album known on the device opens without a network.
@@ -67,11 +78,19 @@ class AlbumDetailViewController: CatalogPageViewController {
 
     var dataSource: UITableViewDiffableDataSource<AlbumSection, AlbumItem>!
     lazy var menus = MenuHost(environment: environment, viewController: self, place: menuPlace)
+    /// The page's "…", and Select mode's Done and "…": made once by the
+    /// host, never replaced, so an open menu stays open (plan §8.2).
+    lazy var pageBarButton = makePageButton()
+    lazy var selectionBarButton = menus.selectionButton(.album(AlbumRef(album))) { [weak self] in
+        self?.currentSelection()
+    }
+
+    lazy var doneBarButton = menus.doneButton(.album(AlbumRef(album)))
 
     /// The album the menus leave out of Go to Album. A page opened from a
     /// song alone learns its album ID later, so `apply` sets it again.
     var menuPlace: MenuPlace {
-        MenuPlace(.album(id: album.id.nilIfEmpty ?? reference.albumID ?? ""))
+        MenuPlace(.album(id: album.id.nilIfEmpty ?? reference.albumID ?? ""), isSelecting: isEditing)
     }
 
     init(reference: AlbumReference, environment: AppEnvironment) {
@@ -116,6 +135,16 @@ class AlbumDetailViewController: CatalogPageViewController {
         menus.onLibraryChange = { [weak self] in
             self?.refreshDownloadStateUI()
         }
+        menus.pageHandler = self
+        // In Select mode a selected row's VoiceOver actions are the
+        // selection's; an unselected row has none.
+        menus.selectionForRow = { [weak self] view in
+            guard let self, let cell = view as? UITableViewCell,
+                  let indexPath = tableView.indexPath(for: cell),
+                  tableView.indexPathsForSelectedRows?.contains(indexPath) == true
+            else { return nil }
+            return currentSelection()
+        }
         apply(model.state)
         model.start()
         observeDownloadTasks()
@@ -135,6 +164,16 @@ class AlbumDetailViewController: CatalogPageViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadStateUI()
+    }
+
+    /// Select mode: the rows show their selection circles, Done replaces
+    /// Back and the selection's "…" the page's.
+    override func setEditing(_ editing: Bool, animated: Bool) {
+        super.setEditing(editing, animated: animated)
+        tableView.setEditing(editing, animated: animated)
+        menus.place.isSelecting = editing
+        updateNavigationItems()
+        menus.selectionDidChange()
     }
 
     override func libraryDidSync() {
@@ -313,7 +352,20 @@ class AlbumDetailViewController: CatalogPageViewController {
     // MARK: - Nav Bar
 
     private func configureNavBar() {
-        navigationItem.rightBarButtonItem = makePageButton()
+        updateNavigationItems()
+    }
+
+    /// Back and "More", or Done and "Selection Actions", set only when
+    /// they change.
+    func updateNavigationItems() {
+        let leading = isEditing ? doneBarButton : nil
+        let trailing = isEditing ? selectionBarButton : pageBarButton
+        if navigationItem.leftBarButtonItem !== leading {
+            navigationItem.leftBarButtonItem = leading
+        }
+        if navigationItem.rightBarButtonItems?.count != 1 || navigationItem.rightBarButtonItem !== trailing {
+            navigationItem.rightBarButtonItems = [trailing]
+        }
     }
 
     // MARK: - Table View
@@ -329,6 +381,7 @@ class AlbumDetailViewController: CatalogPageViewController {
         tableView.register(DetailFooterCell.self, forCellReuseIdentifier: DetailFooterCell.reuseID)
         tableView.estimatedRowHeight = 48
         tableView.sectionHeaderTopPadding = 0
+        tableView.allowsMultipleSelectionDuringEditing = true
         configureDragAndDrop()
         configureDetailTableView(backgroundColor: .systemBackground)
     }
@@ -430,9 +483,7 @@ class AlbumDetailViewController: CatalogPageViewController {
     // MARK: - Diffable Data Source
 
     private func configureDataSource() {
-        dataSource = UITableViewDiffableDataSource<AlbumSection, AlbumItem>(
-            tableView: tableView,
-        ) {
+        dataSource = AlbumDataSource(tableView: tableView) {
             [weak self] (tableView: UITableView, indexPath: IndexPath, item: AlbumItem)
             -> UITableViewCell? in
             guard let self else { return UITableViewCell() }
@@ -486,7 +537,7 @@ class AlbumDetailViewController: CatalogPageViewController {
                     cell.configure(trackContent(for: rows[index], at: index))
                     let song = tracks[index]
                     cell.onDownload = { [weak self] in self?.saveTrackToLibrary(song) }
-                    menus.applyAccessibilityActions(to: cell, for: .song(songRef(for: song)), playContext: albumSongs)
+                    menus.applyAccessibilityActions(to: cell, for: .song(songRef(for: song, row: rows[index])), playContext: albumSongs)
                 }
                 return cell
 
@@ -675,7 +726,7 @@ extension AlbumDetailViewController {
     /// the cover art ID that is stored). A cover from the device has no
     /// such shape: songs carry none, so a playlist saved from this page
     /// never stores a file URL; the header shows it through `artwork`, and
-    /// playback takes it from the artwork cache (`playbackTrack(for:)`).
+    /// playback takes it from the artwork cache (`MenuHost.playbackTrack`).
     static func catalogArtwork(_ reference: ArtworkReference?, apiClient: APIClient) -> Artwork? {
         switch reference {
         case let .server(coverArtID):

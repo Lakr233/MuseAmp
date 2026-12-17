@@ -60,9 +60,11 @@ extension MenuCatalogue {
             album.origin == .library ? .shown : .hidden
         case .artist, .playlist:
             .hidden
-        case .selection(.songs), .selection(.albums):
-            // Rows of the library: their files are on this device. Nothing
-            // is read per song until Export is picked.
+        case let .selection(.songs(songs)):
+            // Rows of the library carry their file. Nothing is read per
+            // song until Export is picked.
+            MenuAction.libraryRows(songs).isEmpty ? .hidden : .shown
+        case .selection(.albums):
             request.subject.selection?.isEmpty == false ? .shown : .hidden
         case .selection:
             .hidden
@@ -77,8 +79,13 @@ extension MenuAction {
     /// library rows, every one of them (a missing file still has a row to
     /// remove); otherwise those with a file here.
     static func localSongs(_ invocation: MenuInvocation) -> [SongRef] {
-        invocation.subject.selection != nil
-            ? invocation.songs
-            : invocation.songs.filter(invocation.facts.isDownloaded)
+        switch invocation.subject {
+        case let .selection(.songs(songs)):
+            libraryRows(songs)
+        case .selection:
+            invocation.songs
+        default:
+            invocation.songs.filter(invocation.facts.isDownloaded)
+        }
     }
 }

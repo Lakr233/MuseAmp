@@ -50,7 +50,7 @@ extension MenuHost {
     /// An album's or an artist's rows carry their file; a playlist's are
     /// looked up in one query (review-p3 M1). Songs not downloaded are left
     /// out, so a list plays what it has.
-    private func playableTracks(for songs: [SongRef]) -> [PlaybackTrack] {
+    func playableTracks(for songs: [SongRef]) -> [PlaybackTrack] {
         let missing = songs.filter { $0.relativePath == nil }.map(\.trackID)
         var relativePaths: [String: String] = [:]
         if !missing.isEmpty {

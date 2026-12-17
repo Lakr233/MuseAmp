@@ -55,24 +55,6 @@ nonisolated struct PlaybackTrack: Identifiable, Hashable {
     }
 }
 
-extension CatalogSong {
-    /// `cachedArtworkURL` stands in when the song has no server cover, as
-    /// the artwork cache does for a restored queue. Album pages keep device
-    /// covers out of their songs, so a saved playlist stores no file URL,
-    /// and pass the cached cover here.
-    func playbackTrack(apiClient: APIClient, cachedArtworkURL: URL?) -> PlaybackTrack {
-        PlaybackTrack(
-            id: id,
-            title: attributes.name,
-            artistName: attributes.artistName,
-            albumName: attributes.albumName,
-            albumID: relationships?.albums?.data.first?.id,
-            artworkURL: apiClient.mediaURL(from: attributes.artwork?.url, width: 600, height: 600) ?? cachedArtworkURL,
-            durationInSeconds: attributes.durationInMillis.map { TimeInterval($0) / 1000 },
-        )
-    }
-}
-
 extension PlaylistEntry {
     func playbackTrack(apiClient: APIClient) -> PlaybackTrack {
         PlaybackTrack(

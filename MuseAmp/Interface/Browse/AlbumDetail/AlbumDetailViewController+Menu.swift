@@ -27,7 +27,7 @@ extension AlbumDetailViewController {
     var knownAlbumSongs: @MainActor () -> [SongRef]? {
         { [weak self] in
             guard let self, !tracks.isEmpty else { return nil }
-            return tracks.map(songRef(for:))
+            return albumSongs()
         }
     }
 
@@ -44,5 +44,49 @@ extension AlbumDetailViewController {
     /// Play and Shuffle in the header do what the menu's do.
     func playFromHeader(shuffle: Bool) {
         menus.performFirstOffered([shuffle ? .shuffle : .play], on: albumMenuSubject, knownSongs: knownAlbumSongs)
+    }
+
+    /// The selected rows' songs, in album order, read when the selection's
+    /// "…" or a selected row's menu opens. A downloaded row carries its
+    /// file, which tells the host what Export and Delete act on.
+    func currentSelection() -> MenuSelection? {
+        guard isEditing else { return nil }
+        let selected = (tableView.indexPathsForSelectedRows ?? []).sorted()
+        return .songs(selected.compactMap(songRef(at:)))
+    }
+}
+
+// MARK: - Select mode
+
+/// The album page's "…" offers Select, and a two-finger pan over the songs
+/// starts it; what the selection's menu does is the host's (plan §4.8).
+extension AlbumDetailViewController: MenuPageHandling {
+    var menuPageFact: MenuPageFact {
+        MenuPageFact(itemCount: rows.count)
+    }
+
+    func menuPageSongs() async -> [SongRef] {
+        albumSongs()
+    }
+
+    func performPageCommand(_ command: MenuPageCommand) {
+        switch command {
+        case .select:
+            setEditing(true, animated: true)
+        case .selectAll:
+            if !isEditing {
+                setEditing(true, animated: true)
+            }
+            for item in dataSource.snapshot().itemIdentifiers {
+                guard case .track = item, let indexPath = dataSource.indexPath(for: item) else { continue }
+                tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+            }
+            menus.selectionDidChange()
+        case .endSelecting:
+            guard isEditing else { return }
+            setEditing(false, animated: true)
+        case .sort, .toggleReorder, .showCover, .changeCover, .regenerateCover:
+            break
+        }
     }
 }

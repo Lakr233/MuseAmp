@@ -106,7 +106,8 @@ struct MenuPagePlannerTests {
 
     @Test
     func `selected songs`() {
-        let subject = MenuSubject.selection(.songs([MenuFixtures.hello, MenuFixtures.skyfall]))
+        // Rows of the Songs tab are library rows: each carries its file.
+        let subject = MenuSubject.selection(.songs([MenuFixtures.hello, MenuFixtures.skyfall].map(MenuFixtures.libraryRow)))
         let plan = MenuFixtures.plan(subject, at: .songs(artistKey: nil), surface: .pageButton)
         #expect(plan.outline == """
         «2 Songs» [Play|Shuffle|Play Next|Add to Queue] [Add to Playlist >] [Export] [Copy >] [Delete from Library!⚠]

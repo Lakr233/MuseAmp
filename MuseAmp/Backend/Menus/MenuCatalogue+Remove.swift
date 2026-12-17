@@ -103,9 +103,11 @@ extension MenuCatalogue {
                     return .hidden
                 case let .selection(selection):
                     // Library rows: songs and albums, never artists or
-                    // playlists.
+                    // playlists. An album page's selection may hold songs
+                    // not downloaded; with none downloaded there is
+                    // nothing to delete.
                     switch selection {
-                    case let .songs(songs): return songs.isEmpty ? .hidden : .shown
+                    case let .songs(songs): return MenuAction.libraryRows(songs).isEmpty ? .hidden : .shown
                     case let .albums(albums): return albums.isEmpty ? .hidden : .shown
                     case .artists, .playlists: return .hidden
                     }
@@ -151,6 +153,9 @@ extension MenuAction {
     /// whose file is missing, and an album leaves the Albums tab. A song
     /// goes when it has a file.
     static func songsToDelete(_ facts: MenuFacts, _ subject: MenuSubject) -> [SongRef] {
+        if case let .selection(.songs(songs)) = subject {
+            return libraryRows(songs)
+        }
         let songs = facts.songs(of: subject)
         if subject.selection != nil {
             return songs
@@ -166,6 +171,9 @@ extension MenuAction {
     /// removes).
     static func deleteSelectionConfirmation(_ facts: MenuFacts, _ selection: MenuSelection) -> MenuConfirmation {
         let songs = songsToDelete(facts, .selection(selection))
+        if case let .songs(selected) = selection, facts.loaded.contains(.freedBytes) {
+            return deleteDownloadedSongsConfirmation(deleting: songs.count, of: selected, freedBytes: facts.freedBytes)
+        }
         let message = switch selection {
         case let .albums(albums) where albums.count == 1:
             songs.count == 1
@@ -183,5 +191,49 @@ extension MenuAction {
             message: message,
             confirmTitle: String(localized: "Delete from Library"),
         )
+    }
+
+    /// Selected songs: how many downloaded songs go and the space their
+    /// files free, measured when Delete was picked. Selected songs that
+    /// are not downloaded stay, and the alert says so.
+    static func deleteDownloadedSongsConfirmation(
+        deleting count: Int,
+        of selected: [SongRef],
+        freedBytes: Int64,
+    ) -> MenuConfirmation {
+        let size = ByteCountFormatter.string(fromByteCount: freedBytes, countStyle: .file)
+        let kept = Set(selected.map(\.trackID)).count - count
+        let message = switch kept {
+        case ...0:
+            String(localized: "This frees \(size). This cannot be undone.")
+        case 1:
+            String(localized: "This frees \(size). The selected song that is not downloaded stays. This cannot be undone.")
+        default:
+            String(localized: "This frees \(size). The \(kept) selected songs that are not downloaded stay. This cannot be undone.")
+        }
+        return MenuConfirmation(
+            title: count == 1
+                ? String(localized: "Delete 1 Downloaded Song?")
+                : String(localized: "Delete \(count) Downloaded Songs?"),
+            message: message,
+            confirmTitle: String(localized: "Delete from Library"),
+        )
+    }
+
+    /// The selected songs that are library rows, each once. A row of the
+    /// Songs tab always is; an album page's row is when it was downloaded
+    /// (it carries its file's path), so a song only on the server is never
+    /// exported or deleted.
+    static func libraryRows(_ songs: [SongRef]) -> [SongRef] {
+        var seen = Set<String>()
+        return songs.filter { $0.relativePath != nil && seen.insert($0.trackID).inserted }
+    }
+
+    /// Delete on selected songs measures their files before it asks.
+    static func measuresFreedBytes(_ id: MenuActionID, _ subject: MenuSubject) -> Bool {
+        guard id == .deleteFromLibrary, case .selection(.songs) = subject else {
+            return false
+        }
+        return true
     }
 }

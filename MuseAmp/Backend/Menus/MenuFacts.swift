@@ -33,6 +33,9 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     case songs
     /// What the server holds of an album, for Download All Songs.
     case serverTracks
+    /// The bytes Delete from Library frees, read from the files off the
+    /// main thread when a selection's Delete is picked, for its alert.
+    case freedBytes
 
     /// What the facts read when the menu opens cannot know about this
     /// subject: a song's credits; an album's or an artist's songs, and
@@ -40,6 +43,12 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     /// but which are downloaded is one file check per song, so only
     /// Download All waits for it, off the main thread (review-p3 M1).
     static func loadedLater(for subject: MenuSubject) -> Set<FactKind> {
+        // Read only when the item that needs it is picked.
+        let measured: Set<FactKind> = [.freedBytes]
+        return measured.union(songsLoadedLater(for: subject))
+    }
+
+    private static func songsLoadedLater(for subject: MenuSubject) -> Set<FactKind> {
         switch subject {
         case .album:
             [.songs, .downloaded, .credits, .serverTracks]
@@ -59,7 +68,7 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     }
 
     /// What a menu of one song knows when it opens; tests start from it.
-    static let quick: Set<FactKind> = Set(allCases).subtracting([.credits])
+    static let quick: Set<FactKind> = Set(allCases).subtracting([.credits, .freedBytes])
 }
 
 /// The songs the server holds of an album or a playlist, and which of them
@@ -193,6 +202,9 @@ nonisolated struct MenuFacts: Hashable, Sendable {
     var page: MenuPageFact
     /// The download list, for the Downloads "…".
     var downloads: MenuDownloadsFact
+    /// What the files of the songs Delete from Library removes take on
+    /// disk (`FactKind.freedBytes`).
+    var freedBytes: Int64
 
     init(
         loaded: Set<FactKind> = FactKind.quick,
@@ -209,6 +221,7 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         serverTracks: MenuServerTracksFact? = nil,
         page: MenuPageFact = MenuPageFact(),
         downloads: MenuDownloadsFact = MenuDownloadsFact(),
+        freedBytes: Int64 = 0,
     ) {
         self.loaded = loaded
         self.downloadedTrackIDs = downloadedTrackIDs
@@ -224,6 +237,7 @@ nonisolated struct MenuFacts: Hashable, Sendable {
         self.serverTracks = serverTracks
         self.page = page
         self.downloads = downloads
+        self.freedBytes = freedBytes
     }
 
     /// Where an album's owners sit in `credits`.
@@ -289,6 +303,7 @@ nonisolated struct MenuFacts: Hashable, Sendable {
                 merged.listSongs = other.listSongs
                 merged.duplicateCount = other.duplicateCount
             case .serverTracks: merged.serverTracks = other.serverTracks
+            case .freedBytes: merged.freedBytes = other.freedBytes
             }
         }
         return merged
@@ -460,6 +475,10 @@ final class LiveMenuFactsSource: MenuFactsSource {
             }
             facts.loaded.insert(.serverTracks)
         }
+        if kinds.contains(.freedBytes) {
+            facts.freedBytes = await fileBytes(of: MenuAction.songsToDelete(facts, subject))
+            facts.loaded.insert(.freedBytes)
+        }
         if kinds.contains(.credits) {
             let resolver = environment.libraryResolver
             if case let .album(album) = subject {
@@ -478,6 +497,30 @@ final class LiveMenuFactsSource: MenuFactsSource {
             facts.loaded.insert(.credits)
         }
         return facts
+    }
+
+    /// What the songs' files take on disk, read from the files themselves
+    /// on a background thread: the library's paths in one query, then one
+    /// size per file. A song without a row or a file adds nothing.
+    func fileBytes(of songs: [SongRef]) async -> Int64 {
+        let trackIDs = Array(Set(songs.map(\.trackID)))
+        guard !trackIDs.isEmpty else {
+            return 0
+        }
+        let paths = environment.paths
+        do {
+            return try await environment.databaseManager.read { manager in
+                try manager.relativePaths(forTrackIDs: trackIDs).values.reduce(into: Int64.zero) { total, path in
+                    let url = paths.absoluteAudioURL(for: path)
+                    if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                        total += Int64(size)
+                    }
+                }
+            }
+        } catch {
+            AppLog.error(self, "fileBytes failed count=\(trackIDs.count): \(error)")
+            return 0
+        }
     }
 
     /// One query for every song, never a read per song.

@@ -12,6 +12,10 @@ import UIKit
 
 extension AlbumDetailViewController {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if isEditing {
+            menus.selectionDidChange()
+            return
+        }
         tableView.deselectRow(at: indexPath, animated: true)
         guard let item = dataSource.itemIdentifier(for: indexPath),
               case let .track(id) = item,
@@ -20,6 +24,22 @@ extension AlbumDetailViewController {
         // UI 7.3: the host plays the song, or, without a file, retries a
         // failed download, opens Downloads for one under way, or offers it.
         playTrack(at: index)
+    }
+
+    func tableView(_: UITableView, didDeselectRowAt _: IndexPath) {
+        if isEditing {
+            menus.selectionDidChange()
+        }
+    }
+
+    /// A two-finger pan over the songs starts Select mode (shared with the
+    /// library lists through the host).
+    func tableView(_: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
+        menus.beginsSelectionOnTwoFingerPan(overRow: songRef(at: indexPath) != nil)
+    }
+
+    func tableView(_: UITableView, didBeginMultipleSelectionInteractionAt _: IndexPath) {
+        menus.twoFingerPanDidBegin()
     }
 
     func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -45,7 +65,7 @@ extension AlbumDetailViewController {
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard let song = songRef(at: indexPath) else { return nil }
+        guard !isEditing, let song = songRef(at: indexPath) else { return nil }
         return menus.trailingSwipe(.song(song))
     }
 
@@ -61,7 +81,15 @@ extension AlbumDetailViewController {
         else {
             return nil
         }
-        return menus.contextMenu(.song(song), rowKey: id, playContext: albumSongs)
+        guard isEditing else {
+            return menus.contextMenu(.song(song), rowKey: id, playContext: albumSongs)
+        }
+        // Select mode: a selected row shows the selection's menu, an
+        // unselected one nothing (plan §8.1).
+        guard tableView.indexPathsForSelectedRows?.contains(indexPath) == true,
+              let selection = currentSelection()
+        else { return nil }
+        return menus.selectionContextMenu(selection, rowKey: id)
     }
 
     func tableView(
@@ -97,37 +125,41 @@ extension AlbumDetailViewController {
     // MARK: Songs for the menus
 
     func songRef(at indexPath: IndexPath) -> SongRef? {
-        row(at: indexPath).map { songRef(for: $0.song) }
+        row(at: indexPath).map { songRef(for: $0.song, row: $0.row) }
     }
 
-    /// The page's album, so a song saved or liked from here keeps it.
-    func songRef(for song: CatalogSong) -> SongRef {
-        SongRef(
+    /// The page's album, so a song saved or liked from here keeps it. A
+    /// row of the library brings its file, so the host plays, exports or
+    /// deletes it without looking it up.
+    func songRef(for song: CatalogSong, row: ResolvedAlbumTrack?) -> SongRef {
+        var ref = SongRef(
             song,
             albumID: album.id.nilIfEmpty ?? reference.albumID,
             albumName: song.attributes.albumName ?? album.attributes.name,
         )
+        ref.relativePath = row?.localRecord?.relativePath.nilIfEmpty
+        return ref
     }
 
-    /// The album's songs, read when Play is tapped.
+    /// The album's songs in row order, read when Play is tapped.
     var albumSongs: @MainActor () -> [SongRef] {
         { [weak self] in
             guard let self else { return [] }
-            return tracks.map(songRef(for:))
+            return tracks.indices.map { index in
+                self.songRef(for: self.tracks[index], row: self.rows.indices.contains(index) ? self.rows[index] : nil)
+            }
         }
     }
 
-    /// The host forwards the tap to the player, or offers the download.
+    /// The host plays the tapped song within the album's downloaded songs,
+    /// or offers the download (review-p3 L5: the page builds no tracks).
     func playTrack(at index: Int) {
         guard tracks.indices.contains(index) else { return }
-        let track = tracks[index]
+        let song = songRef(for: tracks[index], row: rows.indices.contains(index) ? rows[index] : nil)
+        let songs = albumSongs
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await menus.performPrimaryAction(
-                on: songRef(for: track),
-                as: playbackTrack(for: track),
-                in: { downloadedAlbumPlaybackTracks() },
-            )
+            await menus.performPrimaryAction(on: song, in: { menus.playableTracks(for: songs()) })
         }
     }
 }

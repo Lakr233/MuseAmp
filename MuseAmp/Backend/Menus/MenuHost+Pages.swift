@@ -26,6 +26,28 @@ extension MenuHost {
         pageHandler.performPageCommand(command)
     }
 
+    // MARK: Select mode by two-finger pan
+
+    // UITableView's multiple-selection interaction: a two-finger pan over
+    // the rows selects the rows it passes. Every list with a Select mode
+    // answers its delegate calls with these two, so the pan starts that
+    // Select mode and nothing else, and a list without one never starts it.
+
+    /// `tableView(_:shouldBeginMultipleSelectionInteractionAt:)`: true over
+    /// a row (`isRow`) of a page with a Select mode.
+    func beginsSelectionOnTwoFingerPan(overRow isRow: Bool) -> Bool {
+        isRow && place.hasSelectMode && pageHandler != nil
+    }
+
+    /// `tableView(_:didBeginMultipleSelectionInteractionAt:)`: Select mode
+    /// starts, with Done and the selection's "…"; the pan selects the rows.
+    func twoFingerPanDidBegin() {
+        guard !place.isSelecting else {
+            return
+        }
+        pageCommand(.select)
+    }
+
     // MARK: Create
 
     func importSongs() {

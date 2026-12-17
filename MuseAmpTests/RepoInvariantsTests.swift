@@ -79,11 +79,14 @@ struct RepoInvariantsTests {
     }
 
     @Test
-    func `AlbumDetailViewController finds the downloaded songs of a partly downloaded album in album order`() async throws {
+    func `the album page plays the downloaded songs of a partly downloaded album in album order`() async throws {
         try await withAsyncEnvironment { sandbox, environment in
             let songs = (1 ... 3).map { makeCatalogSong(id: "track-\($0)", name: "Track \($0)") }
             let controller = makeAlbumDetailController(environment: environment, tracks: songs)
-            #expect(controller.downloadedAlbumPlaybackTracks().isEmpty)
+            // The page hands its songs to the host, which builds the
+            // tracks (review-p3 L5).
+            let playable = { controller.menus.playableTracks(for: controller.albumSongs()).map(\.id) }
+            #expect(playable().isEmpty)
 
             for song in [songs[2], songs[1]] {
                 _ = try await sandbox.ingestTrack(
@@ -96,8 +99,8 @@ struct RepoInvariantsTests {
                 )
             }
 
-            // One query (downloadedTrackIDs(among:)), album order kept.
-            #expect(controller.downloadedAlbumPlaybackTracks().map(\.id) == ["track-2", "track-3"])
+            // One query for the files, album order kept.
+            #expect(playable() == ["track-2", "track-3"])
         }
     }
 

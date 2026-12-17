@@ -109,6 +109,8 @@ extension MenuCatalogue {
                 switch request.subject {
                 case .page(.albums), .page(.artists), .page(.songs), .page(.playlists):
                     facts.page.itemCount > 0 ? .shown : .hidden
+                case .album where MenuAction.isAlbumPage(request):
+                    facts.page.itemCount > 0 ? .shown : .hidden
                 default:
                     .hidden
                 }
@@ -366,5 +368,13 @@ extension MenuAction {
             return false
         }
         return request.place.playlistID == id
+    }
+
+    /// The album page's own "…": its album's menu plus Select.
+    static func isAlbumPage(_ request: MenuRequest) -> Bool {
+        guard request.surface == .pageButton, case let .album(album) = request.subject else {
+            return false
+        }
+        return request.place.albumID == album.id
     }
 }
