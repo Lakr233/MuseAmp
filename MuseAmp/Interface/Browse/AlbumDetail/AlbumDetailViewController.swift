@@ -668,7 +668,8 @@ extension AlbumDetailViewController {
     /// Server covers in the shape the catalog gives them (a ready URL plus
     /// the cover art ID that is stored). A cover from the device has no
     /// such shape: songs carry none, so a playlist saved from this page
-    /// never stores a file URL; the header shows it through `artwork`.
+    /// never stores a file URL; the header shows it through `artwork`, and
+    /// playback takes it from the artwork cache (`playbackTrack(for:)`).
     static func catalogArtwork(_ reference: ArtworkReference?, apiClient: APIClient) -> Artwork? {
         switch reference {
         case let .server(coverArtID):
