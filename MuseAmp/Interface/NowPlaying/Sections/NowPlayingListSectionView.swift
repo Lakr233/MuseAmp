@@ -20,8 +20,11 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
         static let activeRowAnchorFraction: CGFloat = 1.0 / 3.0
         static let footerSpacerHeight: CGFloat = 100
         static let programmaticScrollBlockDuration: TimeInterval = 1.0
-        static let maxVisibleHistoryTracks = 3
-        static let maxVisibleQueueTracks = 10
+        /// Played songs listed above the current one.
+        static let maxVisibleHistoryTracks = 10
+        /// Songs listed after the current one, which is not counted. The
+        /// footer says how many more follow.
+        static let maxVisibleUpcomingTracks = 100
         static let footerRowHeight: CGFloat = 44
         static let queueRowInsets = UIEdgeInsets(
             top: 6,
