@@ -155,6 +155,22 @@ nonisolated struct LyricsPassage: Hashable, Sendable {
     var copyText: String {
         lines.filter(\.isMatch).map(\.text.text).joined(separator: "\n")
     }
+
+    /// The matched lines run into one line, separated by spaces, with their
+    /// highlights: what a result row shows under the song title.
+    var matchedLine: HighlightedText {
+        var text = ""
+        var ranges: [NSRange] = []
+        for line in lines where line.isMatch && !line.text.text.isEmpty {
+            if !text.isEmpty {
+                text += " "
+            }
+            let offset = text.utf16.count
+            text += line.text.text
+            ranges += line.text.ranges.map { NSRange(location: $0.location + offset, length: $0.length) }
+        }
+        return HighlightedText(text: text, ranges: ranges)
+    }
 }
 
 nonisolated struct LyricsSearchHit: Hashable, Sendable {
@@ -216,6 +232,20 @@ nonisolated enum SearchRow: Hashable, Sendable, Identifiable {
         case let .serverAlbum(hit): .serverAlbum(hit.album.id)
         case let .serverArtist(hit): .serverArtist(hit.artist.serverID ?? hit.artist.key)
         }
+    }
+
+    /// Whether the row is a song or an album whose title, as shown, is the
+    /// query itself.
+    func hasExactTitle(for query: SearchQuery) -> Bool {
+        let title: HighlightedText? = switch self {
+        case let .song(hit): hit.title
+        case let .album(hit): hit.title
+        case let .lyrics(hit): hit.title
+        case let .serverSong(hit): hit.title
+        case let .serverAlbum(hit): hit.title
+        case .artist, .playlist, .lyricsPassage, .moreLyrics, .serverArtist: nil
+        }
+        return title.map { query.isExactTitle($0.text) } ?? false
     }
 }
 

@@ -52,6 +52,12 @@ nonisolated struct SearchQuery: Hashable, Sendable {
         phrase.unspacedCount >= 5 || terms.count >= 3
     }
 
+    /// Whether `title` is the query itself: equal once both are folded, so
+    /// case, width, Chinese script and punctuation at either end do not count.
+    func isExactTitle(_ title: String) -> Bool {
+        SearchTextFolder.fold(title) == phrase.units
+    }
+
     /// In the fuzzy tier, a query with 4 or more spaced terms may miss one
     /// term, and with 7 or more, two.
     var allowedMissingTerms: Int {

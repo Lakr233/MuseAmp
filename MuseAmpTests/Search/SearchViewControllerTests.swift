@@ -359,22 +359,40 @@ struct SearchViewControllerTests {
 
     @Test
     func `A long lyric line loses its front, not its match`() {
+        let width: CGFloat = 260
         let front = String(repeating: "some words before ", count: 12)
         let line = HighlightedText(
             text: front + "the lantern",
             ranges: [NSRange(location: front.utf16.count + 4, length: 7)],
         )
-        let shortened = SearchLyricsPassageView.keepingMatchVisible(
-            line, font: .rowSubtitle, width: 260, lineLimit: 2,
-        )
+        let shortened = SearchLyricsLayout.keepingMatchVisible(line, font: .rowSubtitle, width: width, lineLimit: 1)
         #expect(shortened.text.hasPrefix("…"))
         #expect(shortened.text.count < line.text.count)
-        #expect((shortened.text as NSString).substring(with: shortened.ranges[0]) == "lantern")
+        let match = shortened.ranges[0]
+        #expect((shortened.text as NSString).substring(with: match) == "lantern")
+        let lead = (shortened.text as NSString).substring(to: match.location) as NSString
+        #expect(lead.size(withAttributes: [.font: UIFont.rowSubtitle]).width < width / 2)
+
+        // Two lines, at the accessibility sizes, keep more of the front.
+        let twoLines = SearchLyricsLayout.keepingMatchVisible(line, font: .rowSubtitle, width: width, lineLimit: 2)
+        #expect(twoLines.text.count > shortened.text.count)
+        #expect((twoLines.text as NSString).substring(with: twoLines.ranges[0]) == "lantern")
 
         let short = HighlightedText(text: "the lantern", ranges: [NSRange(location: 4, length: 7)])
-        #expect(SearchLyricsPassageView.keepingMatchVisible(
-            short, font: .rowSubtitle, width: 260, lineLimit: 2,
-        ) == short)
+        #expect(SearchLyricsLayout.keepingMatchVisible(short, font: .rowSubtitle, width: width, lineLimit: 1) == short)
+    }
+
+    @Test
+    func `A lyrics result reads its title and the matched line, not the line after it`() async throws {
+        try await withSearchScreen { controller, _ in
+            controller.render(makeState([lyricsSection()]))
+            controller.resultsTableView.layoutIfNeeded()
+            let cell = try #require(controller.resultsTableView.cellForRow(at: IndexPath(row: 0, section: 0)))
+            let label = try #require(cell.accessibilityLabel)
+            #expect(label.contains("Harbor"))
+            #expect(label.contains("carry your lantern"))
+            #expect(!label.contains("down to the harbor"))
+        }
     }
 
     // MARK: - Focus

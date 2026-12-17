@@ -53,7 +53,27 @@ nonisolated enum SearchResultComposer {
         }
         promote(composition, into: &sections)
         sections += serverSections(composition)
-        return withUniqueRows(sections)
+        return withUniqueRows(placingExactTitlesBeforeLyrics(sections, query: composition.query))
+    }
+
+    /// A song or album titled exactly as the query ranks above songs found
+    /// only by their lyrics: a section after Lyrics that shows one, a server
+    /// section usually, moves up to just before Lyrics. The other sections
+    /// keep their order.
+    static func placingExactTitlesBeforeLyrics(_ sections: [SearchResultSection], query: SearchQuery) -> [SearchResultSection] {
+        guard let lyricsIndex = sections.firstIndex(where: { $0.kind == .lyrics }) else {
+            return sections
+        }
+        let later = sections[(lyricsIndex + 1)...]
+        let moving = later.filter { section in
+            section.rows.contains { $0.hasExactTitle(for: query) }
+        }
+        guard !moving.isEmpty else {
+            return sections
+        }
+        let movingKinds = Set(moving.map(\.kind))
+        return Array(sections[..<lyricsIndex]) + moving + [sections[lyricsIndex]]
+            + later.filter { !movingKinds.contains($0.kind) }
     }
 
     // MARK: Local
@@ -141,8 +161,9 @@ nonisolated enum SearchResultComposer {
 
     // MARK: Server
 
-    /// Server sections stay last and in a fixed order, so a late answer
-    /// never moves a row above them.
+    /// Server sections follow the local ones in a fixed order, so a late
+    /// answer leaves the local rows in place; only a section with an exact
+    /// title goes before Lyrics (``placingExactTitlesBeforeLyrics(_:query:)``).
     static func serverSections(_ composition: SearchComposition) -> [SearchResultSection] {
         let query = composition.query
         let results = composition.server.results

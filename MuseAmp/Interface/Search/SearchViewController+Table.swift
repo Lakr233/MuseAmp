@@ -84,12 +84,12 @@ extension SearchViewController {
             cell.configure(
                 hit: hit,
                 artworkURL: environment.paths.cachedArtworkURL(for: hit.track.trackID),
-                passageWidth: lyricsPassageWidth,
+                lineWidth: lyricsLineWidth,
             )
             cell.accessibilityCustomActions = accessibilityActions(track: hit.track, passage: hit.best)
 
         case let (.lyricsPassage(track, passage), cell as SearchLyricsPassageCell):
-            cell.configure(passage: passage, passageWidth: lyricsPassageWidth)
+            cell.configure(passage: passage, lineWidth: lyricsLineWidth)
             cell.accessibilityCustomActions = accessibilityActions(track: track, passage: passage)
 
         case let (.moreLyrics(_, count), cell as SearchMoreLyricsCell):
@@ -157,7 +157,8 @@ extension SearchViewController {
         HighlightedText(text: count == 1 ? String(localized: "1 song") : String(localized: "\(count) songs"))
     }
 
-    private var lyricsPassageWidth: CGFloat {
+    /// The text column of a song row without a duration.
+    private var lyricsLineWidth: CGFloat {
         let safeArea = resultsTableView.safeAreaInsets
         return resultsTableView.bounds.width - safeArea.left - safeArea.right
             - SearchLyricsLayout.textInset - InterfaceStyle.Spacing.small

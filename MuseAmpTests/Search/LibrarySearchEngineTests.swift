@@ -207,6 +207,47 @@ struct LibrarySearchEngineTests {
         #expect(Set(passages.map(\.index)).count == passages.count)
     }
 
+    @Test
+    func `a song titled as the query leads the lyrics matches, the rest keep their order`() async throws {
+        let source = FakeLibrarySearchSource(
+            tracks: [
+                searchTrack("t1", title: "晚风", artist: "A"),
+                searchTrack("t2", title: "早安", artist: "B"),
+                searchTrack("t3", title: "长街", artist: "C"),
+                searchTrack("t4", title: "你好", artist: "D"),
+            ],
+            lyrics: [
+                "t1": "[00:01.00]你好吗 我的老朋友",
+                "t2": "[00:01.00]你好 早晨的阳光",
+                "t3": "[00:01.00]最后才说一声你好",
+                "t4": "[00:01.00]我想轻轻对你说你好",
+            ],
+        )
+        let engine = await makeReadyEngine(source)
+
+        // A match at the start of a line ranks first, so by its lyrics
+        // alone the song named 你好 would miss All's three rows.
+        let all = try await engine.search(searchQuery("你好"), scope: .all)
+        #expect(all.kinds.first == .songs)
+        #expect(all.rowIDs(.songs) == [.song("t4")])
+        #expect(all.rowIDs(.lyrics).count == 3)
+        #expect(all.rowIDs(.lyrics).first == .lyrics("t4"))
+
+        let scoped = try await engine.search(searchQuery("你好"), scope: .lyrics)
+        let ids = scoped.rowIDs(.lyrics)
+        #expect(ids.count == 4)
+        #expect(ids.first == .lyrics("t4"))
+        #expect(Set(ids.dropFirst().prefix(2)) == [.lyrics("t1"), .lyrics("t2")])
+        #expect(ids.last == .lyrics("t3"))
+    }
+
+    @Test
+    func `exact titles move first and both parts keep their order`() {
+        let ranked = ["b", "x1", "a", "x2", "c"]
+        #expect(LibrarySearchEngine.exactTitlesFirst(ranked) { $0.hasPrefix("x") } == ["x1", "x2", "b", "a", "c"])
+        #expect(LibrarySearchEngine.exactTitlesFirst(ranked) { _ in false } == ranked)
+    }
+
     // MARK: Caps
 
     @Test
