@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/14.
 //
 
-import AlertController
 import MuseAmpDatabaseKit
 import SnapKit
 import UIKit
@@ -308,20 +307,18 @@ private extension SyncContentPickerViewController {
         let denied = hostName.isEmpty || hostName.lowercased() == "localhost"
         guard denied else { return }
 
-        let alert = AlertViewController(
-            title: "Local Network Access Required",
-            message: "Sending music to Apple TV requires local network access. Enable it in Settings for Muse Amp.",
-        ) { [weak self] context in
-            context.addAction(title: "Open Settings", attribute: .accent) {
-                context.dispose {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                    self?.dismiss(animated: true)
-                }
+        let alert = UIAlertController(
+            title: String(localized: "Local Network Access Required"),
+            message: String(localized: "Sending music to Apple TV requires local network access. Enable it in Settings for Muse Amp."),
+            preferredStyle: .alert,
+        )
+        alert.addAction(title: String(localized: "Open Settings"), isPreferred: true) { [weak self] in
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
             }
+            self?.dismiss(animated: true)
         }
-        present(alert, animated: true)
+        presentOnTop(alert, animated: true)
     }
 }
 

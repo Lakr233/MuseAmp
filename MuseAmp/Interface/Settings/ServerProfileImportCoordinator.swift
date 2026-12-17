@@ -125,6 +125,7 @@ final class ServerProfileImportCoordinator: NSObject {
             title: String(localized: "Delete Configuration"),
             message: String(localized: "This will remove the saved server URL, username, and password from this device."),
             confirmTitle: String(localized: "Delete"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.clearServerProfile()
         }

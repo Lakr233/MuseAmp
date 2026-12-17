@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import MuseAmpDatabaseKit
 import UIKit
 
@@ -58,7 +57,7 @@ final class SongExportPresenter {
                     )
                     return
                 }
-                let presentShare = {
+                let presentShare: @MainActor () -> Void = {
                     self.presentShareSheet(
                         urls: batch.preparedURLs,
                         cleanupDirectoryURL: batch.cleanupDirectoryURL,
@@ -177,9 +176,9 @@ private extension SongExportPresenter {
     ) {
         guard let viewController, !items.isEmpty else { return }
 
-        let progressAlert = AlertProgressIndicatorViewController(
-            title: "Preparing",
-            message: .init(progressMessage),
+        let progressAlert = ProgressAlertViewController(
+            title: String(localized: "Preparing"),
+            message: progressMessage,
         )
         viewController.presentOnTop(progressAlert, animated: true) { [weak viewController] in
             Task { @MainActor in
@@ -187,16 +186,14 @@ private extension SongExportPresenter {
 
                 do {
                     let result = try await work { current, total in
-                        progressAlert.progressContext.purpose(
-                            message: "\(current) / \(max(total, 1))",
-                        )
+                        progressAlert.message = "\(current) / \(max(total, 1))"
                     }
-                    progressAlert.dismiss(animated: true) {
+                    progressAlert.dismissWhenPresented {
                         onComplete(result, viewController)
                     }
                 } catch {
                     AppLog.error("SongExportPresenter", "\(failureLabel) failed: \(error.localizedDescription)")
-                    progressAlert.dismiss(animated: true) {
+                    progressAlert.dismissWhenPresented {
                         self.presentExportError(
                             from: viewController,
                             message: error.localizedDescription,
@@ -225,37 +222,31 @@ private extension SongExportPresenter {
         skippedItems: [PreparedTransferSkippedItem],
         totalCount: Int,
         from viewController: UIViewController,
-        onContinue: @escaping () -> Void,
+        onContinue: @escaping @MainActor () -> Void,
     ) {
-        let alert = AlertViewController(
-            title: "Some Songs Skipped",
-            message: .init(String(
+        let alert = UIAlertController(
+            title: String(localized: "Some Songs Skipped"),
+            message: String(
                 format: skippedItems.areAllSourcesUnreadable
                     ? String(localized: "%1$lld of %2$lld songs could not be read and won't be included.")
                     : String(localized: "%1$lld of %2$lld songs could not be prepared and won't be included."),
                 skippedItems.count,
                 totalCount,
-            )),
-        ) { [weak viewController, libraryDatabase] context in
-            context.addAction(title: "View Skipped Songs") {
-                context.dispose {
-                    guard let viewController else { return }
-                    let listController = SkippedSongsViewController(
-                        items: skippedItems,
-                        libraryDatabase: libraryDatabase,
-                    )
-                    listController.onDismiss = onContinue
-                    let navigationController = UINavigationController(rootViewController: listController)
-                    navigationController.modalPresentationStyle = .formSheet
-                    viewController.presentOnTop(navigationController, animated: true)
-                }
-            }
-            context.addAction(title: "Continue", attribute: .accent) {
-                context.dispose {
-                    onContinue()
-                }
-            }
+            ),
+            preferredStyle: .alert,
+        )
+        alert.addAction(title: String(localized: "View Skipped Songs")) { [weak viewController, libraryDatabase] in
+            guard let viewController else { return }
+            let listController = SkippedSongsViewController(
+                items: skippedItems,
+                libraryDatabase: libraryDatabase,
+            )
+            listController.onDismiss = { onContinue() }
+            let navigationController = UINavigationController(rootViewController: listController)
+            navigationController.modalPresentationStyle = .formSheet
+            viewController.presentOnTop(navigationController, animated: true)
         }
+        alert.addAction(title: String(localized: "Continue"), isPreferred: true, handler: onContinue)
         viewController.presentOnTop(alert, animated: true)
     }
 

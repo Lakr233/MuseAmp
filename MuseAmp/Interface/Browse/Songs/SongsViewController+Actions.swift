@@ -30,6 +30,7 @@ extension SongsViewController {
             title: String(localized: "Delete Songs"),
             message: message,
             confirmTitle: String(localized: "Delete"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             guard let self else { return }
             environment.libraryDatabase.removeTracks(trackIDs: tracks.map(\.trackID))

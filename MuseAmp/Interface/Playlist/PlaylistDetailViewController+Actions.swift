@@ -5,16 +5,16 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import MuseAmpDatabaseKit
 import UIKit
 
 extension PlaylistDetailViewController {
     func showRenameAlert() {
-        let alert = AlertInputViewController(
-            title: "Rename Playlist",
-            message: "Enter a new name for this playlist.",
-            placeholder: "Playlist Name",
+        TextInputAlertPresenter.present(
+            on: self,
+            title: String(localized: "Rename Playlist"),
+            message: String(localized: "Enter a new name for this playlist."),
+            placeholder: String(localized: "Playlist Name"),
             text: playlist?.name ?? "",
         ) { [weak self] name in
             guard let self else { return }
@@ -23,7 +23,6 @@ extension PlaylistDetailViewController {
             store.renamePlaylist(id: playlistID, name: trimmed)
             title = trimmed
         }
-        present(alert, animated: true)
     }
 
     func showImagePicker() {
@@ -142,6 +141,7 @@ extension PlaylistDetailViewController {
             title: String(localized: "Move Out Song"),
             message: String(localized: "Move \"\(song.title)\" out of this playlist?"),
             confirmTitle: String(localized: "Move Out"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.removeSongFromPlaylist(song)
         }
@@ -153,6 +153,7 @@ extension PlaylistDetailViewController {
             title: String(localized: "Delete Song"),
             message: String(localized: "Delete \"\(song.title)\" from your saved songs? This cannot be undone."),
             confirmTitle: String(localized: "Delete Song"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             guard let self else { return }
             environment.libraryDatabase.removeTrack(trackID: song.trackID)
@@ -169,6 +170,7 @@ extension PlaylistDetailViewController {
             title: String(localized: "Remove Duplicates"),
             message: String(localized: "Remove \(duplicateCount) duplicate songs from this playlist? The first added copy of each song is kept."),
             confirmTitle: String(localized: "Remove"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             guard let self else { return }
             store.removeDuplicateSongs(in: playlistID)

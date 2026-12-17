@@ -41,6 +41,17 @@ nonisolated struct SearchQueryTests {
     }
 
     @Test
+    func `an exact title is the whole query, whatever its case, width or script`() throws {
+        #expect(try query("你好").isExactTitle("你好"))
+        #expect(try query(" Hello World ").isExactTitle("hello  WORLD"))
+        #expect(try query("hello").isExactTitle("ＨＥＬＬＯ"))
+        #expect(try query("后来").isExactTitle("後來"))
+        #expect(try query("你好").isExactTitle("你好吗") == false)
+        #expect(try query("你好").isExactTitle("说你好") == false)
+        #expect(try query("hello").isExactTitle("Hello World") == false)
+    }
+
+    @Test
     func `long spaced queries may miss terms`() throws {
         #expect(try query("one two three").allowedMissingTerms == 0)
         #expect(try query("one two three four").allowedMissingTerms == 1)

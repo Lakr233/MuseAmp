@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import ConfigurableKit
 import UIKit
 
@@ -90,16 +89,15 @@ private extension SettingsViewController {
     }
 
     func presentPasteJSONPrompt() {
-        let input = AlertInputViewController(
-            title: "Paste JSON",
-            message: "Paste a JSON object containing serverURL, username, and password.",
+        TextInputAlertPresenter.present(
+            on: self,
+            title: String(localized: "Paste JSON"),
+            message: String(localized: "Paste a JSON object containing serverURL, username, and password."),
             placeholder: "{\"serverURL\":\"https://example.com/rest\",\"username\":\"demo\",\"password\":\"secret\"}",
-            text: "",
         ) { [weak self] text in
             Task { @MainActor [weak self] in
                 await self?.serverProfileImportCoordinator.importServerProfile(fromJSONText: text)
             }
         }
-        present(input, animated: true)
     }
 }

@@ -46,6 +46,7 @@ extension SongLibraryViewController {
             title: isSingleAlbum ? String(localized: "Delete Album") : String(localized: "Delete Albums"),
             message: message,
             confirmTitle: isSingleAlbum ? String(localized: "Delete Album") : String(localized: "Delete"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             guard let self else { return }
             deleteAlbums(albumsToDelete)

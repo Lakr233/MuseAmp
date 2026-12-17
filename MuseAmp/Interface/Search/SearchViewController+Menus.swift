@@ -164,6 +164,7 @@ extension SearchViewController {
             title: String(localized: "Delete Song"),
             message: String(localized: "Delete \"\(track.title)\" from your saved songs? This cannot be undone."),
             confirmTitle: String(localized: "Delete Song"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.delete([track])
         }
@@ -177,6 +178,7 @@ extension SearchViewController {
                 ? String(localized: "Delete \"\(album.albumTitle)\" and its song? This cannot be undone.")
                 : String(localized: "Delete \"\(album.albumTitle)\" and its \(album.trackCount) songs? This cannot be undone."),
             confirmTitle: String(localized: "Delete Album"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             guard let self else { return }
             delete(albumMenuProvider.tracks(in: album))

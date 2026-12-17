@@ -81,6 +81,23 @@ nonisolated struct LyricsSnippetTests {
     }
 
     @Test
+    func `a result row shows the matched lines as one line, without the context line`() throws {
+        let overTwoLines = try #require(passages("穿过拥挤的人海寻找那一束", """
+        [00:06.00]末班地铁开往城市的尽头
+        [01:03.75]穿过拥挤的人海寻找
+        [01:32.62]那一束微弱的光
+        """).first)
+        let joined = overTwoLines.matchedLine
+        #expect(joined.text == "穿过拥挤的人海寻找 那一束微弱的光")
+        #expect(joined.ranges.map { (joined.text as NSString).substring(with: $0) } == ["穿过拥挤的人海寻找", "那一束"])
+
+        let withContext = try #require(passages("你好", Self.song).first)
+        #expect(withContext.lines.count == 2)
+        #expect(withContext.matchedLine.text == "你好，世界，我还在这里")
+        #expect(withContext.matchedLine.ranges == [NSRange(location: 0, length: 2)])
+    }
+
+    @Test
     func `a phrase over three lines shows three lines`() throws {
         let lyrics = """
         [00:01.00]我们走过

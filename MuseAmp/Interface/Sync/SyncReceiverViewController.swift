@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import AVFoundation
 import ConfigurableKit
 import MuseAmpDatabaseKit
@@ -137,26 +136,24 @@ private extension SyncReceiverViewController {
     }
 
     func promptPassword(message: String, endpoint: SyncEndpoint?) {
-        let alert = AlertInputViewController(
-            title: "Enter Password",
-            message: .init(message),
-            placeholder: "6-digit password",
-            text: "",
+        let alert = TextInputAlertPresenter.makeAlert(
+            title: String(localized: "Enter Password"),
+            message: message,
+            placeholder: String(localized: "6-digit password"),
         ) { [weak self] password in
             guard let trimmed = password.nilIfEmpty else {
                 return
             }
             self?.connect(endpoint: endpoint, password: trimmed)
         }
-        present(alert, animated: true)
+        presentOnTop(alert, animated: true)
     }
 
     func promptManualAddress() {
-        let alert = AlertInputViewController(
-            title: "Enter Address",
-            message: "Use hostname:port, IPv4:port, or [IPv6]:port.",
+        let alert = TextInputAlertPresenter.makeAlert(
+            title: String(localized: "Enter Address"),
+            message: String(localized: "Use hostname:port, IPv4:port, or [IPv6]:port."),
             placeholder: "host-or-name:port",
-            text: "",
         ) { [weak self] value in
             guard let self else {
                 return
@@ -169,7 +166,7 @@ private extension SyncReceiverViewController {
                 presentOKAlert(title: "Invalid Address", message: error.localizedDescription)
             }
         }
-        present(alert, animated: true)
+        presentOnTop(alert, animated: true)
     }
 
     func connect(endpoint: SyncEndpoint?, password: String) {
@@ -276,11 +273,11 @@ private extension SyncReceiverViewController {
         surfaceLastError: Bool,
         resolveEndpoints: @escaping @MainActor () async -> [SyncEndpoint],
     ) {
-        let progress = AlertProgressIndicatorViewController(
-            title: "Connecting",
-            message: .init(displayName),
+        let progress = ProgressAlertViewController(
+            title: String(localized: "Connecting"),
+            message: displayName,
         )
-        present(progress, animated: true)
+        presentOnTop(progress, animated: true)
 
         Task { @MainActor [weak self] in
             guard let self else {
@@ -295,7 +292,7 @@ private extension SyncReceiverViewController {
                         endpoint: endpoint,
                         password: password,
                     )
-                    progress.dismiss(animated: true) { [weak self] in
+                    progress.dismissWhenPresented { [weak self] in
                         self?.openTransferProgress(endpoint: endpoint, token: token)
                     }
                     return
@@ -311,7 +308,7 @@ private extension SyncReceiverViewController {
 
             let failureMessage = lastErrorMessage
                 ?? String(localized: "No reachable address was available for the selected device.")
-            progress.dismiss(animated: true) { [weak self] in
+            progress.dismissWhenPresented { [weak self] in
                 self?.presentOKAlert(title: "Connection Failed", message: failureMessage)
             }
         }

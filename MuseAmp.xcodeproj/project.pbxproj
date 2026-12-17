@@ -25,7 +25,6 @@
 		50D000032F90000100D00003 /* Dog in Frameworks */ = {isa = PBXBuildFile; productRef = 50D000042F90000100D00004 /* Dog */; };
 		50D000052F90000100D00005 /* WCDBSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50D000062F90000100D00006 /* WCDBSwift */; };
 		50EADB1E2F8CD93500655FBE /* SwifterSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50EADB1D2F8CD93500655FBE /* SwifterSwift */; };
-		50EE00012F87000100EE0001 /* AlertController in Frameworks */ = {isa = PBXBuildFile; productRef = 50EE00022F87000100EE0002 /* AlertController */; };
 		50FF00012F88000100FF0001 /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = 50FF00022F88000100FF0002 /* Kingfisher */; };
 		52DB00012FA0000100DB0001 /* MuseAmpDatabaseKit in Frameworks */ = {isa = PBXBuildFile; productRef = 52DB00022FA0000100DB0002 /* MuseAmpDatabaseKit */; };
 		53AA00012FA1000100AA0001 /* MuseAmpDatabaseKit in Frameworks */ = {isa = PBXBuildFile; productRef = 53AA00022FA1000100AA0002 /* MuseAmpDatabaseKit */; };
@@ -125,7 +124,6 @@
 				50B893332F84C34D00CB8310 /* SubsonicClientKit in Frameworks */,
 				50B893342F84C34D00CB8311 /* MuseAmpPlayerKit in Frameworks */,
 				52DB00012FA0000100DB0001 /* MuseAmpDatabaseKit in Frameworks */,
-				50EE00012F87000100EE0001 /* AlertController in Frameworks */,
 				50FF00012F88000100FF0001 /* Kingfisher in Frameworks */,
 				50AA00112F88000200AA0011 /* SwifterSwift in Frameworks */,
 				50A72F042F8566ED008A8D84 /* ColorfulX in Frameworks */,
@@ -236,7 +234,6 @@
 				50AA00022F7200000000AAAA /* SubsonicClientKit */,
 				50AA00042F7200000000AAAC /* MuseAmpPlayerKit */,
 				52DB00022FA0000100DB0002 /* MuseAmpDatabaseKit */,
-				50EE00022F87000100EE0002 /* AlertController */,
 				50FF00022F88000100FF0002 /* Kingfisher */,
 				50AA00122F88000200AA0012 /* SwifterSwift */,
 				50BB00122F88000300BB0012 /* SnapKit */,
@@ -322,7 +319,6 @@
 				50AA00012F7200000000AAAA /* XCLocalSwiftPackageReference "SubsonicClientKit" */,
 				50AA00032F7200000000AAAB /* XCLocalSwiftPackageReference "MuseAmpPlayerKit" */,
 				52DB00032FA0000100DB0003 /* XCLocalSwiftPackageReference "MuseAmpDatabaseKit" */,
-				50EE00032F87000100EE0003 /* XCRemoteSwiftPackageReference "AlertController" */,
 				50FF00032F88000100FF0003 /* XCRemoteSwiftPackageReference "Kingfisher" */,
 				50AA00132F88000200AA0013 /* XCRemoteSwiftPackageReference "SwifterSwift" */,
 				50BB00132F88000300BB0013 /* XCRemoteSwiftPackageReference "SnapKit" */,
@@ -902,14 +898,6 @@
 				minimumVersion = 0.1.0;
 			};
 		};
-		50EE00032F87000100EE0003 /* XCRemoteSwiftPackageReference "AlertController" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Lakr233/AlertController.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 3.0.0;
-			};
-		};
 		50FF00032F88000100FF0003 /* XCRemoteSwiftPackageReference "Kingfisher" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/onevcat/Kingfisher.git";
@@ -1002,11 +990,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 50AA00132F88000200AA0013 /* XCRemoteSwiftPackageReference "SwifterSwift" */;
 			productName = SwifterSwift;
-		};
-		50EE00022F87000100EE0002 /* AlertController */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 50EE00032F87000100EE0003 /* XCRemoteSwiftPackageReference "AlertController" */;
-			productName = AlertController;
 		};
 		50FF00022F88000100FF0002 /* Kingfisher */ = {
 			isa = XCSwiftPackageProductDependency;

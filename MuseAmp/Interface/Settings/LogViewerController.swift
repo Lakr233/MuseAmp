@@ -341,6 +341,7 @@ private extension LogViewerController {
             title: String(localized: "Clear Logs"),
             message: String(localized: "This removes all log output from the current file log store."),
             confirmTitle: String(localized: "Clear"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.clearLog()
         }
