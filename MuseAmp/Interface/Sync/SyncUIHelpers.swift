@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import ConfigurableKit
 import UIKit
 
@@ -111,13 +110,11 @@ extension UIViewController {
         message: String,
         onDismiss: @escaping @MainActor () -> Void = {},
     ) {
-        let alert = AlertViewController(title: title, message: .init(message)) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose {
-                    onDismiss()
-                }
-            }
-        }
-        present(alert, animated: true)
+        let alert = ConfirmationAlertPresenter.makeNotice(
+            title: String(localized: title),
+            message: message,
+            onDismiss: onDismiss,
+        )
+        presentOnTop(alert, animated: true)
     }
 }

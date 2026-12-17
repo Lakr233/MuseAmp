@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import ConfigurableKit
 import Kingfisher
 import MuseAmpDatabaseKit
@@ -80,6 +79,7 @@ extension SettingsViewController {
             title: String(localized: "Clear Play History?"),
             message: String(localized: "This removes your play history from this device, and Recently Played sorting goes back to the original order. This cannot be undone."),
             confirmTitle: String(localized: "Clear"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.environment.playHistoryStore.clear()
             PlaybackFeedbackPresenter.presentPlayHistoryCleared()
@@ -172,20 +172,18 @@ extension SettingsViewController {
                 result.removedInvalidFiles.count,
             )
         }
-        let alert = AlertViewController(
-            title: "Rebuild Complete",
-            message: .init(message),
-        ) { [weak self] context in
-            if !result.removedInvalidFiles.isEmpty {
-                context.addAction(title: "View Deleted Files") {
-                    context.dispose {
-                        self?.presentRemovedInvalidFiles(result.removedInvalidFiles)
-                    }
-                }
+        let alert = UIAlertController(
+            title: String(localized: "Rebuild Complete"),
+            message: message,
+            preferredStyle: .alert,
+        )
+        if !result.removedInvalidFiles.isEmpty {
+            alert.addAction(title: String(localized: "View Deleted Files")) { [weak self] in
+                self?.presentRemovedInvalidFiles(result.removedInvalidFiles)
             }
-            context.addAction(title: "OK", attribute: .accent) { context.dispose() }
         }
-        present(alert, animated: true)
+        alert.addAction(title: String(localized: "OK"), isPreferred: true)
+        presentOnTop(alert, animated: true)
     }
 
     func presentRemovedInvalidFiles(_ removedFiles: [RemovedInvalidFile]) {

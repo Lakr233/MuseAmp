@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-@preconcurrency import AlertController
 @_exported import SubsonicClientKit
 #if canImport(CarPlay) && !targetEnvironment(macCatalyst)
     import CarPlay
@@ -38,8 +37,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         _: UIApplication,
         didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil,
     ) -> Bool {
-        AlertControllerConfiguration.alertImage = .avatar
-        AlertControllerConfiguration.accentColor = .accent
         AppEnvironment.bootstrapLogging()
         // No transfer can be running yet, so any scratch directory left by
         // a crash or kill is stale.

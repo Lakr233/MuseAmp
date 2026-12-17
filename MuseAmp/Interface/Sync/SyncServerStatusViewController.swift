@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import ConfigurableKit
 import MuseAmpDatabaseKit
 import SnapKit
@@ -436,26 +435,22 @@ private extension SyncServerStatusViewController {
         guard !skippedItems.isEmpty else {
             return
         }
-        let alert = AlertViewController(
-            title: "Some Songs Skipped",
-            message: .init(String(
+        let alert = UIAlertController(
+            title: String(localized: "Some Songs Skipped"),
+            message: String(
                 format: skippedItems.areAllSourcesUnreadable
                     ? String(localized: "%1$lld of %2$lld songs could not be read and were excluded from this transfer.")
                     : String(localized: "%1$lld of %2$lld songs could not be prepared and were excluded from this transfer."),
                 skippedItems.count,
                 skippedItems.count + session.preparedSongCount,
-            )),
-        ) { [weak self] context in
-            context.addAction(title: "View Skipped Songs") {
-                context.dispose {
-                    self?.presentSkippedSongsList()
-                }
-            }
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
+            ),
+            preferredStyle: .alert,
+        )
+        alert.addAction(title: String(localized: "View Skipped Songs")) { [weak self] in
+            self?.presentSkippedSongsList()
         }
-        present(alert, animated: true)
+        alert.addAction(title: String(localized: "OK"), isPreferred: true)
+        presentOnTop(alert, animated: true)
     }
 
     func presentSkippedSongsList() {

@@ -71,6 +71,7 @@ extension PlaylistViewController {
             title: title,
             message: message,
             confirmTitle: isSingle ? String(localized: "Delete") : String(localized: "Delete Playlists"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.store.deletePlaylists(ids: playlists.map(\.id))
             self?.setEditing(false, animated: true)

@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import MuseAmpDatabaseKit
 import UIKit
 
@@ -158,10 +157,11 @@ final class PlaylistContextMenuProvider {
             return
         }
 
-        let alert = AlertInputViewController(
-            title: "Rename Playlist",
-            message: "Enter a new name for this playlist.",
-            placeholder: "Playlist Name",
+        TextInputAlertPresenter.present(
+            on: viewController,
+            title: String(localized: "Rename Playlist"),
+            message: String(localized: "Enter a new name for this playlist."),
+            placeholder: String(localized: "Playlist Name"),
             text: playlist.name,
         ) { [weak self] name in
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -175,7 +175,6 @@ final class PlaylistContextMenuProvider {
             }
             onDidChange?()
         }
-        viewController.presentOnTop(alert, animated: true)
     }
 
     private func presentDeleteAlert(
@@ -191,6 +190,7 @@ final class PlaylistContextMenuProvider {
             title: String(localized: "Delete Playlist"),
             message: String(localized: "Delete \"\(playlist.name)\"? This cannot be undone."),
             confirmTitle: String(localized: "Delete"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.playlistStore.deletePlaylist(id: playlist.id)
             onDidChange?()
@@ -210,6 +210,7 @@ final class PlaylistContextMenuProvider {
             title: String(localized: "Remove Duplicates"),
             message: String(localized: "Remove \(duplicateCount) duplicate songs from \"\(playlist.name)\"? The first added copy of each song is kept."),
             confirmTitle: String(localized: "Remove"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.playlistStore.removeDuplicateSongs(in: playlist.id)
         }
@@ -228,6 +229,7 @@ final class PlaylistContextMenuProvider {
             title: String(localized: "Clear"),
             message: String(localized: "Remove all songs from \"\(playlist.name)\"? This cannot be undone."),
             confirmTitle: String(localized: "Clear"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.playlistStore.clearSongs(in: playlist.id)
             onDidChange?()

@@ -1,4 +1,3 @@
-import AlertController
 @testable import MuseAmp
 import MuseAmpDatabaseKit
 import Testing
@@ -16,7 +15,8 @@ struct AlbumDeletionTests {
 
             delete.handler(delete, UIView()) { _ in }
 
-            #expect(controller.presentedViewController is AlertViewController)
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            #expect(alert.preferredAction?.style == .destructive)
             let remainingTracks = try environment.libraryDatabase.allTracks()
             #expect(remainingTracks.count == 2)
         }
@@ -30,7 +30,8 @@ struct AlbumDeletionTests {
 
             controller.deleteSelectedTapped()
 
-            #expect(controller.presentedViewController is AlertViewController)
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            #expect(alert.preferredAction?.style == .destructive)
             #expect(controller.isEditing)
             let remainingTracks = try environment.libraryDatabase.allTracks()
             #expect(remainingTracks.count == 2)
