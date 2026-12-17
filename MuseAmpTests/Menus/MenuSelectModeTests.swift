@@ -189,11 +189,14 @@ struct MenuSelectModeTests {
                 return total + Int64(size)
             }
 
+            // A loaded test machine may take longer than the alert waits.
+            host.freedBytesTimeout = .seconds(30)
             #expect(host.performFirstOffered([.deleteFromLibrary], on: .selection(.songs(selected))))
             let alert = try await presentedAlert(on: controller)
             #expect(alert.title == String(localized: "Delete 7 Downloaded Songs?"))
             let size = ByteCountFormatter.string(fromByteCount: expectedBytes, countStyle: .file)
-            #expect(alert.message == String(localized: "This frees \(size). The \(5) selected songs that are not downloaded stay. This cannot be undone."))
+            #expect(alert.message == String(localized: "The \(5) selected songs that are not downloaded stay. This cannot be undone.")
+                + "\n" + String(localized: "This frees \(size)."))
             #expect(alert.preferredAction?.style == .destructive)
 
             await tap(String(localized: "Delete from Library"), in: alert)
@@ -225,6 +228,93 @@ struct MenuSelectModeTests {
                 #expect(FileManager.default.fileExists(atPath: environment.paths.absoluteAudioURL(for: path).path))
             }
             #expect(notifications.count == 0)
+        }
+    }
+
+    // MARK: Server albums and the size line
+
+    /// A server album shows Delete when any of its songs is on this device
+    /// and deletes those only; with none downloaded it has no Delete.
+    @Test
+    func `a server album offers Delete for its downloaded songs only`() {
+        let subject = MenuSubject.album(MenuFixtures.serverAlbum)
+        let partly = MenuFixtures.listFacts(downloaded: ["t1"])
+        let plan = MenuFixtures.plan(subject, at: .albums, facts: partly)
+        #expect(MenuFixtures.item(.deleteFromLibrary, in: plan) != nil, "\(plan.outline)")
+        #expect(MenuAction.songsToDelete(partly, subject) == [MenuFixtures.hello])
+        let alert = MenuAction.deleteConfirmation(partly, subject)
+        #expect(alert.title == String(localized: "Delete 1 Downloaded Song?"))
+        #expect(alert.message == String(localized: "This cannot be undone."))
+
+        let none = MenuFixtures.plan(subject, at: .albums, facts: MenuFixtures.listFacts(downloaded: []))
+        #expect(MenuFixtures.item(.deleteFromLibrary, in: none) == nil, "\(none.outline)")
+
+        // A library album still deletes every row, a missing file too (M5).
+        let library = MenuSubject.album(MenuFixtures.album25)
+        let noFiles = MenuFixtures.listFacts(downloaded: [])
+        #expect(MenuAction.songsToDelete(noFiles, library) == noFiles.songs(of: library))
+        #expect(MenuAction.songsToDelete(noFiles, library).count == 2)
+    }
+
+    /// One builder makes every Delete from Library alert; one that removes
+    /// more than one song adds the space freed once it is measured.
+    @Test
+    func `every Delete from Library alert of more than one song tells the space it frees`() {
+        var facts = MenuFixtures.listFacts()
+        let size = ByteCountFormatter.string(fromByteCount: 312_000_000, countStyle: .file)
+        let line = "\n" + String(localized: "This frees \(size).")
+        let subjects: [MenuSubject] = [
+            .album(MenuFixtures.album25),
+            .album(MenuFixtures.serverAlbum),
+            .selection(.albums([MenuFixtures.album25])),
+            .selection(.songs([MenuFixtures.hello, MenuFixtures.skyfall].map(MenuFixtures.libraryRow))),
+        ]
+        for subject in subjects {
+            #expect(MenuCatalogue.action(.deleteFromLibrary).confirmation?(facts, subject).message.hasSuffix(line) == false)
+        }
+        facts.freedBytes = 312_000_000
+        facts.loaded.insert(.freedBytes)
+        for subject in subjects {
+            let alert = MenuCatalogue.action(.deleteFromLibrary).confirmation?(facts, subject)
+            #expect(alert?.message.hasSuffix(line) == true, "\(subject): \(alert?.message ?? "")")
+            #expect(alert?.confirmTitle == String(localized: "Delete from Library"))
+        }
+        #expect(MenuAction.deleteConfirmation(facts, .album(MenuFixtures.album25)).message
+            == String(localized: "Delete \"25\" and its 2 songs? This cannot be undone.") + line)
+        // One song: no size.
+        let one = MenuAction.deleteConfirmation(facts, .song(MenuFixtures.hello))
+        #expect(one.message == "Delete \"Hello\" from your library? This cannot be undone.")
+    }
+
+    @Test
+    func `the alert waits briefly for the size, and shows without it when the files are slow`() async throws {
+        let controller = UIViewController()
+        let source = FakeMenuFactsSource(quick: MenuFixtures.listFacts())
+        let host = MenuHost(
+            environment: TestLibrarySandbox().makeEnvironment(),
+            viewController: controller,
+            place: MenuPlace(.albums),
+            factsSource: source,
+            performer: RecordingMenuPerformer(),
+        )
+        let subject = MenuSubject.album(MenuFixtures.album25)
+        try await withWindow(showing: controller) { _ in
+            source.fileBytes = 2048
+            #expect(host.performFirstOffered([.deleteFromLibrary], on: subject))
+            let measured = try await presentedAlert(on: controller)
+            let size = ByteCountFormatter.string(fromByteCount: 2048, countStyle: .file)
+            #expect(measured.message?.hasSuffix(String(localized: "This frees \(size).")) == true, "\(measured.message ?? "")")
+            await tap(String(localized: "Cancel"), in: measured)
+            await waitUntil("the alert is gone") { controller.presentedViewController == nil }
+
+            source.fileBytesDelay = .seconds(20)
+            host.freedBytesTimeout = .milliseconds(100)
+            let start = ContinuousClock.now
+            #expect(host.performFirstOffered([.deleteFromLibrary], on: subject))
+            let unmeasured = try await presentedAlert(on: controller)
+            #expect(ContinuousClock.now - start < .seconds(10))
+            #expect(unmeasured.message == String(localized: "Delete \"25\" and its 2 songs? This cannot be undone."))
+            await tap(String(localized: "Cancel"), in: unmeasured)
         }
     }
 

@@ -84,11 +84,11 @@ struct MenuListPlannerTests {
     }
 
     @Test
-    func `a server album has no Export or Delete`() {
+    func `a server album has no Export, and its Delete waits for its downloaded songs`() {
         let plan = MenuFixtures.plan(serverAlbum, at: .search, facts: MenuFixtures.openingFacts(for: serverAlbum))
         #expect(plan.outline == """
         «Skyfall» [Play|Shuffle|Play Next|Add to Queue] [Add to Playlist >|Save as Playlist|Download All Songs ⏳] \
-        [Go to Artist ⏳] [Copy >]
+        [Go to Artist ⏳] [Copy >] [Delete from Library ⏳]
         """)
     }
 

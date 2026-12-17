@@ -27,6 +27,9 @@ final class MenuHost {
     let factsSource: MenuFactsSource
     /// Tests resolve deferred items through their own factory.
     var deferredFactory: MenuRenderer.DeferredFactory = MenuRenderer.uncached
+    /// How long Delete from Library waits for the size of the files it
+    /// removes before it asks without it.
+    var freedBytesTimeout: Duration = .milliseconds(300)
     /// How long a deferred item, or a pick that reads a list's songs,
     /// waits for its facts (the server, for a server album) before it
     /// gives up: the item shows nothing, the pick does nothing.
@@ -580,10 +583,6 @@ final class MenuHost {
         if MenuAction.addsAlbumTracks(id), case let .album(album) = request.subject, album.id.isCatalogID {
             kinds.insert(.serverTracks)
         }
-        // Its alert tells the space Delete frees, read from the files.
-        if MenuAction.measuresFreedBytes(id, request.subject) {
-            kinds.insert(.freedBytes)
-        }
         return kinds
     }
 
@@ -606,11 +605,49 @@ final class MenuHost {
             run(action, invocation)
             return
         }
-        guard let viewController else {
+        guard viewController != nil else {
             AppLog.warning(self, "perform \(item.action.rawValue) skipped: no view controller to confirm on")
             return
         }
-        let confirmation = makeConfirmation(facts, request.subject)
+        // Deleting more than one song tells the space it frees, measured
+        // from the files; a slow read does not hold the alert back.
+        if MenuAction.measuresFreedBytes(item.action, facts, request.subject), !facts.loaded.contains(.freedBytes) {
+            let songs = MenuAction.songsToDelete(facts, request.subject)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                var measured = facts
+                if let bytes = await fileBytes(of: songs, within: freedBytesTimeout) {
+                    measured.freedBytes = bytes
+                    measured.loaded.insert(.freedBytes)
+                }
+                confirm(action, invocation, confirmation: makeConfirmation(measured, request.subject))
+            }
+            return
+        }
+        confirm(action, invocation, confirmation: makeConfirmation(facts, request.subject))
+    }
+
+    /// The files' size, or nil when it is not read within `limit`.
+    private func fileBytes(of songs: [SongRef], within limit: Duration) async -> Int64? {
+        let source = factsSource
+        return await withCheckedContinuation { continuation in
+            let answer = SingleAnswer(continuation)
+            Task { @MainActor in
+                let bytes = await source.fileBytes(of: songs)
+                answer.give(bytes)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                answer.give(nil)
+            }
+        }
+    }
+
+    private func confirm(_ action: MenuAction, _ invocation: MenuInvocation, confirmation: MenuConfirmation) {
+        guard let viewController else {
+            AppLog.warning(self, "perform \(action.id.rawValue) skipped: no view controller to confirm on")
+            return
+        }
         ConfirmationAlertPresenter.present(
             on: viewController,
             title: confirmation.title,
@@ -820,5 +857,21 @@ private final class MenuFactsOnce {
         self.continuation = nil
         continuation.resume(returning: facts)
         return true
+    }
+}
+
+/// Resumes a continuation with the first answer given; later ones are
+/// dropped.
+@MainActor
+private final class SingleAnswer<Value: Sendable> {
+    private var continuation: CheckedContinuation<Value, Never>?
+
+    init(_ continuation: CheckedContinuation<Value, Never>) {
+        self.continuation = continuation
+    }
+
+    func give(_ value: Value) {
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }

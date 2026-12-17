@@ -34,7 +34,7 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
     /// What the server holds of an album, for Download All Songs.
     case serverTracks
     /// The bytes Delete from Library frees, read from the files off the
-    /// main thread when a selection's Delete is picked, for its alert.
+    /// main thread when it is picked, for its alert (`MenuHost.perform`).
     case freedBytes
 
     /// What the facts read when the menu opens cannot know about this
@@ -322,6 +322,15 @@ protocol MenuFactsSource: AnyObject {
     /// An album's, an artist's or a playlist's songs alone, with no
     /// download state: a drop adds them (`MenuHost+Drag`).
     func listSongs(for request: MenuRequest) async -> [SongRef]
+    /// What the songs' files take on disk, read from the files off the main
+    /// thread; nil when it cannot be read.
+    func fileBytes(of songs: [SongRef]) async -> Int64?
+}
+
+extension MenuFactsSource {
+    func fileBytes(of _: [SongRef]) async -> Int64? {
+        nil
+    }
 }
 
 /// The screen behind a page's "…" and its Select mode. It tells what it
@@ -475,10 +484,6 @@ final class LiveMenuFactsSource: MenuFactsSource {
             }
             facts.loaded.insert(.serverTracks)
         }
-        if kinds.contains(.freedBytes) {
-            facts.freedBytes = await fileBytes(of: MenuAction.songsToDelete(facts, subject))
-            facts.loaded.insert(.freedBytes)
-        }
         if kinds.contains(.credits) {
             let resolver = environment.libraryResolver
             if case let .album(album) = subject {
@@ -502,7 +507,7 @@ final class LiveMenuFactsSource: MenuFactsSource {
     /// What the songs' files take on disk, read from the files themselves
     /// on a background thread: the library's paths in one query, then one
     /// size per file. A song without a row or a file adds nothing.
-    func fileBytes(of songs: [SongRef]) async -> Int64 {
+    func fileBytes(of songs: [SongRef]) async -> Int64? {
         let trackIDs = Array(Set(songs.map(\.trackID)))
         guard !trackIDs.isEmpty else {
             return 0
@@ -519,7 +524,7 @@ final class LiveMenuFactsSource: MenuFactsSource {
             }
         } catch {
             AppLog.error(self, "fileBytes failed count=\(trackIDs.count): \(error)")
-            return 0
+            return nil
         }
     }
 

@@ -248,7 +248,14 @@ struct MenuAction {
             return needs
         }
         let songKinds: Set<FactKind> = [.songs, .downloaded]
-        let songsDecide = subject.songsDecideListItems && group == .play
+        // A server album's Delete shows only once its downloaded songs
+        // are known: it deletes those.
+        let deletesServerAlbumSongs: Bool = if id == .deleteFromLibrary, case let .album(album) = subject {
+            album.origin == .catalog
+        } else {
+            false
+        }
+        let songsDecide = subject.songsDecideListItems && group == .play || deletesServerAlbumSongs
         return songsDecide ? needs.union(songKinds) : needs.subtracting(songKinds)
     }
 }

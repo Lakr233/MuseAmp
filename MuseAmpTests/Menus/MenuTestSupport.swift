@@ -368,6 +368,9 @@ final class FakeMenuFactsSource: MenuFactsSource {
     var queueTrackIDs: [String]?
     private(set) var quickReads = 0
     private(set) var asyncLoads: [Set<FactKind>] = []
+    /// What `fileBytes` answers, after `fileBytesDelay`.
+    var fileBytes: Int64?
+    var fileBytesDelay: Duration = .zero
 
     init(quick: MenuFacts = MenuFixtures.facts(), loadedLater: MenuFacts = MenuFacts(loaded: [])) {
         self.quick = quick
@@ -389,6 +392,11 @@ final class FakeMenuFactsSource: MenuFactsSource {
     func facts(_ kinds: Set<FactKind>, for _: MenuRequest) async -> MenuFacts {
         asyncLoads.append(kinds)
         return loadedLater
+    }
+
+    func fileBytes(of _: [SongRef]) async -> Int64? {
+        try? await Task.sleep(for: fileBytesDelay)
+        return fileBytes
     }
 }
 

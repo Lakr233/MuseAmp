@@ -8467,6 +8467,22 @@
         }
       }
     },
+    "The %lld selected songs that are not downloaded stay. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The %lld selected songs that are not downloaded stay. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选的 %lld 首未下载歌曲会保留。此操作不可撤销。"
+          }
+        }
+      }
+    },
     "The Apple TV currently receiving this playlist session." : {
       "localizations" : {
         "en" : {
@@ -8899,6 +8915,22 @@
         }
       }
     },
+    "The selected song that is not downloaded stays. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selected song that is not downloaded stays. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选的 1 首未下载歌曲会保留。此操作不可撤销。"
+          }
+        }
+      }
+    },
     "The sender is ready and waiting for another device to authenticate." : {
       "localizations" : {
         "en" : {
@@ -9299,6 +9331,22 @@
         }
       }
     },
+    "This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作不可撤销。"
+          }
+        }
+      }
+    },
     "This counts how many tracks are ready to be shared on your local network." : {
       "localizations" : {
         "en" : {
@@ -9315,50 +9363,18 @@
         }
       }
     },
-    "This frees %@. The %lld selected songs that are not downloaded stay. This cannot be undone." : {
+    "This frees %@." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This frees %@. The %lld selected songs that are not downloaded stay. This cannot be undone."
+            "value" : "This frees %@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将释放 %1$@。所选的 %2$lld 首未下载歌曲会保留。此操作不可撤销。"
-          }
-        }
-      }
-    },
-    "This frees %@. The selected song that is not downloaded stays. This cannot be undone." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This frees %@. The selected song that is not downloaded stays. This cannot be undone."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将释放 %@。所选的 1 首未下载歌曲会保留。此操作不可撤销。"
-          }
-        }
-      }
-    },
-    "This frees %@. This cannot be undone." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This frees %@. This cannot be undone."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将释放 %@。此操作不可撤销。"
+            "value" : "将释放 %@。"
           }
         }
       }
