@@ -1,4 +1,3 @@
-import AlertController
 import MuseAmpDatabaseKit
 import UIKit
 import UniformTypeIdentifiers
@@ -124,26 +123,22 @@ private extension PlaylistTransferCoordinator {
             return
         }
 
-        let alert = AlertViewController(
-            title: "Import Playlist",
-            message: "Import \"\(playlistName)\" with \(entries.count) songs as a new playlist, or merge the songs into an existing playlist.",
-        ) { [weak self] context in
-            context.addAction(title: "Cancel") { context.dispose() }
-            context.addAction(title: "Merge into Existing…") {
-                context.dispose {
-                    self?.presentMergeTargetPicker(entries: entries, missingSongs: missingSongs)
-                }
-            }
-            context.addAction(title: "Import as New", attribute: .accent) {
-                context.dispose {
-                    self?.importAsNewPlaylist(
-                        playlistName: playlistName,
-                        coverImageData: coverImageData,
-                        entries: entries,
-                        missingSongs: missingSongs,
-                    )
-                }
-            }
+        let alert = UIAlertController(
+            title: String(localized: "Import Playlist"),
+            message: String(localized: "Import \"\(playlistName)\" with \(entries.count) songs as a new playlist, or merge the songs into an existing playlist."),
+            preferredStyle: .alert,
+        )
+        alert.addAction(title: String(localized: "Cancel"), style: .cancel)
+        alert.addAction(title: String(localized: "Merge into Existing…")) { [weak self] in
+            self?.presentMergeTargetPicker(entries: entries, missingSongs: missingSongs)
+        }
+        alert.addAction(title: String(localized: "Import as New"), isPreferred: true) { [weak self] in
+            self?.importAsNewPlaylist(
+                playlistName: playlistName,
+                coverImageData: coverImageData,
+                entries: entries,
+                missingSongs: missingSongs,
+            )
         }
         viewController.presentOnTop(alert, animated: true)
     }

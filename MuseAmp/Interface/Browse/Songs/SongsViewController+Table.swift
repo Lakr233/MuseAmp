@@ -33,6 +33,7 @@ extension SongsViewController {
             title: String(localized: "Delete Song"),
             message: String(localized: "Delete \"\(track.title)\" from your saved songs? This cannot be undone."),
             confirmTitle: String(localized: "Delete Song"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             guard let self else { return }
             environment.libraryDatabase.removeTrack(trackID: track.trackID)

@@ -146,6 +146,7 @@ final class SkippedSongsViewController: UIViewController {
                 selectedTrackIDs.count,
             ),
             confirmTitle: String(localized: "Remove"),
+            confirmStyle: .destructive,
         ) { [weak self] in
             self?.removeTracks(selectedTrackIDs, using: libraryDatabase)
         }

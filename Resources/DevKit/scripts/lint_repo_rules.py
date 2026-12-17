@@ -1525,78 +1525,44 @@ def rule_additional_licenses_single_source(ctx: RepoContext) -> list[Violation]:
     return violations
 
 
-def rule_no_uialertcontroller_ios(ctx: RepoContext) -> list[Violation]:
+ALERT_HELPER_PATH = "MuseAmp/Extension/Extension+UIAlertController.swift"
+
+
+def rule_alert_actions_through_helper(ctx: RepoContext) -> list[Violation]:
     return check_regex_on_swift(
         ctx,
-        "no-uialertcontroller-ios",
+        "alert-actions-through-helper",
         ctx.swift_files("MuseAmp"),
-        re.compile(r"\bUIAlertController\b"),
-        "Use AlertController instead of UIAlertController in MuseAmp/ (allowed in MuseAmpTV/).",
+        re.compile(r"\bUIAlertAction\s*\("),
+        "Add alert actions with `addAction(title:style:isPreferred:handler:)` from "
+        "Extension+UIAlertController.swift, so handlers run after the alert is gone.",
+        exempt=frozenset({ALERT_HELPER_PATH}),
     )
 
 
-def rule_alert_accent_action(ctx: RepoContext) -> list[Violation]:
-    alert_re = re.compile(r"\bAlertViewController\s*\(")
-    add_action_re = re.compile(r"\.addAction\s*\(")
-    accent_re = re.compile(r"\battribute\s*:\s*\.accent\b")
-    confirm_attr_re = re.compile(r"\battribute\s*:\s*confirmAttribute\b")
-    presenter_path = "MuseAmp/Interface/Common/Presenters/ConfirmationAlertPresenter.swift"
-
+def rule_alert_preferred_action(ctx: RepoContext) -> list[Violation]:
+    alert_re = re.compile(r"\bUIAlertController\s*\(")
+    preferred_re = re.compile(r"\bisPreferred\s*:\s*true\b|\.preferredAction\s*=")
     violations: list[Violation] = []
     for rel_path in ctx.swift_files("MuseAmp"):
+        if rel_path == ALERT_HELPER_PATH:
+            continue
         st = ctx.swift(rel_path)
-        for m in alert_re.finditer(st.code_only):
-            open_p = st.code_only.find("(", m.start())
-            close_p = find_matching(st.code_only, open_p, "(", ")")
-            if close_p == -1:
-                continue
-            brace_pos = skip_ws(st.code_only, close_p + 1)
-            if brace_pos >= len(st.code_only) or st.code_only[brace_pos] != "{":
-                continue
-            brace_end = find_matching(st.code_only, brace_pos, "{", "}")
-            if brace_end == -1:
-                continue
-
-            actions: list[bool] = []
-            cursor = brace_pos + 1
-            while cursor < brace_end:
-                am = add_action_re.search(st.code_only, cursor, brace_end)
-                if not am:
-                    break
-                a_open = st.code_only.find("(", am.start())
-                a_close = find_matching(st.code_only, a_open, "(", ")")
-                if a_close == -1 or a_close > brace_end:
-                    break
-                args = st.code_only[a_open : a_close + 1]
-                has_accent = bool(accent_re.search(args)) or (
-                    rel_path == presenter_path and bool(confirm_attr_re.search(args))
-                )
-                actions.append(has_accent)
-                cursor = a_close + 1
-
-            if not actions:
-                continue
-            accent_indices = [idx for idx, flag in enumerate(actions) if flag]
-            line_no = st.line_of(m.start())
-            if len(actions) == 1 and accent_indices != [0]:
-                violations.append(
-                    Violation(
-                        "alert-accent-action",
-                        rel_path,
-                        line_no,
-                        "Single-button AlertViewController action must use `attribute: .accent`.",
-                    )
-                )
-            elif len(actions) >= 2 and accent_indices != [len(actions) - 1]:
-                violations.append(
-                    Violation(
-                        "alert-accent-action",
-                        rel_path,
-                        line_no,
-                        "Multi-button AlertViewController must mark only the final (rightmost) "
-                        "action with `attribute: .accent`.",
-                    )
-                )
+        alerts = list(alert_re.finditer(st.code_only))
+        if not alerts:
+            continue
+        preferred = list(preferred_re.finditer(st.code_only))
+        if len(preferred) >= len(alerts):
+            continue
+        violations.append(
+            Violation(
+                "alert-preferred-action",
+                rel_path,
+                st.line_of(alerts[len(preferred)].start()),
+                "Every UIAlertController needs a preferred action (`isPreferred: true`): "
+                "the main action, or the only one.",
+            )
+        )
     return violations
 
 
@@ -2274,8 +2240,8 @@ RULES: tuple[tuple[str, Callable[[RepoContext], list[Violation]]], ...] = (
     ("xcstrings-parity", rule_xcstrings_parity),
     ("no-unlocalized-ui-string", rule_no_unlocalized_ui_string),
     ("additional-licenses-single-source", rule_additional_licenses_single_source),
-    ("no-uialertcontroller-ios", rule_no_uialertcontroller_ios),
-    ("alert-accent-action", rule_alert_accent_action),
+    ("alert-actions-through-helper", rule_alert_actions_through_helper),
+    ("alert-preferred-action", rule_alert_preferred_action),
     ("haptic-generator-stored", rule_haptic_generator_stored),
     ("table-cell-inherits-tablebasecell", rule_table_cell_inherits_tablebasecell),
     ("no-new-manual-datasource", rule_no_new_manual_datasource),
@@ -2610,12 +2576,13 @@ def run_self_test() -> int:
     check("licenses-ok", "additional-licenses-single-source", {"Resources/AdditionalLicenses/Foo/LICENSE": ""}, False)
     check("licenses-dup", "additional-licenses-single-source", {"Resources/AdditionalLicenses/Foo/LICENSE": "", "Resources/AdditionalLicenses/Foo/COPYING": ""}, True)
 
-    check("uialert-ios-bad", "no-uialertcontroller-ios", {"MuseAmp/A.swift": "let a = UIAlertController()\n"}, True)
-    check("uialert-tv-ok", "no-uialertcontroller-ios", {"MuseAmpTV/A.swift": "let a = UIAlertController()\n"}, False)
+    check("alert-action-raw-bad", "alert-actions-through-helper", {"MuseAmp/A.swift": 'alert.addAction(UIAlertAction(title: t, style: .default))\n'}, True)
+    check("alert-action-helper-ok", "alert-actions-through-helper", {"MuseAmp/Extension/Extension+UIAlertController.swift": "let a = UIAlertAction(title: t, style: .default)\n"}, False)
+    check("alert-action-tv-ok", "alert-actions-through-helper", {"MuseAmpTV/A.swift": "let a = UIAlertAction(title: t, style: .default)\n"}, False)
 
-    check("alert-accent-single-ok", "alert-accent-action", {"MuseAmp/A.swift": 'AlertViewController(title: "T") { $0.addAction(title: "OK", attribute: .accent) {} }\n'}, False)
-    check("alert-accent-single-bad", "alert-accent-action", {"MuseAmp/A.swift": 'AlertViewController(title: "T") { $0.addAction(title: "OK") {} }\n'}, True)
-    check("alert-accent-multi-bad", "alert-accent-action", {"MuseAmp/A.swift": 'AlertViewController(title: "T") { $0.addAction(title: "OK", attribute: .accent) {}; $0.addAction(title: "Cancel") {} }\n'}, True)
+    check("alert-preferred-ok", "alert-preferred-action", {"MuseAmp/A.swift": 'let a = UIAlertController(title: t, message: m, preferredStyle: .alert)\na.addAction(title: ok, isPreferred: true)\n'}, False)
+    check("alert-preferred-missing-bad", "alert-preferred-action", {"MuseAmp/A.swift": 'let a = UIAlertController(title: t, message: m, preferredStyle: .alert)\na.addAction(title: ok)\n'}, True)
+    check("alert-preferred-tv-ok", "alert-preferred-action", {"MuseAmpTV/A.swift": 'let a = UIAlertController(title: t, message: m, preferredStyle: .alert)\n'}, False)
 
     check("haptic-stored-ok", "haptic-generator-stored", {"MuseAmp/A.swift": "class C { let g = UIImpactFeedbackGenerator(style: .light) }\n"}, False)
     check("haptic-func-bad", "haptic-generator-stored", {"MuseAmp/A.swift": "class C { func tap() { _ = UIImpactFeedbackGenerator(style: .light) } }\n"}, True)

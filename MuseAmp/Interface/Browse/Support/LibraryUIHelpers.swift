@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import Combine
 import ConfigurableKit
 import MuseAmpDatabaseKit
@@ -46,10 +45,11 @@ enum CreatePlaylistAlertPresenter {
         entries: [PlaylistEntry] = [],
         onCreated: @escaping @MainActor (Playlist) -> Void = { _ in },
     ) {
-        let alert = AlertInputViewController(
-            title: "New Playlist",
-            message: "Enter a name for your playlist.",
-            placeholder: "Playlist Name",
+        TextInputAlertPresenter.present(
+            on: viewController,
+            title: String(localized: "New Playlist"),
+            message: String(localized: "Enter a name for your playlist."),
+            placeholder: String(localized: "Playlist Name"),
             text: initialName,
         ) { name in
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,7 +63,6 @@ enum CreatePlaylistAlertPresenter {
             }
             onCreated(playlist)
         }
-        viewController.presentOnTop(alert, animated: true)
     }
 }
 

@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import MuseAmpDatabaseKit
 import UIKit
 
@@ -70,11 +69,11 @@ final class AddToPlaylistMenuProvider {
         guard let viewController else {
             return
         }
-        let alert = AlertInputViewController(
-            title: "New Playlist",
-            message: "Enter a name for your playlist.",
-            placeholder: "Playlist Name",
-            text: "",
+        TextInputAlertPresenter.present(
+            on: viewController,
+            title: String(localized: "New Playlist"),
+            message: String(localized: "Enter a name for your playlist."),
+            placeholder: String(localized: "Playlist Name"),
         ) { [weak self] name in
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
@@ -87,6 +86,5 @@ final class AddToPlaylistMenuProvider {
                 AppLog.error(self ?? AddToPlaylistMenuProvider.self, "presentCreatePlaylistAlert createPlaylist returned nil")
             }
         }
-        viewController.presentOnTop(alert, animated: true)
     }
 }

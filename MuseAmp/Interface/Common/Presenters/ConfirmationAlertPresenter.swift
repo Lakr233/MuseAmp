@@ -5,7 +5,6 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
-import AlertController
 import UIKit
 
 enum ConfirmationAlertPresenter {
@@ -14,22 +13,18 @@ enum ConfirmationAlertPresenter {
         title: String,
         message: String,
         confirmTitle: String,
-        confirmAttribute: ActionContext.Action.Attribute = .accent,
-        onCancel: @escaping () -> Void = {},
-        onConfirm: @escaping () -> Void,
+        confirmStyle: UIAlertAction.Style = .default,
+        onCancel: @escaping @MainActor () -> Void = {},
+        onConfirm: @escaping @MainActor () -> Void,
     ) {
-        let alert = AlertViewController(title: .init(title), message: .init(message)) { context in
-            context.addAction(title: "Cancel") {
-                context.dispose {
-                    onCancel()
-                }
-            }
-            context.addAction(title: .init(confirmTitle), attribute: confirmAttribute) {
-                context.dispose {
-                    onConfirm()
-                }
-            }
-        }
+        let alert = makeConfirmation(
+            title: title,
+            message: message,
+            confirmTitle: confirmTitle,
+            confirmStyle: confirmStyle,
+            onCancel: onCancel,
+            onConfirm: onConfirm,
+        )
         viewController.presentOnTop(alert, animated: true)
     }
 
@@ -37,12 +32,35 @@ enum ConfirmationAlertPresenter {
         on viewController: UIViewController,
         title: String,
         message: String,
+        onDismiss: @escaping @MainActor () -> Void = {},
     ) {
-        let alert = AlertViewController(title: .init(title), message: .init(message)) { context in
-            context.addAction(title: "OK", attribute: .accent) {
-                context.dispose()
-            }
-        }
+        let alert = makeNotice(title: title, message: message, onDismiss: onDismiss)
         viewController.presentOnTop(alert, animated: true)
+    }
+
+    /// Cancel, then the confirming action, which is the preferred one.
+    static func makeConfirmation(
+        title: String,
+        message: String,
+        confirmTitle: String,
+        confirmStyle: UIAlertAction.Style = .default,
+        onCancel: @escaping @MainActor () -> Void = {},
+        onConfirm: @escaping @MainActor () -> Void,
+    ) -> UIAlertController {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(title: String(localized: "Cancel"), style: .cancel, handler: onCancel)
+        alert.addAction(title: confirmTitle, style: confirmStyle, isPreferred: true, handler: onConfirm)
+        return alert
+    }
+
+    /// A single OK, which is the preferred action.
+    static func makeNotice(
+        title: String,
+        message: String,
+        onDismiss: @escaping @MainActor () -> Void = {},
+    ) -> UIAlertController {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(title: String(localized: "OK"), isPreferred: true, handler: onDismiss)
+        return alert
     }
 }
