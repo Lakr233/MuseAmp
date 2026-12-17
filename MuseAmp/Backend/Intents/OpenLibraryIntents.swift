@@ -8,8 +8,10 @@
 import AppIntents
 
 // What a tap on a Spotlight result runs: the system picks the OpenIntent
-// whose target is the result's entity type. Each is a Shortcuts action
-// too. OpenIntent opens the app; iOS 26 asks for `supportedModes`.
+// whose target is the result's entity type, and the Open App Shortcuts
+// (MuseAmpShortcuts) are the only ones whose phrases name playlists,
+// albums and artists. Each is a Shortcuts action too. OpenIntent opens
+// the app; iOS 26 asks for `supportedModes`.
 
 /// Opens a playlist's page.
 @available(iOS 17.0, *)
@@ -31,9 +33,18 @@ struct OpenPlaylistIntent: OpenIntent {
 
     init() {}
 
+    init(target: PlaylistEntity) {
+        self.target = target
+    }
+
+    /// The page it opens.
+    var route: IntentRoute {
+        .playlist(target.id)
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppDelegate.intentRoutes.open(.playlist(target.id))
+        AppDelegate.intentRoutes.open(route)
         return .result()
     }
 }
@@ -58,9 +69,18 @@ struct OpenAlbumIntent: OpenIntent {
 
     init() {}
 
+    init(target: AlbumEntity) {
+        self.target = target
+    }
+
+    /// The page it opens.
+    var route: IntentRoute {
+        .album(id: target.id, title: target.title, artistName: target.artistName)
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppDelegate.intentRoutes.open(.album(id: target.id, title: target.title, artistName: target.artistName))
+        AppDelegate.intentRoutes.open(route)
         return .result()
     }
 }
@@ -85,9 +105,18 @@ struct OpenArtistIntent: OpenIntent {
 
     init() {}
 
+    init(target: ArtistEntity) {
+        self.target = target
+    }
+
+    /// The page it opens.
+    var route: IntentRoute {
+        .artist(key: target.id, name: target.name)
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppDelegate.intentRoutes.open(.artist(key: target.id, name: target.name))
+        AppDelegate.intentRoutes.open(route)
         return .result()
     }
 }
