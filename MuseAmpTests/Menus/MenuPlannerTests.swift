@@ -35,6 +35,16 @@ struct MenuPlannerTests {
             facts: MenuFixtures.facts(credits: [MenuFixtures.adele, MenuFixtures.ed]),
         )
         #expect(two.outline(expandingSubmenus: true).contains("Go to Artist >{[Adele|Ed Sheeran]}"))
+
+        // The main artist is the plain choice; a playlist never is.
+        let submenus = two.sections.joined().compactMap { node -> MenuPlanSubmenu? in
+            guard case let .submenu(submenu) = node else {
+                return nil
+            }
+            return submenu
+        }
+        #expect(submenus.first { $0.action == .goToArtist }?.firstPickIsDefault == true)
+        #expect(submenus.first { $0.action == .addToPlaylist }?.firstPickIsDefault == false)
     }
 
     @Test

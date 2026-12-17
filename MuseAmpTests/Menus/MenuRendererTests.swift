@@ -149,10 +149,13 @@ struct MenuRendererTests {
             perform: { recorder.performed.append($0.action) },
             resolvePending: { actions in
                 recorder.resolved.append(actions)
-                return [.submenu(MenuPlanSubmenu(action: .goToArtist, title: "Go to Artist", symbol: "person", sections: [
-                    [Self.item(.goToArtist, "Adele")],
-                    [Self.item(.goToArtist, "Sia")],
-                ]))]
+                return [.submenu(MenuPlanSubmenu(
+                    action: .goToArtist,
+                    title: "Go to Artist",
+                    symbol: "person",
+                    sections: [[Self.item(.goToArtist, "Adele")], [Self.item(.goToArtist, "Sia")]],
+                    firstPickIsDefault: true,
+                ))]
             },
         )
         let plan = MenuPlan(header: "Hello", sections: [
@@ -180,12 +183,55 @@ struct MenuRendererTests {
         _ = actions[1].actionHandler?(actions[1])
         #expect(recorder.performed == [.play, .addToPlaylist])
 
-        // A pending item loads its facts when chosen and runs the first
-        // pick: the main artist.
+        // A pending item loads its facts when chosen. Go to Artist marks its
+        // first pick, the main artist, as the plain choice, so it runs.
         _ = actions[3].actionHandler?(actions[3])
         await waitUntil("Go to Artist ran") { recorder.performed.count == 3 }
         #expect(recorder.resolved == [[.goToArtist]])
         #expect(recorder.performed == [.play, .addToPlaylist, .goToArtist])
+    }
+
+    /// review-p3 H1: a waiting item that turns into a list of choices must
+    /// not run whichever comes first.
+    @Test
+    func `a waiting VoiceOver action runs one item, never the first of a list of choices`() async {
+        let recorder = DeferredRecorder()
+        let playlists = MenuPlanSubmenu(
+            action: .addToPlaylist,
+            title: "Add to Playlist",
+            symbol: "text.badge.plus",
+            sections: [[Self.item(.addToPlaylist, "Liked Songs"), Self.item(.addToPlaylist, "Mix")]],
+        )
+        recorder.resolution = [.submenu(playlists)]
+        let renderer = MenuRenderer(
+            perform: { recorder.performed.append($0.action) },
+            resolvePending: { actions in
+                recorder.resolved.append(actions)
+                return recorder.resolution
+            },
+        )
+        let plan = MenuPlan(header: nil, sections: [[.pending(.addToPlaylist, title: "Add to Playlist")]])
+
+        let waiting = renderer.accessibilityActions(for: plan)
+        #expect(waiting.map(\.name) == ["Add to Playlist"])
+        _ = waiting[0].actionHandler?(waiting[0])
+        await waitUntil("Add to Playlist resolved") { recorder.resolved.count == 1 }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(recorder.performed.isEmpty)
+
+        // One action, or a disabled one.
+        recorder.resolution = [.item(Self.item(.play, "Play"))]
+        let single = renderer.accessibilityActions(for: plan)
+        _ = single[0].actionHandler?(single[0])
+        await waitUntil("Play ran") { recorder.performed == [.play] }
+
+        #expect(MenuRenderer.runnableAlone(.item(Self.item(.play, "Play", disabled: true)))?.isDisabled == true)
+        #expect(MenuRenderer.runnableAlone(.submenu(playlists)) == nil)
+        var artists = playlists
+        artists.firstPickIsDefault = true
+        #expect(MenuRenderer.runnableAlone(.submenu(artists))?.title == "Liked Songs")
+        #expect(MenuRenderer.runnableAlone(.pending(.goToArtist, title: "Go to Artist")) == nil)
+        #expect(MenuRenderer.runnableAlone(nil) == nil)
     }
 }
 
@@ -197,4 +243,5 @@ private final class DeferredRecorder {
     var titles: [String] = []
     var performed: [MenuActionID] = []
     var swipeResults: [Bool] = []
+    var resolution: [MenuPlanNode] = []
 }

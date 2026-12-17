@@ -28,6 +28,11 @@ nonisolated struct MenuPlanSubmenu: Hashable, Sendable {
     var title: String
     var symbol: String
     var sections: [[MenuPlanItem]]
+    /// The first pick is the plain choice, so it may run without the
+    /// others being shown: Go to Artist opens the main artist. Only
+    /// actions that collapse a single choice set it; a VoiceOver action
+    /// that waited for its facts runs nothing else.
+    var firstPickIsDefault = false
 }
 
 nonisolated enum MenuPlanNode: Hashable, Sendable {
@@ -209,7 +214,13 @@ enum MenuPlanner {
             only.subtitle = nil
             return .item(only)
         }
-        return .submenu(MenuPlanSubmenu(action: id, title: item.title, symbol: item.symbol, sections: sections))
+        return .submenu(MenuPlanSubmenu(
+            action: id,
+            title: item.title,
+            symbol: item.symbol,
+            sections: sections,
+            firstPickIsDefault: action.collapsesSingleChoice,
+        ))
     }
 
     private static func choiceItem(for choice: MenuChoice, in parent: MenuPlanItem) -> MenuPlanItem {

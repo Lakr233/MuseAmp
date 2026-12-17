@@ -151,7 +151,9 @@ struct MenuRenderer {
     /// The menu as VoiceOver actions, in its order. A submenu gives one
     /// action per pick, named after both ("Add to Playlist: Mix"). An item
     /// waiting for an async fact (Go to Artist) loads it when chosen and
-    /// runs the first pick, the main artist.
+    /// runs what it turns into only when that is a single action, or a
+    /// submenu whose first pick is the plain choice (the main artist).
+    /// Any other submenu runs nothing: its picks were never offered.
     func accessibilityActions(for plan: MenuPlan) -> [UIAccessibilityCustomAction] {
         plan.sections.flatMap(\.self).flatMap { node -> [UIAccessibilityCustomAction] in
             switch node {
@@ -186,16 +188,25 @@ struct MenuRenderer {
         return UIAccessibilityCustomAction(name: name) { _ in
             Task { @MainActor in
                 let nodes = await renderer.resolvePending([id])
-                let first: MenuPlanItem? = switch nodes.first {
-                case let .item(item): item
-                case let .submenu(submenu): submenu.sections.flatMap(\.self).first
-                case .pending, nil: nil
-                }
-                if let first, !first.isDisabled {
-                    renderer.perform(first)
+                if let item = Self.runnableAlone(nodes.first), !item.isDisabled {
+                    renderer.perform(item)
                 }
             }
             return true
+        }
+    }
+
+    /// What a waiting VoiceOver action may run by itself: a single item,
+    /// or the first pick of a submenu that marks it as the plain choice.
+    /// Never a pick of a list of choices, such as a playlist to add to.
+    static func runnableAlone(_ node: MenuPlanNode?) -> MenuPlanItem? {
+        switch node {
+        case let .item(item):
+            item
+        case let .submenu(submenu) where submenu.firstPickIsDefault:
+            submenu.sections.flatMap(\.self).first
+        case .submenu, .pending, nil:
+            nil
         }
     }
 }
