@@ -34,7 +34,14 @@ extension MenuCatalogue {
                 }
                 return MenuAction.songList(facts, request)
             },
-            perform: { await $0.performer.playNext($0.songs) },
+            perform: { invocation in
+                // A queue row is the queue's own song, with its file.
+                if let index = invocation.subject.queueIndex {
+                    await invocation.performer.playQueueItemNext(at: index)
+                } else {
+                    await invocation.performer.playNext(invocation.songs)
+                }
+            },
         ),
         MenuAction(
             id: .addToQueue,

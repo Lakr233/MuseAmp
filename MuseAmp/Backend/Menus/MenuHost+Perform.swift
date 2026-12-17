@@ -15,7 +15,10 @@ import UIKit
 extension MenuHost: MenuPerforming {
     /// What the queue remembers as the source of a play started here.
     var playbackSource: PlaybackSource {
-        switch place.screen {
+        if let playbackSourceProvider {
+            return playbackSourceProvider()
+        }
+        return switch place.screen {
         case let .album(id): .album(id: id)
         case let .playlist(id): .playlist(id)
         case .search: .search(query: nil)
@@ -26,6 +29,9 @@ extension MenuHost: MenuPerforming {
 
     // MARK: Play
 
+    /// One song plays within the list on screen; the list keeps only its
+    /// downloaded songs (lists play what they have, UI 7.2). A song
+    /// without a file asks to download instead (decision 1).
     func play(_ songs: [SongRef], context: [SongRef]) async {
         let controller = environment.playbackController
         if songs.count == 1, let song = songs.first {
@@ -33,8 +39,8 @@ extension MenuHost: MenuPerforming {
                 askToDownload(song)
                 return
             }
-            let track = playbackTrack(for: song)
-            let queue = context.map(playbackTrack(for:))
+            let queue = playableTracks(for: context.isEmpty ? [song] : context)
+            let track = queue.first { $0.id == song.trackID } ?? playbackTrack(for: song)
             if await controller.play(track: track, in: queue, source: playbackSource) {
                 PlaybackFeedbackPresenter.presentPlaySuccess(tracks: [track], startIndex: 0)
             } else {
@@ -42,7 +48,11 @@ extension MenuHost: MenuPerforming {
             }
             return
         }
-        let tracks = songs.map(playbackTrack(for:))
+        let tracks = playableTracks(for: songs)
+        guard !tracks.isEmpty else {
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Play"))
+            return
+        }
         if await controller.play(tracks: tracks, source: playbackSource) {
             PlaybackFeedbackPresenter.presentPlaySuccess(tracks: tracks, startIndex: 0)
         } else {
@@ -55,10 +65,11 @@ extension MenuHost: MenuPerforming {
             askToDownload(line.song)
             return
         }
+        let queue = playableTracks(for: context.isEmpty ? [line.song] : context)
         let didStart = await environment.playbackController.play(
-            playbackTrack(for: line.song),
+            queue.first { $0.id == line.song.trackID } ?? playbackTrack(for: line.song),
             at: line.time ?? 0,
-            queueIfIdle: context.map(playbackTrack(for:)),
+            queueIfIdle: queue,
             source: playbackSource,
         )
         if !didStart {
@@ -71,7 +82,11 @@ extension MenuHost: MenuPerforming {
             askToDownload(song)
             return
         }
-        let tracks = songs.map(playbackTrack(for:))
+        let tracks = playableTracks(for: songs)
+        guard !tracks.isEmpty else {
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Play Next"))
+            return
+        }
         let result = await environment.playbackController.playNext(tracks)
         PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: tracks)
     }
@@ -81,13 +96,30 @@ extension MenuHost: MenuPerforming {
             askToDownload(song)
             return
         }
-        let tracks = songs.map(playbackTrack(for:))
+        let tracks = playableTracks(for: songs)
+        guard !tracks.isEmpty else {
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Add to Queue"))
+            return
+        }
         let count = await environment.playbackController.addToQueue(tracks)
         PlaybackFeedbackPresenter.presentAddToQueueSuccess(count: count, tracks: tracks)
     }
 
     func playQueue(from index: Int) {
         environment.playbackController.skipToQueueTrack(at: index)
+    }
+
+    /// The song at that row now, as the queue holds it.
+    func playQueueItemNext(at index: Int) async {
+        let controller = environment.playbackController
+        let queue = controller.latestSnapshot.queue
+        guard queue.indices.contains(index) else {
+            AppLog.warning(self, "playQueueItemNext skipped: index \(index) out of \(queue.count)")
+            return
+        }
+        let track = queue[index]
+        let result = await controller.playNext([track])
+        PlaybackFeedbackPresenter.presentPlayNextResult(result, tracks: [track])
     }
 
     func restartCurrentSong() {
@@ -104,10 +136,28 @@ extension MenuHost: MenuPerforming {
 
     // MARK: Library
 
+    /// Adds the songs, even to a playlist that holds them already (owner's
+    /// call: duplicates are allowed). Liked Songs is the exception: picking
+    /// it likes the songs not liked yet, so a song is never liked twice.
     func addToPlaylist(_ songs: [SongRef], playlistID: UUID) {
-        _ = environment.playlistStore.addSongs(songs.map(\.playlistEntry), to: playlistID)
+        let store = environment.playlistStore
+        guard !songs.isEmpty, let playlist = store.playlist(for: playlistID) else {
+            AppLog.warning(self, "addToPlaylist skipped: playlist gone id=\(playlistID.uuidString)")
+            PlaylistFeedbackPresenter.presentFailure()
+            return
+        }
+        if playlist.isLikedSongsPlaylist {
+            for song in songs where !store.isLiked(trackID: song.trackID) {
+                environment.playbackController.toggleLiked(song)
+            }
+        } else {
+            store.addSongs(songs.map(\.playlistEntry), to: playlistID)
+        }
+        PlaylistFeedbackPresenter.presentAdded(songs, to: playlist.name)
     }
 
+    /// Asks for a name, then creates the playlist with the songs in one
+    /// write (B15).
     func addToNewPlaylist(_ songs: [SongRef]) {
         guard let viewController else {
             return
@@ -116,12 +166,22 @@ extension MenuHost: MenuPerforming {
             on: viewController,
             store: environment.playlistStore,
             entries: songs.map(\.playlistEntry),
-        )
+        ) { playlist in
+            PlaylistFeedbackPresenter.presentAdded(songs, to: playlist.name)
+        }
     }
 
-    func download(_ song: SongRef) {
-        guard let albumID = song.albumID else {
+    /// Downloads come by album. A song stored without its album (an older
+    /// playlist row) asks the server for it first.
+    func download(_ song: SongRef) async {
+        var albumID = song.albumID.flatMap { $0.isKnownAlbumID ? $0 : nil }
+        if albumID == nil {
+            albumID = try? await environment.apiClient.song(id: song.trackID)?
+                .relationships?.albums?.data.first?.id.nilIfEmpty
+        }
+        guard let albumID else {
             AppLog.warning(self, "download skipped: no album ID trackID=\(song.trackID)")
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Download"))
             return
         }
         let request = song.playlistEntry.downloadRequest(albumID: albumID, apiBaseURL: environment.apiClient.baseURL)
@@ -143,11 +203,19 @@ extension MenuHost: MenuPerforming {
     // MARK: Go to
 
     func goToAlbum(_ song: SongRef) {
-        navigator.open(.album(song.albumReference))
+        open(.album(song.albumReference))
     }
 
     func goToArtist(_ artist: ArtistReference) {
-        navigator.open(.artist(artist))
+        open(.artist(artist))
+    }
+
+    private func open(_ destination: LibraryNavigator.Destination) {
+        if let onOpen {
+            onOpen(destination)
+        } else {
+            navigator.open(destination)
+        }
     }
 
     func showLyrics() {
@@ -215,6 +283,7 @@ extension MenuHost: MenuPerforming {
         guard !trackIDs.isEmpty else {
             return
         }
+        onDeleteFromLibrary?(songs)
         environment.libraryDatabase.removeTracks(trackIDs: trackIDs)
         environment.playbackController.removeTracksFromQueue(trackIDs: Set(trackIDs))
         onLibraryChange?()
@@ -226,16 +295,32 @@ extension MenuHost: MenuPerforming {
 extension MenuHost {
     /// Whether the song has a file on this device, read now.
     func hasLocalFile(_ song: SongRef) -> Bool {
-        guard let record = environment.libraryDatabase.trackOrNil(byID: song.trackID) else {
-            return false
-        }
-        let fileURL = environment.paths.absoluteAudioURL(for: record.relativePath)
-        return FileManager.default.fileExists(atPath: fileURL.path)
+        environment.downloadStore.isDownloaded(trackID: song.trackID)
     }
 
-    /// The queue finds each song's file by its ID, in one read for the
-    /// whole list.
-    func playbackTrack(for song: SongRef) -> PlaybackTrack {
+    /// The songs of the library among these, in order, each with its file:
+    /// one query for the whole list. Songs not downloaded are left out, so
+    /// a list plays what it has.
+    func playableTracks(for songs: [SongRef]) -> [PlaybackTrack] {
+        guard !songs.isEmpty else {
+            return []
+        }
+        let relativePaths: [String: String]
+        do {
+            relativePaths = try environment.libraryDatabase.relativePaths(forTrackIDs: songs.map(\.trackID))
+        } catch {
+            AppLog.error(self, "playableTracks failed count=\(songs.count): \(error)")
+            return []
+        }
+        return songs.compactMap { song in
+            relativePaths[song.trackID].map { path in
+                playbackTrack(for: song, localFileURL: environment.paths.absoluteAudioURL(for: path))
+            }
+        }
+    }
+
+    /// The queue finds a song's file by its ID when `localFileURL` is nil.
+    func playbackTrack(for song: SongRef, localFileURL: URL? = nil) -> PlaybackTrack {
         PlaybackTrack(
             id: song.trackID,
             title: song.title,
@@ -244,6 +329,7 @@ extension MenuHost {
             albumID: song.albumID,
             artworkURL: environment.paths.cachedArtworkURL(for: song.trackID),
             durationInSeconds: song.durationMillis.map { TimeInterval($0) / 1000 },
+            localFileURL: localFileURL,
         )
     }
 
@@ -259,7 +345,9 @@ extension MenuHost {
             message: String(localized: "Download this song before playing."),
             confirmTitle: String(localized: "Download"),
         ) { [weak self] in
-            self?.download(song)
+            Task { @MainActor [weak self] in
+                await self?.download(song)
+            }
         }
     }
 

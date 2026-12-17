@@ -71,7 +71,7 @@ extension MenuCatalogue {
             },
             perform: { invocation in
                 guard let song = invocation.songs.first else { return }
-                invocation.performer.download(song)
+                await invocation.performer.download(song)
             },
         ),
     ]

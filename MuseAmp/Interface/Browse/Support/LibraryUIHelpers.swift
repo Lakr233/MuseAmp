@@ -57,10 +57,10 @@ enum CreatePlaylistAlertPresenter {
                 AppLog.warning("CreatePlaylistAlertPresenter", "createPlaylist empty name after trim, ignoring")
                 return
             }
-            let playlist = store.createPlaylist(name: trimmed)
-            for entry in entries {
-                _ = store.addSong(entry, to: playlist.id)
-            }
+            // One write for the playlist and its songs (B15).
+            let playlist = entries.isEmpty
+                ? store.createPlaylist(name: trimmed)
+                : store.createPlaylist(name: trimmed, songs: entries)
             onCreated(playlist)
         }
     }

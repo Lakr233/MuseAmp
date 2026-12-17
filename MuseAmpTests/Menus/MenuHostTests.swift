@@ -92,6 +92,54 @@ struct MenuHostTests {
         #expect(performer.calls == ["removeFromQueue 5"])
     }
 
+    @Test
+    func `a queue row leaves only once its menu has closed`() async throws {
+        let (host, performer, _, _) = makeHost(at: .queue, facts: MenuFixtures.facts(playerIndex: 3))
+        let request = host.makeRequest(.queueItem(index: 5, song: MenuFixtures.hello))
+        let facts = MenuFixtures.facts(playerIndex: 3)
+        let remove = try #require(MenuFixtures.item(.removeFromQueue, in: MenuPlanner.plan(request, facts: facts)))
+        let play = try #require(MenuFixtures.item(.playFromHere, in: MenuPlanner.plan(request, facts: facts)))
+
+        host.contextMenuWillDisplay()
+        host.perform(remove, request: request, facts: facts)
+        host.perform(play, request: request, facts: facts)
+
+        // Play from Here runs at once; the row stays until the dismiss
+        // animation ends, so the menu shrinks back onto it.
+        await waitUntil("Play from Here ran") { !performer.calls.isEmpty }
+        #expect(performer.calls == ["playQueue 5"])
+        #expect(host.isShowingContextMenu)
+
+        host.contextMenuWillEnd(animator: nil)
+
+        await waitUntil("the song left the queue") { performer.calls.count == 2 }
+        #expect(performer.calls == ["playQueue 5", "removeFromQueue 5"])
+        #expect(!host.isShowingContextMenu)
+    }
+
+    @Test
+    func `an item no longer offered when picked does nothing`() async throws {
+        let (host, performer, source, _) = makeHost()
+        let request = host.makeRequest(hello) { [MenuFixtures.hello] }
+        let facts = MenuFixtures.facts()
+        let plan = MenuPlanner.plan(request, facts: facts)
+        let export = try #require(MenuFixtures.item(.export, in: plan))
+        let play = try #require(MenuFixtures.item(.play, in: plan))
+        let download = try #require(MenuFixtures.item(
+            .download,
+            in: MenuPlanner.plan(request, facts: MenuFixtures.facts(downloaded: false)),
+        ))
+
+        // The file went while the menu was open; the server too.
+        source.quick = MenuFixtures.facts(downloaded: false, offline: true)
+        host.perform(export, request: request, facts: facts)
+        host.perform(download, request: request, facts: MenuFixtures.facts(downloaded: false))
+        host.perform(play, request: request, facts: facts)
+
+        await waitUntil("Play ran") { !performer.calls.isEmpty }
+        #expect(performer.calls == ["play t1 in t1"])
+    }
+
     // MARK: Performing
 
     @Test
@@ -221,18 +269,34 @@ struct MenuHostTests {
     }
 
     @Test
-    func `VoiceOver gets the menu's plain actions`() {
+    func `VoiceOver gets the whole menu, a submenu's picks named after both`() {
         let (host, _, _, _) = makeHost()
         let names = host.accessibilityActions(hello).map(\.name)
+        func pick(_ submenu: String, _ choice: String) -> String {
+            String(localized: "\(submenu): \(choice)")
+        }
+        let addTo = String(localized: "Add to Playlist")
+        let copy = String(localized: "Copy")
         #expect(names == [
             String(localized: "Play"),
             String(localized: "Play Next"),
             String(localized: "Add to Queue"),
             String(localized: "Like"),
+            pick(addTo, "Liked Songs"),
+            pick(addTo, "Mix"),
+            pick(addTo, "Road Trip"),
+            pick(addTo, String(localized: "New Playlist…")),
             String(localized: "Go to Album"),
+            // Waits for the credits; chosen, it goes to the main artist.
+            String(localized: "Go to Artist"),
             String(localized: "Export"),
             String(localized: "Export Lyrics"),
             String(localized: "Reload Lyrics"),
+            pick(copy, String(localized: "Song Name")),
+            pick(copy, String(localized: "Artist Name")),
+            pick(copy, String(localized: "Album Name")),
+            pick(copy, String(localized: "Song ID")),
+            pick(copy, String(localized: "Album ID")),
             String(localized: "Repair Album Artwork"),
             String(localized: "Delete from Library"),
         ])
@@ -269,6 +333,68 @@ struct LiveMenuFactsTests {
         let elsewhere = source.quickFacts(for: MenuRequest(subject: .song(MenuFixtures.skyfall), place: place))
         #expect(elsewhere.downloadedTrackIDs.isEmpty)
         #expect(elsewhere.likedTrackIDs.isEmpty)
+
+        // A server song not on this device has no cover here to repair.
+        var serverSong = MenuFixtures.skyfall
+        serverSong.trackID = "1440000002"
+        serverSong.albumID = "1440000000"
+        let notDownloaded = source.quickFacts(for: MenuRequest(subject: .song(serverSong), place: place))
+        #expect(notDownloaded.downloadedTrackIDs.isEmpty)
+        #expect(notDownloaded.repairableTrackIDs.isEmpty)
+    }
+
+    @Test
+    func `picking Liked Songs likes each song once`() throws {
+        let environment = TestLibrarySandbox().makeEnvironment()
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.search))
+        #expect(environment.playbackController.toggleLiked(MenuFixtures.hello) == .liked)
+
+        host.addToPlaylist([MenuFixtures.hello, MenuFixtures.skyfall], playlistID: Playlist.likedSongsPlaylistID)
+        host.addToPlaylist([MenuFixtures.skyfall], playlistID: Playlist.likedSongsPlaylistID)
+
+        let liked = try #require(environment.playlistStore.likedSongsPlaylist()?.songs)
+        #expect(liked.map(\.trackID).sorted() == ["t1", "t2"])
+        #expect(environment.playlistStore.isLiked(trackID: "t2"))
+    }
+
+    @Test
+    func `the toast names the playlist and how many songs went in`() {
+        #expect(PlaylistFeedbackPresenter.addedTitle(count: 1, playlistName: "Mix") == "Added to Mix")
+        #expect(PlaylistFeedbackPresenter.addedTitle(count: 3, playlistName: "Mix") == "Added 3 Songs to Mix")
+    }
+
+    @Test
+    func `Play on a song without a file asks to download it`() async throws {
+        let environment = TestLibrarySandbox().makeEnvironment()
+        let controller = UIViewController()
+        let host = MenuHost(environment: environment, viewController: controller, place: MenuPlace(.album(id: "al1")))
+        try await withWindow(showing: controller) { _ in
+            await host.play([MenuFixtures.hello], context: [MenuFixtures.hello, MenuFixtures.skyfall])
+
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            #expect(alert.title == String(localized: "Download"))
+            #expect(alert.message == String(localized: "Download this song before playing."))
+            #expect(alert.actions.map(\.title) == [String(localized: "Cancel"), String(localized: "Download")])
+            #expect(environment.playbackController.latestSnapshot.queue.isEmpty)
+            controller.dismiss(animated: false)
+        }
+    }
+
+    @Test
+    func `a list plays its downloaded songs, each with its file`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let record = try await sandbox.ingestTrack(
+            makeMockTrack(trackID: "1440000001", relativePath: "Adele/25/Hello.m4a", title: "Hello", artistName: "Adele"),
+            into: environment.libraryDatabase,
+        )
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.songs(artistKey: nil)))
+
+        let tracks = host.playableTracks(for: [MenuFixtures.skyfall, SongRef(record), MenuFixtures.hello])
+
+        #expect(tracks.map(\.id) == ["1440000001"])
+        #expect(tracks.first?.localFileURL == environment.paths.absoluteAudioURL(for: record.relativePath))
+        #expect(host.playableTracks(for: [MenuFixtures.hello]).isEmpty)
     }
 
     @Test
@@ -398,6 +524,48 @@ struct SongRefEntryTests {
         #expect(entry.albumTitle == "25")
         #expect(entry.artworkURL == nil)
         #expect(SongRef(track).albumID == "al1")
+    }
+
+    @Test
+    func `a library row and a download keep their album`() {
+        let row = LibrarySongRow(
+            trackID: "t1",
+            albumID: "al1",
+            title: "Hello",
+            artistName: "Adele",
+            albumTitle: "25",
+            durationSeconds: 295.4,
+            relativePath: "Adele/25/Hello.m4a",
+        )
+        let fromRow = SongRef(row)
+        #expect(fromRow.albumID == "al1")
+        #expect(fromRow.albumTitle == "25")
+        #expect(fromRow.durationMillis == 295_400)
+        #expect(fromRow.playlistEntry.albumID == "al1")
+
+        let task = ActiveDownloadTask(
+            id: "task-1",
+            trackID: "t2",
+            albumID: "al2",
+            url: nil,
+            title: "Skyfall",
+            artistName: "Adele",
+            albumName: "Skyfall",
+            artworkURL: URL(string: "https://music.example.com/rest/getCoverArt?id=al2&t=token"),
+            destinationRelativePath: "Adele/Skyfall/Skyfall.m4a",
+            progress: 0,
+            speed: 0,
+            retryCount: 0,
+            state: .failed,
+            lastError: nil,
+            queueOrder: 0,
+        )
+        let fromTask = SongRef(task)
+        #expect(fromTask.trackID == "t2")
+        #expect(fromTask.albumID == "al2")
+        #expect(fromTask.albumTitle == "Skyfall")
+        // A resolved cover is signed for this session.
+        #expect(fromTask.artworkURL == nil)
     }
 
     @Test

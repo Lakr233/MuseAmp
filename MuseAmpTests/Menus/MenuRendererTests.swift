@@ -143,19 +143,49 @@ struct MenuRendererTests {
     }
 
     @Test
-    func `VoiceOver gets the enabled top-level items`() {
+    func `VoiceOver gets every enabled item, a submenu's picks named after both`() async {
         let recorder = DeferredRecorder()
-        let renderer = MenuRenderer(perform: { recorder.performed.append($0.action) })
+        let renderer = MenuRenderer(
+            perform: { recorder.performed.append($0.action) },
+            resolvePending: { actions in
+                recorder.resolved.append(actions)
+                return [.submenu(MenuPlanSubmenu(action: .goToArtist, title: "Go to Artist", symbol: "person", sections: [
+                    [Self.item(.goToArtist, "Adele")],
+                    [Self.item(.goToArtist, "Sia")],
+                ]))]
+            },
+        )
         let plan = MenuPlan(header: "Hello", sections: [
             [.item(Self.item(.play, "Play")), .item(Self.item(.download, "Download", disabled: true))],
+            [
+                .submenu(MenuPlanSubmenu(action: .addToPlaylist, title: "Add to Playlist", symbol: "text.badge.plus", sections: [
+                    [Self.item(.addToPlaylist, "Mix"), Self.item(.addToPlaylist, "Gone", disabled: true)],
+                    [Self.item(.addToPlaylist, "New Playlist…")],
+                ])),
+                .pending(.goToArtist, title: "Go to Artist"),
+            ],
             [.submenu(MenuPlanSubmenu(action: .copy, title: "Copy", symbol: "doc.on.doc", sections: []))],
             [.item(Self.item(.deleteFromLibrary, "Delete from Library", red: true, confirms: true))],
         ])
         let actions = renderer.accessibilityActions(for: plan)
 
-        #expect(actions.map(\.name) == ["Play", "Delete from Library"])
-        _ = actions.first?.actionHandler?(actions[0])
-        #expect(recorder.performed == [.play])
+        #expect(actions.map(\.name) == [
+            "Play",
+            "Add to Playlist: Mix",
+            "Add to Playlist: New Playlist…",
+            "Go to Artist",
+            "Delete from Library",
+        ])
+        _ = actions[0].actionHandler?(actions[0])
+        _ = actions[1].actionHandler?(actions[1])
+        #expect(recorder.performed == [.play, .addToPlaylist])
+
+        // A pending item loads its facts when chosen and runs the first
+        // pick: the main artist.
+        _ = actions[3].actionHandler?(actions[3])
+        await waitUntil("Go to Artist ran") { recorder.performed.count == 3 }
+        #expect(recorder.resolved == [[.goToArtist]])
+        #expect(recorder.performed == [.play, .addToPlaylist, .goToArtist])
     }
 }
 

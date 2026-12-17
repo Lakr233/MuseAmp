@@ -49,6 +49,7 @@ nonisolated extension SongRef {
             artworkURL: entry.artworkURL,
             durationMillis: entry.durationMillis,
             trackNumber: entry.trackNumber,
+            lyrics: entry.lyrics,
         )
     }
 
@@ -103,6 +104,7 @@ nonisolated extension SongRef {
             artworkURL: artworkURL,
             durationMillis: durationMillis,
             trackNumber: trackNumber,
+            lyrics: lyrics,
         )
     }
 
@@ -118,10 +120,7 @@ nonisolated extension SongRef {
     }
 
     static func storableArtworkURL(_ artwork: Artwork?) -> String? {
-        guard let artwork, artwork.coverArtID?.nilIfEmpty == nil else {
-            return nil
-        }
-        return artwork.url?.nilIfEmpty
+        artwork?.storableURL
     }
 }
 

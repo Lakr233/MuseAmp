@@ -12,11 +12,11 @@ import MuseAmpDatabaseKit
 /// opens; async kinds make the action a pending item the renderer turns
 /// into one deferred element.
 nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
-    /// The subject's songs that have a file on this device. One lookup of
-    /// the subject's own row by primary key.
+    /// The subject's songs that have a file on this device: one query for
+    /// all of them.
     case downloaded
-    /// The subject's songs whose cover can be fetched again (server IDs).
-    /// Read with `downloaded`, from the same row.
+    /// The subject's downloaded songs whose cover can be fetched again
+    /// (server IDs). Read from the songs' own IDs, with `downloaded`.
     case repairable
     case liked
     case playlists
@@ -157,16 +157,13 @@ final class LiveMenuFactsSource: MenuFactsSource {
 
         let songs = facts.songs(of: request.subject)
         let trackIDs = Set(songs.map(\.trackID))
-        for trackID in trackIDs {
-            guard let record = environment.libraryDatabase.trackOrNil(byID: trackID) else {
-                continue
-            }
-            let fileURL = environment.paths.absoluteAudioURL(for: record.relativePath)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                facts.downloadedTrackIDs.insert(trackID)
-            }
-            if record.trackID.isCatalogID || record.albumID.isCatalogID {
-                facts.repairableTrackIDs.insert(trackID)
+        // One query for every song of the subject, never a read per song.
+        facts.downloadedTrackIDs = trackIDs.isEmpty
+            ? []
+            : environment.downloadStore.downloadedTrackIDs(among: Array(trackIDs))
+        for song in songs where facts.downloadedTrackIDs.contains(song.trackID) {
+            if song.trackID.isCatalogID || song.albumID?.isCatalogID == true {
+                facts.repairableTrackIDs.insert(song.trackID)
             }
         }
 

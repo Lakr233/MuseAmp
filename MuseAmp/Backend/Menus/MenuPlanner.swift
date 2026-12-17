@@ -137,18 +137,19 @@ enum MenuPlanner {
         return plan(request, facts: facts).items.first { $0.isDestructive && !$0.isDisabled }
     }
 
-    /// Every long-press menu names its subject.
+    /// Every long-press menu names its subject, a song as its row shows
+    /// it (clean titles on or off).
     static func header(for request: MenuRequest, facts: MenuFacts) -> String? {
         guard request.surface == .contextMenu || request.surface == .pageButton else {
             return nil
         }
         switch request.subject {
         case let .song(song), let .queueItem(_, song):
-            return song.title
+            return song.title.sanitizedTrackTitle
         case let .lyricLine(line):
-            return line.song.title
+            return line.song.title.sanitizedTrackTitle
         case .download:
-            return facts.songs(of: request.subject).first?.title
+            return facts.songs(of: request.subject).first?.title.sanitizedTrackTitle
         case let .album(album):
             return album.title
         case let .artist(artist):

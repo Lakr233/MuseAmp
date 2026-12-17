@@ -13,8 +13,9 @@ import UIKit
 /// every surface from the catalogue through the planner and the renderer:
 /// long-press, the page's "…", button menus, swipes and VoiceOver actions.
 ///
-/// Grown from `MediaMenuDependencies`; the providers below stay until the
-/// screens that use them move to the subject API.
+/// Every song menu comes from here. The providers below stay until the
+/// album, artist and playlist menus (phase 3) and the page "…" and Select
+/// mode (phase 4) move too.
 @MainActor
 final class MenuHost {
     let environment: AppEnvironment
@@ -27,8 +28,26 @@ final class MenuHost {
     /// How the mini player and Now Playing show lyrics and the queue.
     var onShowLyrics: (() -> Void)?
     var onShowQueue: (() -> Void)?
+    /// Opens Go to Album and Go to Artist where the screen has no
+    /// navigation stack of its own (Now Playing, the mini player), or does
+    /// something first (Search keeps the query).
+    var onOpen: ((LibraryNavigator.Destination) -> Void)?
+    /// What the queue remembers as the source of a play started here, when
+    /// the place alone does not say (an artist page names its artist).
+    var playbackSourceProvider: (() -> PlaybackSource)?
+    /// Called just before songs leave the library, with the songs: the
+    /// playlist page takes their rows out, the album page closes once it
+    /// is empty.
+    var onDeleteFromLibrary: (([SongRef]) -> Void)?
     /// Called after songs left the library, so the screen reloads.
     var onLibraryChange: (() -> Void)?
+
+    /// True from the moment a long-press menu of this screen shows until
+    /// its dismiss animation ended. Lists hold their updates meanwhile.
+    private(set) var isShowingContextMenu = false
+    /// The open long-press menu's ID when the host made it.
+    private(set) var openContextMenu: MenuItemID?
+    private var afterContextMenu: [() -> Void] = []
 
     private let includesExport: Bool
     private let customPerformer: (any MenuPerforming)?
@@ -48,12 +67,6 @@ final class MenuHost {
         libraryDatabase: environment.libraryDatabase,
     )
 
-    lazy var songContext = SongContextMenuProvider(
-        playlistMenuProvider: playlist,
-        exportPresenter: includesExport ? export : nil,
-        lyricsReloadService: environment.lyricsReloadService,
-        viewController: viewController,
-    )
     lazy var navigator = LibraryNavigator(
         environment: environment,
         viewController: viewController,
@@ -99,16 +112,67 @@ final class MenuHost {
     // MARK: - Surfaces
 
     /// A long-press menu, planned when it opens. Its identifier is the
-    /// subject, never an index path.
+    /// subject, or `rowKey` (the data source's item ID) where one subject
+    /// can show on two rows; never an index path.
     func contextMenu(
         _ subject: MenuSubject,
+        rowKey: String? = nil,
         playContext: (@MainActor () -> [SongRef])? = nil,
     ) -> UIContextMenuConfiguration {
         UIContextMenuConfiguration(
-            identifier: MenuItemID(subject).identifier,
+            identifier: MenuItemID(subject, rowKey: rowKey).identifier,
             previewProvider: nil,
         ) { [weak self] _ in
             self?.menu(for: subject, playContext: playContext)
+        }
+    }
+
+    // MARK: - Open and close
+
+    /// From the table's `willDisplayContextMenu`.
+    func contextMenuWillDisplay(_ configuration: UIContextMenuConfiguration? = nil) {
+        isShowingContextMenu = true
+        openContextMenu = configuration.flatMap { MenuItemID(identifier: $0.identifier) }
+    }
+
+    /// Closes the open menu of a row that a held update takes away, such
+    /// as a song deleted elsewhere: its menu would act on a row no longer
+    /// listed (plan §8.1).
+    func dismissContextMenu(in tableView: UITableView, ifRowIsGone isListed: (String) -> Bool) {
+        guard isShowingContextMenu, let rowKey = openContextMenu?.rowKey, !isListed(rowKey) else {
+            return
+        }
+        tableView.contextMenuInteraction?.dismissMenu()
+    }
+
+    /// From the table's `willEndContextMenuInteraction`: the menu counts as
+    /// open until its dismiss animation ends.
+    func contextMenuWillEnd(animator: (any UIContextMenuInteractionAnimating)?) {
+        guard let animator else {
+            contextMenuDidClose()
+            return
+        }
+        animator.addCompletion { [weak self] in
+            self?.contextMenuDidClose()
+        }
+    }
+
+    /// Runs `work` now, or once the open long-press menu has gone.
+    func afterContextMenuCloses(_ work: @escaping () -> Void) {
+        guard isShowingContextMenu else {
+            work()
+            return
+        }
+        afterContextMenu.append(work)
+    }
+
+    private func contextMenuDidClose() {
+        isShowingContextMenu = false
+        openContextMenu = nil
+        let work = afterContextMenu
+        afterContextMenu = []
+        for item in work {
+            item()
         }
     }
 
@@ -139,8 +203,17 @@ final class MenuHost {
         _ subject: MenuSubject,
         playContext: (@MainActor () -> [SongRef])? = nil,
     ) -> UIMenu {
+        buttonMenu(subject: { subject }, playContext: playContext)
+    }
+
+    /// The same for a subject read when the menu opens, such as the song
+    /// playing now. Nil shows an empty menu.
+    func buttonMenu(
+        subject: @escaping @MainActor () -> MenuSubject?,
+        playContext: (@MainActor () -> [SongRef])? = nil,
+    ) -> UIMenu {
         UIMenu(children: [deferredFactory { [weak self] completion in
-            guard let self else {
+            guard let self, let subject = subject() else {
                 completion([])
                 return
             }
@@ -183,11 +256,31 @@ final class MenuHost {
         return renderer(for: request, facts: facts).accessibilityActions(for: MenuPlanner.plan(request, facts: facts))
     }
 
+    /// Gives a row the menu's actions while VoiceOver runs. Reading the
+    /// facts costs a query, so rows skip it otherwise.
+    func applyAccessibilityActions(
+        to view: UIView,
+        for subject: MenuSubject,
+        playContext: (@MainActor () -> [SongRef])? = nil,
+    ) {
+        guard UIAccessibility.isVoiceOverRunning else {
+            return
+        }
+        view.accessibilityCustomActions = accessibilityActions(subject, playContext: playContext)
+    }
+
     // MARK: - Performing
 
-    /// Runs a picked item. A red action asks first; Cancel, or an alert
-    /// torn down by a fold, performs nothing.
-    func perform(_ item: MenuPlanItem, request: MenuRequest, facts: MenuFacts) {
+    /// Runs a picked item. The facts are read again first: the menu may
+    /// have stayed open while a download finished or a song left the
+    /// library, and an item no longer shown does nothing. A red action asks
+    /// first; Cancel, or an alert torn down by a fold, performs nothing.
+    func perform(_ item: MenuPlanItem, request: MenuRequest, facts openedWith: MenuFacts) {
+        let facts = factsSource.quickFacts(for: request).merging(openedWith)
+        guard Self.isOffered(MenuPlanner.node(for: item.action, request: request, facts: facts)) else {
+            AppLog.info(self, "perform \(item.action.rawValue) skipped: no longer offered")
+            return
+        }
         let action = MenuCatalogue.action(item.action)
         let invocation = MenuInvocation(
             action: item.action,
@@ -218,11 +311,49 @@ final class MenuHost {
         }
     }
 
+    /// An action that changes the rows under the menu waits until the
+    /// menu has gone, so the dismiss preview finds its row (a queue row
+    /// leaves after the menu closes, as before).
     private func run(_ action: MenuAction, _ invocation: MenuInvocation) {
         AppLog.info(self, "perform \(action.id.rawValue)")
-        Task { @MainActor in
-            await action.perform(invocation)
+        // The invocation holds the performer (this host) until it ran.
+        let start = {
+            Task { @MainActor in
+                guard self.queueStillHolds(invocation.subject) else {
+                    AppLog.info(self, "perform \(action.id.rawValue) skipped: the queue changed under the menu")
+                    return
+                }
+                await action.perform(invocation)
+            }
         }
+        if MenuCatalogue.waitsForMenuToClose.contains(action.id) {
+            afterContextMenuCloses { _ = start() }
+        } else {
+            _ = start()
+        }
+    }
+
+    /// Shown and enabled; an item still waiting for its facts counts.
+    private static func isOffered(_ node: MenuPlanNode?) -> Bool {
+        switch node {
+        case nil:
+            false
+        case let .item(item):
+            !item.isDisabled
+        case .submenu, .pending:
+            true
+        }
+    }
+
+    /// A queue row's menu names the row by its index. The queue may have
+    /// moved while the menu was open (a shuffle, a song taken off), and the
+    /// index would then pick another song.
+    private func queueStillHolds(_ subject: MenuSubject) -> Bool {
+        guard customPerformer == nil, case let .queueItem(index, song) = subject else {
+            return true
+        }
+        let queue = environment.playbackController.latestSnapshot.queue
+        return queue.indices.contains(index) && queue[index].id == song.trackID
     }
 
     private func renderer(for request: MenuRequest, facts: MenuFacts) -> MenuRenderer {

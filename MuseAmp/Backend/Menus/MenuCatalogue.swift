@@ -205,12 +205,13 @@ protocol MenuPerforming: AnyObject {
     func playNext(_ songs: [SongRef]) async
     func addToQueue(_ songs: [SongRef]) async
     func playQueue(from index: Int)
+    func playQueueItemNext(at index: Int) async
     func restartCurrentSong()
     func removeFromQueue(at index: Int)
     func toggleLike(_ song: SongRef)
     func addToPlaylist(_ songs: [SongRef], playlistID: UUID)
     func addToNewPlaylist(_ songs: [SongRef])
-    func download(_ song: SongRef)
+    func download(_ song: SongRef) async
     func retryDownload(trackID: String)
     func allowCellularDownload(trackID: String)
     func cancelDownload(trackID: String)
@@ -252,6 +253,10 @@ enum MenuCatalogue {
     /// Red actions that do not ask first (decision 3): taking a song off
     /// the queue and cancelling one download.
     static let unconfirmedDestructiveActions: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
+
+    /// Actions that take away the row the menu was opened on: they run
+    /// once the menu has closed (`MenuHost.afterContextMenuCloses`).
+    static let waitsForMenuToClose: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
 }
 
 // MARK: - Rules shared by the group files

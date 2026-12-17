@@ -127,6 +127,10 @@ final class RecordingMenuPerformer: MenuPerforming {
         record("playQueue \(index)")
     }
 
+    func playQueueItemNext(at index: Int) async {
+        record("playQueueItemNext \(index)")
+    }
+
     func restartCurrentSong() {
         record("restartCurrentSong")
     }
@@ -147,7 +151,7 @@ final class RecordingMenuPerformer: MenuPerforming {
         record("addToNewPlaylist \(Self.ids(songs))")
     }
 
-    func download(_ song: SongRef) {
+    func download(_ song: SongRef) async {
         record("download \(song.trackID)")
     }
 

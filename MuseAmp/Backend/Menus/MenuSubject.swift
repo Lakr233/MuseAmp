@@ -28,6 +28,9 @@ nonisolated struct SongRef: Hashable, Sendable {
     var artworkURL: String?
     var durationMillis: Int?
     var trackNumber: Int?
+    /// Lyrics a playlist row carries (an imported list), kept when the row
+    /// is copied to another playlist.
+    var lyrics: String?
 
     init(
         trackID: String,
@@ -39,6 +42,7 @@ nonisolated struct SongRef: Hashable, Sendable {
         artworkURL: String? = nil,
         durationMillis: Int? = nil,
         trackNumber: Int? = nil,
+        lyrics: String? = nil,
     ) {
         self.trackID = trackID
         self.entryID = entryID
@@ -49,6 +53,7 @@ nonisolated struct SongRef: Hashable, Sendable {
         self.artworkURL = artworkURL?.nilIfEmpty
         self.durationMillis = durationMillis
         self.trackNumber = trackNumber
+        self.lyrics = lyrics?.nilIfEmpty
     }
 }
 
@@ -222,6 +227,17 @@ nonisolated struct MenuItemID: Hashable, Sendable {
         self.rawValue = rawValue
     }
 
+    /// `rowKey` names the row when the subject alone does not: the same
+    /// song twice on an album page, or a queue row, whose index changes
+    /// when the queue does. Screens pass their data source's item ID.
+    init(_ subject: MenuSubject, rowKey: String?) {
+        if let rowKey {
+            self.init(rawValue: "row:\(rowKey)")
+        } else {
+            self.init(subject)
+        }
+    }
+
     init(_ subject: MenuSubject) {
         rawValue = switch subject {
         case let .song(song):
@@ -257,6 +273,11 @@ nonisolated struct MenuItemID: Hashable, Sendable {
             return nil
         }
         rawValue = string
+    }
+
+    /// The row key this identifier was made from, if any.
+    var rowKey: String? {
+        rawValue.hasPrefix("row:") ? String(rawValue.dropFirst(4)) : nil
     }
 }
 

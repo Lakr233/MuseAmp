@@ -60,6 +60,13 @@ final class PlaylistStore {
         return importPlaylist(id: id, name: name, coverImageData: coverImageData, entries: [])
     }
 
+    /// A new playlist holding these songs, written once (B15). Each song
+    /// gets a new entry ID, as `addSongs` gives it.
+    @discardableResult
+    func createPlaylist(name: String, songs: [PlaylistEntry]) -> Playlist {
+        importPlaylist(name: name, entries: songs.map { $0.withFreshEntryID() })
+    }
+
     @discardableResult
     func importPlaylist(
         id: UUID = UUID(),
@@ -169,7 +176,7 @@ final class PlaylistStore {
                 artistName: catalogSong.attributes.artistName,
                 albumID: catalogSong.relationships?.albums?.data.first?.id,
                 albumTitle: catalogSong.attributes.albumName,
-                artworkURL: catalogSong.attributes.artwork?.url,
+                artworkURL: catalogSong.attributes.artwork?.storableURL,
                 durationMillis: catalogSong.attributes.durationInMillis,
                 trackNumber: catalogSong.attributes.trackNumber,
             )

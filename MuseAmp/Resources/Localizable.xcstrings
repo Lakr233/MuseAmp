@@ -129,6 +129,22 @@
         }
       }
     },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：%@"
+          }
+        }
+      }
+    },
     "%lld" : {
       "localizations" : {
         "en" : {
@@ -573,6 +589,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加到队列"
+          }
+        }
+      }
+    },
+    "Added %lld Songs to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added %lld Songs to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 %lld 首歌曲添加到“%@”"
+          }
+        }
+      }
+    },
+    "Added to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加到“%@”"
           }
         }
       }
@@ -3971,22 +4019,6 @@
         }
       }
     },
-    "Move Out" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move Out"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移出"
-          }
-        }
-      }
-    },
     "Move Out Song" : {
       "localizations" : {
         "en" : {
@@ -5087,6 +5119,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本地资料库服务尚未就绪，暂时无法导入歌单。"
+          }
+        }
+      }
+    },
+    "Playlist not found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist not found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到歌单"
           }
         }
       }
