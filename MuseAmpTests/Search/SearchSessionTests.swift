@@ -46,7 +46,7 @@ final nonisolated class FakeSearchCatalogCache: SearchCatalogCache, @unchecked S
 }
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 final class SearchSessionTests {
     let source: FakeLibrarySearchSource
     let client = FakeSearchCatalogClient()

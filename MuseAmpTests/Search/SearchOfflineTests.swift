@@ -19,7 +19,7 @@ import Testing
 /// server stopped, a query shows what the device knows with a quiet
 /// notice, and every result opens its album page.
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 final class SearchOfflineTests {
     private let harness: LibraryResolverHarness
     private let historyKey = "SearchOfflineTests-\(UUID().uuidString)"

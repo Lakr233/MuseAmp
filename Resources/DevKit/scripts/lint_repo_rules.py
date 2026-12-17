@@ -1840,7 +1840,8 @@ def rule_test_waits_allow_ci_load(ctx: RepoContext) -> list[Violation]:
     # CI runs the whole app suite in parallel on three cores, where a wait for
     # a background result can take well over 15 seconds. The shared waitUntil
     # helpers allow 30 seconds for that; shorter limits failed CI three times
-    # (album page waits, the Now Playing palette, the search session).
+    # (album page waits, the Now Playing palette, the search session). A
+    # one-minute time limit on a test with such waits failed CI as well.
     patterns = (
         re.compile(
             r"\bwaitUntil\s*\((?:[^()]|\([^()]*\))*?\btimeout:\s*(?:\.seconds\(\s*)?(\d+(?:\.\d+)?)"
@@ -1852,6 +1853,17 @@ def rule_test_waits_allow_ci_load(ctx: RepoContext) -> list[Violation]:
     violations: list[Violation] = []
     for rel_path in ctx.swift_files("MuseAmpTests"):
         st = ctx.swift(rel_path)
+        if re.search(r"\b(?:waitUntil|eventually)\s*[({]", st.code_only):
+            for m in re.finditer(r"\.timeLimit\(\s*\.minutes\(\s*(\d+)\s*\)\s*\)", st.code_only):
+                if int(m.group(1)) < 3:
+                    violations.append(
+                        Violation(
+                            "test-waits-allow-ci-load",
+                            rel_path,
+                            st.line_of(m.start()),
+                            "Give tests that wait up to 30 seconds a time limit of at least 3 minutes.",
+                        )
+                    )
         for pat in patterns:
             for m in pat.finditer(st.code_only):
                 if float(m.group(1)) < 30:
@@ -2642,6 +2654,9 @@ def run_self_test() -> int:
     check("wait-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(10)\n"}, True)
     check("wait-clock-deadline-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = ContinuousClock.now + .seconds(5)\n"}, True)
     check("wait-semaphore-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "_ = opened.wait(timeout: .now() + 10)\n"}, True)
+    check("wait-time-limit-short-bad", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "@Suite(.timeLimit(.minutes(1)))\nstruct A { func t() async { await waitUntil { done } } }\n"}, True)
+    check("wait-time-limit-long-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "@Suite(.timeLimit(.minutes(3)))\nstruct A { func t() async { #expect(await eventually { done }) } }\n"}, False)
+    check("time-limit-without-waits-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "@Test(.timeLimit(.minutes(1)))\nfunc t() async {}\n"}, False)
     check("wait-deadline-ok", "test-waits-allow-ci-load", {"MuseAmpTests/A.swift": "let deadline = Date().addingTimeInterval(30)\nlet stale = Date().addingTimeInterval(-3600)\nlet deadline2 = Date().addingTimeInterval(timeout)\n"}, False)
 
     start_site_ok = (

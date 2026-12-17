@@ -3,7 +3,7 @@ import Foundation
 import MuseAmpDatabaseKit
 import Testing
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(3)))
 struct LibrarySearchIndexUpdateTests {
     private func songIDs(_ engine: LibrarySearchEngine, _ text: String, scope: SearchScope = .songs) async -> [SearchRowID] {
         await (try? engine.search(searchQuery(text), scope: scope))?.rowIDs(.songs) ?? []
