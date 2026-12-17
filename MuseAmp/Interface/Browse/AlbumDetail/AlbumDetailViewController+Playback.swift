@@ -17,10 +17,6 @@ extension AlbumDetailViewController {
         song.playbackTrack(apiClient: apiClient, cachedArtworkURL: environment.paths.cachedArtworkURL(for: song.id))
     }
 
-    func albumPlaybackTracks() -> [PlaybackTrack] {
-        tracks.map(playbackTrack(for:))
-    }
-
     /// The downloaded songs in album order, from one library query.
     func downloadedAlbumPlaybackTracks() -> [PlaybackTrack] {
         let downloaded = environment.downloadStore.downloadedTrackIDs(among: tracks.map(\.id))

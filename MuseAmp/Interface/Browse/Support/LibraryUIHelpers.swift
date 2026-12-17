@@ -275,7 +275,11 @@ extension MediaDetailViewController {
             .store(in: &cancellables)
     }
 
-    func contextMenuTargetedPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        MenuPreview.targetedPreview(for: configuration, in: tableView)
+    /// `locate` turns a menu's row key into the row's index path now.
+    func contextMenuTargetedPreview(
+        for configuration: UIContextMenuConfiguration,
+        locate: ((MenuItemID) -> IndexPath?)? = nil,
+    ) -> UITargetedPreview? {
+        MenuPreview.targetedPreview(for: configuration, in: tableView, locate: locate)
     }
 }

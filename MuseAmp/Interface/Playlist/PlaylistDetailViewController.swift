@@ -44,6 +44,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     var localArtworkPrefetchTask: Task<Void, Never>?
     private(set) var headerArtworkImage: UIImage?
     private var headerCoverData: Data?
+    private var isHoldingSnapshot = false
 
     lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.playlist(id: playlistID)))
     lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
@@ -102,6 +103,15 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
 
         LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
             LibraryUI.reconfigureAllItems(in: self?.dataSource)
+        }
+
+        // Delete from Library also takes the row out of this playlist, as
+        // "Delete Song" did.
+        menus.onDeleteFromLibrary = { [weak self] songs in
+            guard let self else { return }
+            for entryID in songs.compactMap(\.entryID) {
+                store.removeSong(entryID: entryID, from: playlistID)
+            }
         }
 
         observeDetailPlaybackTrackChange(
@@ -292,6 +302,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
                 cell.configure(content: SongRowContent(playlistEntry: song, artworkURL: artworkURL(for: song)))
                 cell.setDownloadedIndicatorVisible(environment.downloadStore.isDownloaded(trackID: song.trackID))
                 cell.setNowPlaying(trackID == environment.playbackController.latestSnapshot.currentTrack?.id)
+                menus.applyAccessibilityActions(to: cell, for: .song(SongRef(song)), playContext: playlistSongs)
                 return cell
 
             case .footer:
@@ -323,6 +334,20 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     }
 
     func applySnapshot() {
+        // The rows stay put under an open long-press menu; the newest list
+        // applies once it has gone (plan §8.1).
+        guard !menus.isShowingContextMenu else {
+            if !isHoldingSnapshot {
+                isHoldingSnapshot = true
+                menus.afterContextMenuCloses { [weak self] in
+                    self?.isHoldingSnapshot = false
+                    self?.applySnapshot()
+                }
+            }
+            let songs = playlist?.songs ?? []
+            menus.dismissContextMenu(in: tableView) { entryID in songs.contains { $0.entryID == entryID } }
+            return
+        }
         let current = dataSource.snapshot()
         let snapshot = makeSnapshot(replacing: current)
 

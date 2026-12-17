@@ -131,39 +131,6 @@ extension PlaylistDetailViewController {
         playlist?.songs.map(playbackTrack(for:)) ?? []
     }
 
-    func availableTargetPlaylists(for entry: PlaylistEntry) -> [Playlist] {
-        store.playlists.filter { playlist in
-            playlist.id != playlistID && !playlist.songs.contains { $0.trackID == entry.trackID }
-        }
-    }
-
-    func confirmRemove(song: PlaylistEntry) {
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Move Out Song"),
-            message: String(localized: "Move \"\(song.title)\" out of this playlist?"),
-            confirmTitle: String(localized: "Move Out"),
-            confirmStyle: .destructive,
-        ) { [weak self] in
-            self?.removeSongFromPlaylist(song)
-        }
-    }
-
-    func confirmDeleteSong(_ song: PlaylistEntry) {
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Delete Song"),
-            message: String(localized: "Delete \"\(song.title)\" from your saved songs? This cannot be undone."),
-            confirmTitle: String(localized: "Delete Song"),
-            confirmStyle: .destructive,
-        ) { [weak self] in
-            guard let self else { return }
-            environment.libraryDatabase.removeTrack(trackID: song.trackID)
-            environment.playbackController.removeTracksFromQueue(trackIDs: [song.trackID])
-            removeSongFromPlaylist(song)
-        }
-    }
-
     func confirmRemoveDuplicateSongs() {
         let duplicateCount = store.duplicateSongCount(in: playlistID)
         guard duplicateCount > 0 else { return }

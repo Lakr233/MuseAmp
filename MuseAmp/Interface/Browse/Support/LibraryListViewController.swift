@@ -72,6 +72,11 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
     private var hasAppliedInitialSnapshot = false
     private var hasPreparedInitialData = false
     private let emptyStateView: EmptyStateView
+    /// The newest list update that came while a long-press menu was open,
+    /// and the rows to redraw then. Applied once the menu has gone, so the
+    /// menu's row never moves under it (plan §8.1).
+    private var heldListUpdate: (() -> Void)?
+    private var heldReconfigures: Set<LibraryListItem> = []
 
     lazy var menus = MenuHost(environment: environment, viewController: self, place: configuration.menuPlace)
     lazy var finishSelectionButton = UIBarButtonItem(
@@ -201,6 +206,20 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         reconfigureExisting: Bool = false,
         animatingDifferences: Bool? = nil,
     ) {
+        if menus.isShowingContextMenu {
+            holdUntilMenuCloses { [weak self] in
+                self?.applyListSnapshot(
+                    items: items,
+                    letterSections: letterSections,
+                    isNewOrder: isNewOrder,
+                    reconfiguring: reconfiguring,
+                    reconfigureExisting: reconfigureExisting,
+                    animatingDifferences: animatingDifferences,
+                )
+            }
+            menus.dismissContextMenu(in: tableView) { items.contains(.primary($0)) }
+            return
+        }
         var snapshot = NSDiffableDataSourceSnapshot<LibraryListSection, LibraryListItem>()
         let letterSections = LibraryLetterIndex.visibleSections(letterSections, rowCount: items.count)
         if letterSections.isEmpty {
@@ -261,8 +280,37 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         var snapshot = dataSource.snapshot()
         let itemsToReconfigure = snapshot.itemIdentifiers.filter(predicate)
         guard !itemsToReconfigure.isEmpty else { return }
+        if menus.isShowingContextMenu {
+            heldReconfigures.formUnion(itemsToReconfigure)
+            holdUntilMenuCloses(nil)
+            return
+        }
         snapshot.reconfigureItems(itemsToReconfigure)
         dataSource.apply(snapshot, animatingDifferences: hasAppliedInitialSnapshot && view.window != nil)
+    }
+
+    /// Keeps `update` (the newest replaces an older one: each is the whole
+    /// list) until the open menu has gone, then applies it and redraws the
+    /// held rows.
+    private func holdUntilMenuCloses(_ update: (() -> Void)?) {
+        let isHolding = heldListUpdate != nil || !heldReconfigures.isEmpty
+        if let update {
+            heldListUpdate = update
+        }
+        guard !isHolding else { return }
+        menus.afterContextMenuCloses { [weak self] in
+            self?.applyHeldUpdates()
+        }
+    }
+
+    private func applyHeldUpdates() {
+        let update = heldListUpdate
+        let reconfigures = heldReconfigures
+        heldListUpdate = nil
+        heldReconfigures = []
+        update?()
+        guard !reconfigures.isEmpty else { return }
+        reconfigureItemsMatching { reconfigures.contains($0) }
     }
 
     // MARK: - Subclass Hooks
@@ -369,14 +417,38 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        MenuPreview.targetedPreview(for: configuration, in: tableView)
+        menuPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        MenuPreview.targetedPreview(for: configuration, in: tableView)
+        menuPreview(for: configuration)
+    }
+
+    func tableView(
+        _: UITableView,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator _: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillDisplay(configuration)
+    }
+
+    func tableView(
+        _: UITableView,
+        willEndContextMenuInteraction _: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus.contextMenuWillEnd(animator: animator)
+    }
+
+    /// A menu from the host names its row by the row's item ID, so the
+    /// preview finds the row where it is now.
+    private func menuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        menus.preview(for: configuration, in: tableView) { [weak self] itemID in
+            itemID.rowKey.flatMap { self?.dataSource.indexPath(for: .primary($0)) }
+        }
     }
 
     func tableView(
