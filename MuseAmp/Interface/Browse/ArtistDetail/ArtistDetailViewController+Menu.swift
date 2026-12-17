@@ -102,35 +102,4 @@ extension ArtistDetailViewController {
             UIMenu(options: .displayInline, children: [copy]),
         ])
     }
-
-    // MARK: - Songs
-
-    func songMenu(for song: LibrarySongRow) -> UIMenu? {
-        let paths = environment.paths
-        let entry = song.playlistEntry
-        let shown = artist.songs
-        return menus.songContext.menu(
-            title: song.title,
-            for: entry,
-            configuration: .init(
-                availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                showInAlbum: { [weak self] in
-                    self?.menus.navigator.open(.album(AlbumReference(songRow: song)))
-                },
-                goToArtist: ArtistMenuProvider.goToArtist(
-                    forTrackID: song.trackID,
-                    artistName: song.artistName,
-                    excluding: reference.key,
-                    environment: environment,
-                    open: { [weak self] artist in self?.menus.navigator.open(.artist(artist)) },
-                ),
-                exportItems: { [song.exportItem(paths: paths)] },
-                primaryActions: menus.playback.songPrimaryActions(
-                    trackProvider: { song.playbackTrack(paths: paths) },
-                    queueProvider: { shown.map { $0.playbackTrack(paths: paths) } },
-                    sourceProvider: { [weak self] in self?.playbackSource ?? .library },
-                ),
-            ),
-        )
-    }
 }

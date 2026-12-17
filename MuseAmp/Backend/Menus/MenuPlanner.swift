@@ -28,6 +28,11 @@ nonisolated struct MenuPlanSubmenu: Hashable, Sendable {
     var title: String
     var symbol: String
     var sections: [[MenuPlanItem]]
+    /// The first pick is the plain choice, so it may run without the
+    /// others being shown: Go to Artist opens the main artist. Only
+    /// actions that collapse a single choice set it; a VoiceOver action
+    /// that waited for its facts runs nothing else.
+    var firstPickIsDefault = false
 }
 
 nonisolated enum MenuPlanNode: Hashable, Sendable {
@@ -137,18 +142,19 @@ enum MenuPlanner {
         return plan(request, facts: facts).items.first { $0.isDestructive && !$0.isDisabled }
     }
 
-    /// Every long-press menu names its subject.
+    /// Every long-press menu names its subject, a song as its row shows
+    /// it (clean titles on or off).
     static func header(for request: MenuRequest, facts: MenuFacts) -> String? {
         guard request.surface == .contextMenu || request.surface == .pageButton else {
             return nil
         }
         switch request.subject {
         case let .song(song), let .queueItem(_, song):
-            return song.title
+            return song.title.sanitizedTrackTitle
         case let .lyricLine(line):
-            return line.song.title
+            return line.song.title.sanitizedTrackTitle
         case .download:
-            return facts.songs(of: request.subject).first?.title
+            return facts.songs(of: request.subject).first?.title.sanitizedTrackTitle
         case let .album(album):
             return album.title
         case let .artist(artist):
@@ -208,7 +214,13 @@ enum MenuPlanner {
             only.subtitle = nil
             return .item(only)
         }
-        return .submenu(MenuPlanSubmenu(action: id, title: item.title, symbol: item.symbol, sections: sections))
+        return .submenu(MenuPlanSubmenu(
+            action: id,
+            title: item.title,
+            symbol: item.symbol,
+            sections: sections,
+            firstPickIsDefault: action.collapsesSingleChoice,
+        ))
     }
 
     private static func choiceItem(for choice: MenuChoice, in parent: MenuPlanItem) -> MenuPlanItem {

@@ -44,15 +44,15 @@ class NowPlayingBaseViewController: UIViewController {
     /// Holds the selected page. The root passes the same one to the compact
     /// and the relaxed controller, so a fold keeps the page that was open.
     let controlIslandViewModel: NowPlayingControlIslandViewModel
-    lazy var playlistMenuProvider = AddToPlaylistMenuProvider(
-        playlistStore: environment.playlistStore,
-        viewController: self,
-    )
-    lazy var songContextMenuProvider = SongContextMenuProvider(
-        playlistMenuProvider: playlistMenuProvider,
-        lyricsReloadService: environment.lyricsReloadService,
-        viewController: self,
-    )
+    /// The playing song's menu (plan §8.7) and the queue rows' (§4.2).
+    lazy var menus = makeMenus(at: .nowPlaying)
+    lazy var queueMenus = makeMenus(at: .queue)
+    /// The playing song's menu for the "…" and the title's long-press:
+    /// one menu, planned again each time it opens, so it always shows the
+    /// song playing then.
+    lazy var transportSongMenu = menus.buttonMenu(subject: { [weak self] in
+        self?.currentPresentation.currentTrack.map { .song(SongRef($0)) }
+    })
 
     var cancellables: Set<AnyCancellable> = []
     private(set) var currentPresentation = NowPlayingPresentationState(snapshot: .empty)
@@ -214,37 +214,24 @@ class NowPlayingBaseViewController: UIViewController {
         animateTrackTransitionIfNeeded(shouldAnimate: trackDidChange)
     }
 
-    func makeBaseTransportSongMenu(for track: PlaybackTrack) -> UIMenu {
-        songContextMenuProvider.menu(
-            title: track.title,
-            for: track.playlistEntry,
-            configuration: .init(
-                goToArtist: ArtistMenuProvider.goToArtist(
-                    forTrackID: track.id,
-                    artistName: track.artistName,
-                    environment: environment,
-                ) { [weak self] artist in
-                    let root = self?.view.window?.rootViewController ?? self?.presentingViewController?.view.window?.rootViewController
-                    (root as? MainController)?.openFromNowPlaying(.artist(artist))
-                },
-                libraryActions: [
-                    UIAction(
-                        title: String(localized: "Show Playback Queue"),
-                        image: UIImage(systemName: "list.bullet"),
-                    ) { [weak self] _ in
-                        self?.controlIslandViewModel.setContentSelector(.queue)
-                    },
-                ],
-                lyricsActionsBeforeReload: [
-                    UIAction(
-                        title: String(localized: "Show Lyrics"),
-                        image: UIImage(systemName: "text.quote"),
-                    ) { [weak self] _ in
-                        self?.controlIslandViewModel.setContentSelector(.lyrics)
-                    },
-                ],
-            ),
-        )
+    /// Show Lyrics and Show Playback Queue pick the page here. Go to Album
+    /// and Go to Artist close Now Playing first; the host's navigator does
+    /// that for any place showing the playing song.
+    private func makeMenus(at screen: MenuPlace.Screen) -> MenuHost {
+        let host = MenuHost(environment: environment, viewController: self, place: MenuPlace(screen))
+        host.onShowLyrics = { [weak self] in
+            self?.showContent(.lyrics)
+        }
+        host.onShowQueue = { [weak self] in
+            self?.showContent(.queue)
+        }
+        return host
+    }
+
+    /// Shows lyrics or the queue, as the page control does.
+    func showContent(_ selector: NowPlayingControlIslandViewModel.ContentSelector) {
+        controlIslandViewModel.setContentSelector(selector)
+        handleContentSelectorChange(selector)
     }
 }
 
@@ -278,18 +265,7 @@ private extension NowPlayingBaseViewController {
         queueSectionView.onSelectQueueTrack = { [weak self] queueIndex in
             self?.environment.playbackController.skipToQueueTrack(at: queueIndex)
         }
-        queueSectionView.onRemoveQueueTrack = { [weak self] queueIndex in
-            self?.environment.playbackController.removeFromQueue(at: queueIndex)
-        }
-        queueSectionView.onRestartCurrentTrack = { [weak self] in
-            self?.environment.playbackController.restartCurrentTrack()
-        }
-        queueSectionView.onPlayFromHere = { [weak self] queueIndex in
-            self?.environment.playbackController.skipToQueueTrack(at: queueIndex)
-        }
-        queueSectionView.onPlayNext = { [weak self] queueIndex in
-            self?.playNext(fromQueueIndex: queueIndex)
-        }
+        queueSectionView.menus = queueMenus
         queueSectionView.onCycleRepeatMode = { [weak self] in
             self?.environment.playbackController.cycleRepeatMode()
         }
@@ -389,15 +365,6 @@ private extension NowPlayingBaseViewController {
         shuffleFeedbackTask?.cancel()
         shuffleFeedbackTask = nil
         queueSectionView.setShuffleFeedbackActive(false)
-    }
-
-    func playNext(fromQueueIndex queueIndex: Int) {
-        let queue = environment.playbackController.latestSnapshot.queue
-        guard queue.indices.contains(queueIndex) else { return }
-        let track = queue[queueIndex]
-        Task {
-            _ = await environment.playbackController.playNext([track])
-        }
     }
 
     func shuffleQueueOnce() {

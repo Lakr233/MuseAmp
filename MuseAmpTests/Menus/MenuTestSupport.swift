@@ -1,5 +1,6 @@
 @testable import MuseAmp
 import MuseAmpDatabaseKit
+import Testing
 import UIKit
 
 /// Songs, artists, playlists and facts the menu tests share.
@@ -127,6 +128,10 @@ final class RecordingMenuPerformer: MenuPerforming {
         record("playQueue \(index)")
     }
 
+    func playQueueItemNext(at index: Int) async {
+        record("playQueueItemNext \(index)")
+    }
+
     func restartCurrentSong() {
         record("restartCurrentSong")
     }
@@ -147,7 +152,7 @@ final class RecordingMenuPerformer: MenuPerforming {
         record("addToNewPlaylist \(Self.ids(songs))")
     }
 
-    func download(_ song: SongRef) {
+    func download(_ song: SongRef) async {
         record("download \(song.trackID)")
     }
 
@@ -208,11 +213,14 @@ final class RecordingMenuPerformer: MenuPerforming {
     }
 }
 
-/// Hands out fixed facts and counts the async loads.
+/// Hands out fixed facts and counts the loads.
 @MainActor
 final class FakeMenuFactsSource: MenuFactsSource {
     var quick: MenuFacts
     var loadedLater: MenuFacts
+    /// The queue's songs by index; nil holds whatever a row names.
+    var queueTrackIDs: [String]?
+    private(set) var quickReads = 0
     private(set) var asyncLoads: [Set<FactKind>] = []
 
     init(quick: MenuFacts = MenuFixtures.facts(), loadedLater: MenuFacts = MenuFacts(loaded: [])) {
@@ -221,11 +229,52 @@ final class FakeMenuFactsSource: MenuFactsSource {
     }
 
     func quickFacts(for _: MenuRequest) -> MenuFacts {
-        quick
+        quickReads += 1
+        return quick
+    }
+
+    func queueHolds(_ trackID: String, at index: Int) -> Bool {
+        guard let queueTrackIDs else {
+            return true
+        }
+        return queueTrackIDs.indices.contains(index) && queueTrackIDs[index] == trackID
     }
 
     func facts(_ kinds: Set<FactKind>, for _: MenuRequest) async -> MenuFacts {
         asyncLoads.append(kinds)
         return loadedLater
     }
+}
+
+/// Taps the alert's button titled `title`: the alert goes away, as it does
+/// on a tap, and the button's handler runs.
+@MainActor
+func tap(_ title: String, in alert: UIAlertController) async {
+    guard let action = alert.actions.first(where: { $0.title == title }) else {
+        Issue.record("the alert has no \(title) button")
+        return
+    }
+    await waitUntil("the alert has appeared") { !alert.isBeingPresented }
+    alert.presentingViewController?.dismiss(animated: false)
+    await waitUntil("the alert is gone") { alert.presentingViewController == nil }
+    typealias Handler = @convention(block) (UIAlertAction) -> Void
+    guard action.responds(to: NSSelectorFromString("handler")),
+          let block = action.value(forKey: "handler")
+    else {
+        return
+    }
+    unsafeBitCast(block as AnyObject, to: Handler.self)(action)
+}
+
+/// Every action title in a menu, submenus included; deferred elements are
+/// left out.
+@MainActor
+func actionTitles(in element: UIMenuElement) -> [String] {
+    if let menu = element as? UIMenu {
+        return menu.children.flatMap { actionTitles(in: $0) }
+    }
+    if let action = element as? UIAction {
+        return [action.title]
+    }
+    return []
 }

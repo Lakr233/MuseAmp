@@ -42,68 +42,6 @@ extension AlbumDetailViewController {
         return UIMenu(children: menuSections)
     }
 
-    func buildTrackMenu(for track: CatalogSong) -> UIMenu {
-        let isDownloaded = environment.downloadStore.isDownloaded(trackID: track.id)
-        let downloadAction: UIAction? = isDownloaded ? nil : UIAction(
-            title: String(localized: "Download"),
-            image: UIImage(systemName: "arrow.down.circle"),
-        ) { [weak self] _ in
-            self?.saveTrackToLibrary(track)
-        }
-
-        let entry = track.playlistEntry(
-            albumID: album.id,
-            albumName: track.attributes.albumName ?? album.attributes.name,
-        )
-        var primaryActions = menus.playback.songPrimaryActions(
-            trackProvider: { [weak self] in
-                self?.playbackTrack(for: track)
-            },
-            queueProvider: { [weak self] in self?.albumPlaybackTracks() ?? [] },
-            sourceProvider: { [weak self] in .album(id: self?.album.id ?? "") },
-        )
-        if let downloadAction {
-            primaryActions.append(downloadAction)
-        }
-
-        var destructiveActions: [UIMenuElement] = []
-        if isDownloaded {
-            destructiveActions.append(UIAction(
-                title: String(localized: "Delete Song"),
-                image: UIImage(systemName: "trash"),
-                attributes: .destructive,
-            ) { [weak self] _ in
-                self?.confirmDeleteTrack(track)
-            })
-        }
-        let repairAction = LibraryUI.repairArtworkAction(
-            forTrackID: track.id,
-            on: self,
-            environment: environment,
-        )
-
-        return menus.songContext.menu(
-            for: entry,
-            configuration: .init(
-                availablePlaylists: { [weak self] in self?.environment.playlistStore.playlists ?? [] },
-                goToArtist: ArtistMenuProvider.goToArtist(
-                    forTrackID: track.id,
-                    artistName: track.attributes.artistName,
-                    environment: environment,
-                ) { [weak self] in
-                    self?.menus.navigator.open(.artist($0))
-                },
-                exportItems: { [weak self] in
-                    guard let item = self?.exportItem(for: track) else { return [] }
-                    return [item]
-                },
-                primaryActions: primaryActions,
-                secondaryActions: repairAction.map { [$0] } ?? [],
-                destructiveActions: destructiveActions,
-            ),
-        )
-    }
-
     func albumPrimaryPlaybackActions() -> [UIMenuElement] {
         guard !tracks.isEmpty else { return [] }
         let shufflePlayAction = UIAction(

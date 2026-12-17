@@ -82,6 +82,9 @@ final class ArtistDetailViewController: CatalogPageViewController {
         model.onUpdateEnded = { [weak self] in
             self?.pullToRefresh.endRefreshing()
         }
+        menus.playbackSourceProvider = { [weak self] in
+            self?.playbackSource ?? .library
+        }
         apply(model.state)
         model.start()
         LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
@@ -313,6 +316,7 @@ final class ArtistDetailViewController: CatalogPageViewController {
                     pageArtistKey: reference.key,
                 ))
                 cell.setNowPlaying(environment.playbackController.latestSnapshot.currentTrack?.id == song.trackID)
+                menus.applyAccessibilityActions(to: cell, for: .song(SongRef(song)), playContext: shownSongs)
             }
             return cell
 

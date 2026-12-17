@@ -44,27 +44,6 @@ extension AlbumDetailViewController {
         DownloadSubmissionFeedbackPresenter.present(result)
     }
 
-    func confirmDeleteTrack(_ track: CatalogSong) {
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Delete Song"),
-            message: String(localized: "Delete \"\(track.attributes.name)\" from your saved songs? This cannot be undone."),
-            confirmTitle: String(localized: "Delete Song"),
-            confirmStyle: .destructive,
-        ) { [weak self] in
-            self?.deleteTrack(track)
-        }
-    }
-
-    /// The page stays open while other rows are known (server or stored
-    /// songs); it closes once the library change leaves nothing to show.
-    private func deleteTrack(_ track: CatalogSong) {
-        closesWhenEmpty = true
-        environment.libraryDatabase.removeTrack(trackID: track.id)
-        environment.playbackController.removeTracksFromQueue(trackIDs: [track.id])
-        refreshDownloadStateUI()
-    }
-
     func saveTrackToLibrary(_ track: CatalogSong) {
         let request = track.downloadRequest(albumID: album.id, apiClient: environment.apiClient)
         let result = environment.downloadManager.submitRequests([request])

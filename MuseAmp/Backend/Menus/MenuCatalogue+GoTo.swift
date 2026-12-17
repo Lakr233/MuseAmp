@@ -16,10 +16,11 @@ extension MenuCatalogue {
             title: MenuAction.fixed(String(localized: "Go to Album")),
             symbol: MenuAction.fixed("square.stack"),
             availability: { facts, request in
+                // A song whose album is not known yet still goes: the
+                // album page finds its album from the song, as a tap on a
+                // server song does.
                 let songs = facts.songs(of: request.subject)
-                guard songs.count == 1, let song = songs.first,
-                      song.albumID != nil || song.albumTitle != nil
-                else {
+                guard songs.count == 1, let song = songs.first else {
                     return .hidden
                 }
                 // On its own album's page the song is there already.

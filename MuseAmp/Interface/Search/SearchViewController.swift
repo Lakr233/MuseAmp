@@ -100,6 +100,8 @@ final class SearchViewController: UIViewController {
     private var focusesFieldOnAppearance = false
     /// The other layout scrolled the results since this one showed them.
     private var restoresScrollAnchor = true
+    /// Results that came while a long-press menu was open.
+    private var heldResults: (sections: [SearchResultSection], activity: SearchActivity, isNewScope: Bool)?
 
     lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.search))
     lazy var albumMenuProvider = AlbumContextMenuProvider(environment: environment, menus: menus)
@@ -159,6 +161,7 @@ final class SearchViewController: UIViewController {
         configureSearchController()
         configureContent()
         configureScopeBar()
+        configureMenus()
         present(session.state, animated: false)
         observeChanges()
     }
@@ -198,6 +201,13 @@ final class SearchViewController: UIViewController {
         hasAppeared = false
         isPresentingSearch = false
         refusesFocus = false
+        // A menu open now may never report its end (L4).
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 
     override func viewDidLayoutSubviews() {
@@ -528,6 +538,23 @@ final class SearchViewController: UIViewController {
         animated: Bool,
         isNewScope: Bool,
     ) {
+        // The rows stay put under an open long-press menu; the newest
+        // results apply once it has gone (plan §8.1).
+        if menus.isShowingContextMenu {
+            let isHolding = heldResults != nil
+            let isNewScope = isNewScope || heldResults?.isNewScope == true
+            heldResults = (sections, activity, isNewScope)
+            if !isHolding {
+                menus.afterContextMenuCloses { [weak self] in
+                    guard let self, let held = heldResults else { return }
+                    heldResults = nil
+                    applyResults(held.sections, activity: held.activity, animated: false, isNewScope: held.isNewScope)
+                }
+            }
+            let keys = Set(sections.flatMap(\.rows).map(\.id.menuKey))
+            menus.dismissContextMenu(in: resultsTableView) { keys.contains($0) }
+            return
+        }
         var snapshot = NSDiffableDataSourceSnapshot<SearchTableSection, SearchTableItem>()
         var rows: [SearchRowID: SearchRow] = [:]
         for section in sections where !snapshot.sectionIdentifiers.contains(.results(section.kind)) {

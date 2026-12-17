@@ -44,6 +44,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     var localArtworkPrefetchTask: Task<Void, Never>?
     private(set) var headerArtworkImage: UIImage?
     private var headerCoverData: Data?
+    private var isHoldingSnapshot = false
 
     lazy var menus = MenuHost(environment: environment, viewController: self, place: MenuPlace(.playlist(id: playlistID)))
     lazy var playlistTransferCoordinator = PlaylistTransferCoordinator(viewController: self, environment: environment)
@@ -124,6 +125,18 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDownloadStateUI()
+    }
+
+    // A menu open when the screen goes or changes size may never report its
+    // end: held updates go through now (L4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 
     override func setEditing(_ editing: Bool, animated: Bool) {
@@ -292,6 +305,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
                 cell.configure(content: SongRowContent(playlistEntry: song, artworkURL: artworkURL(for: song)))
                 cell.setDownloadedIndicatorVisible(environment.downloadStore.isDownloaded(trackID: song.trackID))
                 cell.setNowPlaying(trackID == environment.playbackController.latestSnapshot.currentTrack?.id)
+                menus.applyAccessibilityActions(to: cell, for: .song(SongRef(song)), playContext: playlistSongs)
                 return cell
 
             case .footer:
@@ -323,6 +337,20 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
     }
 
     func applySnapshot() {
+        // The rows stay put under an open long-press menu; the newest list
+        // applies once it has gone (plan §8.1).
+        guard !menus.isShowingContextMenu else {
+            if !isHoldingSnapshot {
+                isHoldingSnapshot = true
+                menus.afterContextMenuCloses { [weak self] in
+                    self?.isHoldingSnapshot = false
+                    self?.applySnapshot()
+                }
+            }
+            let songs = playlist?.songs ?? []
+            menus.dismissContextMenu(in: tableView) { entryID in songs.contains { $0.entryID == entryID } }
+            return
+        }
         let current = dataSource.snapshot()
         let snapshot = makeSnapshot(replacing: current)
 

@@ -12,11 +12,11 @@ import MuseAmpDatabaseKit
 /// opens; async kinds make the action a pending item the renderer turns
 /// into one deferred element.
 nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
-    /// The subject's songs that have a file on this device. One lookup of
-    /// the subject's own row by primary key.
+    /// The subject's songs that have a file on this device: one query for
+    /// all of them.
     case downloaded
-    /// The subject's songs whose cover can be fetched again (server IDs).
-    /// Read with `downloaded`, from the same row.
+    /// The subject's downloaded songs whose cover can be fetched again
+    /// (server IDs). Read from the songs' own IDs, with `downloaded`.
     case repairable
     case liked
     case playlists
@@ -133,6 +133,9 @@ nonisolated struct MenuFacts: Hashable, Sendable {
 protocol MenuFactsSource: AnyObject {
     func quickFacts(for request: MenuRequest) -> MenuFacts
     func facts(_ kinds: Set<FactKind>, for request: MenuRequest) async -> MenuFacts
+    /// Whether the queue holds `trackID` at `index` now, read when a queue
+    /// row's pick runs.
+    func queueHolds(_ trackID: String, at index: Int) -> Bool
 }
 
 /// Reads the facts from the app's stores.
@@ -157,16 +160,13 @@ final class LiveMenuFactsSource: MenuFactsSource {
 
         let songs = facts.songs(of: request.subject)
         let trackIDs = Set(songs.map(\.trackID))
-        for trackID in trackIDs {
-            guard let record = environment.libraryDatabase.trackOrNil(byID: trackID) else {
-                continue
-            }
-            let fileURL = environment.paths.absoluteAudioURL(for: record.relativePath)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                facts.downloadedTrackIDs.insert(trackID)
-            }
-            if record.trackID.isCatalogID || record.albumID.isCatalogID {
-                facts.repairableTrackIDs.insert(trackID)
+        // One query for every song of the subject, never a read per song.
+        facts.downloadedTrackIDs = trackIDs.isEmpty
+            ? []
+            : environment.downloadStore.downloadedTrackIDs(among: Array(trackIDs))
+        for song in songs where facts.downloadedTrackIDs.contains(song.trackID) {
+            if song.trackID.isCatalogID || song.albumID?.isCatalogID == true {
+                facts.repairableTrackIDs.insert(song.trackID)
             }
         }
 
@@ -184,6 +184,11 @@ final class LiveMenuFactsSource: MenuFactsSource {
         facts.isOffline = network.hasReported && network.connectionType == .none
         facts.playerIndex = environment.playbackController.latestSnapshot.playerIndex
         return facts
+    }
+
+    func queueHolds(_ trackID: String, at index: Int) -> Bool {
+        let queue = environment.playbackController.latestSnapshot.queue
+        return queue.indices.contains(index) && queue[index].id == trackID
     }
 
     func facts(_ kinds: Set<FactKind>, for request: MenuRequest) async -> MenuFacts {

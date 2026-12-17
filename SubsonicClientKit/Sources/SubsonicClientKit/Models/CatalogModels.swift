@@ -262,6 +262,15 @@ public struct Artwork: Hashable, Sendable {
         self.coverArtID = coverArtID
     }
 
+    /// The URL a playlist entry may store: a plain URL only. A cover built
+    /// from a cover art ID is signed for this session, so it gives nil.
+    public var storableURL: String? {
+        guard coverArtID?.isEmpty ?? true, let url, !url.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
     public static func resolvedURLString(
         from rawURL: String,
         width: Int,

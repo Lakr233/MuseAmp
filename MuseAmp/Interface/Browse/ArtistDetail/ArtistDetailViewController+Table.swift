@@ -19,29 +19,48 @@ extension ArtistDetailViewController {
         song(at: indexPath) != nil
     }
 
+    /// Delete from Library, as in Songs: every song listed here is in the
+    /// library.
+    func tableView(
+        _: UITableView,
+        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
+    ) -> UISwipeActionsConfiguration? {
+        guard let song = song(at: indexPath) else { return nil }
+        return menus.trailingSwipe(.song(SongRef(song)))
+    }
+
     func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
         guard let song = song(at: indexPath) else { return nil }
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            self?.songMenu(for: song)
-        }
+        return menus.contextMenu(.song(SongRef(song)), rowKey: song.trackID, playContext: shownSongs)
     }
 
     func tableView(
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        contextMenuTargetedPreview(for: configuration)
+        songPreview(for: configuration)
     }
 
     func tableView(
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        contextMenuTargetedPreview(for: configuration)
+        songPreview(for: configuration)
+    }
+
+    private func songPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        contextMenuTargetedPreview(for: configuration) { [weak self] itemID in
+            itemID.rowKey.flatMap { self?.dataSource?.indexPath(for: .song(id: $0)) }
+        }
+    }
+
+    /// The songs the page lists, read when Play is tapped.
+    var shownSongs: @MainActor () -> [SongRef] {
+        { [weak self] in self?.artist.songs.map(SongRef.init) ?? [] }
     }
 
     // MARK: Rows

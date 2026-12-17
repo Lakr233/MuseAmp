@@ -36,7 +36,13 @@ extension MenuCatalogue {
             group: .share,
             title: MenuAction.fixed(String(localized: "Reload Lyrics")),
             symbol: MenuAction.fixed("arrow.clockwise"),
-            availability: MenuAction.oneSong,
+            needs: [.downloaded],
+            // A song without a file would only fill a cache nothing shows
+            // until it is downloaded, and a download fetches its lyrics
+            // (review L7).
+            availability: { facts, request in
+                MenuAction.oneSong(facts, request) == .shown ? hasLocalFile(facts, request) : .hidden
+            },
             perform: { invocation in
                 guard let song = invocation.songs.first else { return }
                 invocation.performer.reloadLyrics(song)

@@ -29,7 +29,8 @@ class NowPlayingTransportView: UIView {
         let button = UIButton(type: .system)
         button.backgroundColor = .clear
         button.tintColor = .clear
-        button.accessibilityLabel = String(localized: "Show in Album")
+        // The same name as the menus' Go to Album (L5).
+        button.accessibilityLabel = String(localized: "Go to Album")
         button.accessibilityHint = String(localized: "Opens the album page for the current song")
         return button
     }()
@@ -81,8 +82,9 @@ class NowPlayingTransportView: UIView {
         titleView.configureLabelStyle(titleFont: titleFont, artistFont: artistFont)
     }
 
+    /// The host's playing-song menu, on a long press of the title.
     func setSongMenu(_ menu: UIMenu?) {
-        titleJumpButton.menu = menu
+        MenuHost.show(menu, on: titleJumpButton)
     }
 
     func setAnimationsSuspended(_ suspended: Bool) {

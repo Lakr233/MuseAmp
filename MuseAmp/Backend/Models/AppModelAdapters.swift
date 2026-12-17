@@ -87,7 +87,7 @@ extension CatalogSong {
             artistName: attributes.artistName,
             albumID: albumID ?? relationships?.albums?.data.first?.id,
             albumTitle: albumName ?? attributes.albumName,
-            artworkURL: attributes.artwork?.url,
+            artworkURL: attributes.artwork?.storableURL,
             durationMillis: attributes.durationInMillis,
             trackNumber: attributes.trackNumber,
         )

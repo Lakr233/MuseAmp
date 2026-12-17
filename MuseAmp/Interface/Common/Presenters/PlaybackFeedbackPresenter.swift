@@ -65,6 +65,16 @@ enum PlaybackFeedbackPresenter {
         )
     }
 
+    /// A queue row's pick that found another song at its place: the queue
+    /// moved while the menu was open, so nothing was done.
+    static func presentQueueMoved(title: String) {
+        SPIndicator.present(
+            title: title,
+            message: String(localized: "The queue changed. Try again."),
+            preset: .error,
+        )
+    }
+
     static func presentFailure(title: String) {
         SPIndicator.present(
             title: title,

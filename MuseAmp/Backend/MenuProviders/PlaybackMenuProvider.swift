@@ -14,45 +14,6 @@ final class PlaybackMenuProvider {
         self.playbackController = playbackController
     }
 
-    func songPrimaryActions(
-        trackProvider: @escaping () -> PlaybackTrack?,
-        queueProvider: @escaping () -> [PlaybackTrack],
-        sourceProvider: @escaping () -> PlaybackSource,
-    ) -> [UIMenuElement] {
-        [
-            UIDeferredMenuElement.uncached { [weak self] completion in
-                guard let self, let track = trackProvider() else {
-                    completion([])
-                    return
-                }
-
-                let isLiked = playbackController.isLiked(trackID: track.id)
-                let likeTitle = isLiked ? String(localized: "Unlike") : String(localized: "Like")
-                let likeImage = UIImage(systemName: isLiked ? "heart.slash" : "heart")
-
-                completion([
-                    makePlayAction(
-                        title: String(localized: "Play"),
-                        symbol: "play.fill",
-                        perform: { controller in
-                            await controller.play(track: track, in: queueProvider(), source: sourceProvider())
-                        },
-                        onSuccess: {
-                            PlaybackFeedbackPresenter.presentPlaySuccess(tracks: [track], startIndex: 0)
-                        },
-                    ),
-                    Self.makePlayAtMenu(children: [
-                        makePlayNextAction(tracks: [track]),
-                        makeAddToQueueAction(tracks: [track]),
-                    ]),
-                    UIAction(title: likeTitle, image: likeImage) { [weak self] _ in
-                        _ = self?.playbackController.toggleLiked(track)
-                    },
-                ])
-            },
-        ]
-    }
-
     func listPrimaryActions(
         tracksProvider: @escaping () -> [PlaybackTrack],
         sourceProvider: @escaping () -> PlaybackSource,

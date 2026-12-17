@@ -108,6 +108,14 @@ class AlbumDetailViewController: CatalogPageViewController {
         model.onUpdateEnded = { [weak self] in
             self?.pullToRefresh.endRefreshing()
         }
+        // A song deleted from its menu or swipe: the page stays while other
+        // rows are known and closes once nothing is left to show.
+        menus.onDeleteFromLibrary = { [weak self] _ in
+            self?.closesWhenEmpty = true
+        }
+        menus.onLibraryChange = { [weak self] in
+            self?.refreshDownloadStateUI()
+        }
         apply(model.state)
         model.start()
         observeDownloadTasks()
@@ -488,6 +496,7 @@ class AlbumDetailViewController: CatalogPageViewController {
                     cell.configure(trackContent(for: rows[index], at: index))
                     let song = tracks[index]
                     cell.onDownload = { [weak self] in self?.saveTrackToLibrary(song) }
+                    menus.applyAccessibilityActions(to: cell, for: .song(songRef(for: song)), playContext: albumSongs)
                 }
                 return cell
 

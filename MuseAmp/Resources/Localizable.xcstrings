@@ -129,6 +129,22 @@
         }
       }
     },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：%@"
+          }
+        }
+      }
+    },
     "%lld" : {
       "localizations" : {
         "en" : {
@@ -577,6 +593,38 @@
         }
       }
     },
+    "Added %lld Songs to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added %lld Songs to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 %lld 首歌曲添加到“%@”"
+          }
+        }
+      }
+    },
+    "Added to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加到“%@”"
+          }
+        }
+      }
+    },
     "Added to play next" : {
       "localizations" : {
         "en" : {
@@ -941,6 +989,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请在设置中允许相机访问，或改用手动输入地址。"
+          }
+        }
+      }
+    },
+    "Already Liked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already Liked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已喜欢"
           }
         }
       }
@@ -2097,18 +2161,18 @@
         }
       }
     },
-    "Delete \"%@\" from your saved songs? This cannot be undone." : {
+    "Delete \"%@\" from your library? This cannot be undone." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete \"%@\" from your saved songs? This cannot be undone."
+            "value" : "Delete \"%@\" from your library? This cannot be undone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要从已保存的歌曲中删除“%@”吗？此操作不可撤销。"
+            "value" : "要从曲库中删除“%@”吗？此操作不可撤销。"
           }
         }
       }
@@ -2285,22 +2349,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除选取项"
-          }
-        }
-      }
-    },
-    "Delete Song" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete Song"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除歌曲"
           }
         }
       }
@@ -3955,54 +4003,6 @@
         }
       }
     },
-    "Move \"%@\" out of this playlist?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move \"%@\" out of this playlist?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要将“%@”移出此歌单吗？"
-          }
-        }
-      }
-    },
-    "Move Out" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move Out"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移出"
-          }
-        }
-      }
-    },
-    "Move Out Song" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move Out Song"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移出歌曲"
-          }
-        }
-      }
-    },
     "Name" : {
       "localizations" : {
         "en" : {
@@ -5091,6 +5091,22 @@
         }
       }
     },
+    "Playlist not found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist not found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到歌单"
+          }
+        }
+      }
+    },
     "Playlists" : {
       "localizations" : {
         "en" : {
@@ -5711,6 +5727,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除"
+          }
+        }
+      }
+    },
+    "Remove \"%@\" from this playlist?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove \"%@\" from this playlist?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要将“%@”从此歌单中移除吗？"
           }
         }
       }
@@ -6851,22 +6883,6 @@
         }
       }
     },
-    "Show in Album" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show in Album"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在专辑中显示"
-          }
-        }
-      }
-    },
     "Shuffle" : {
       "localizations" : {
         "en" : {
@@ -7727,6 +7743,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将替换当前 Apple TV 会话的播放列表。"
+          }
+        }
+      }
+    },
+    "The queue changed. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The queue changed. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "队列已变化，请重试。"
           }
         }
       }

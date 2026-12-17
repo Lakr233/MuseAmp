@@ -185,12 +185,36 @@ struct MenuInvocation {
     let place: MenuPlace
     let argument: MenuArgument
     let facts: MenuFacts
-    /// The list on screen, read at tap time.
-    let playContext: [SongRef]
+    /// Reads the list on screen. Only the actions that play within it call
+    /// it, so Like or Export on a long list maps nothing (review M4).
+    let readPlayContext: @MainActor () -> [SongRef]
     let performer: any MenuPerforming
+
+    init(
+        action: MenuActionID,
+        subject: MenuSubject,
+        place: MenuPlace,
+        argument: MenuArgument,
+        facts: MenuFacts,
+        playContext: @escaping @MainActor () -> [SongRef] = { [] },
+        performer: any MenuPerforming,
+    ) {
+        self.action = action
+        self.subject = subject
+        self.place = place
+        self.argument = argument
+        self.facts = facts
+        readPlayContext = playContext
+        self.performer = performer
+    }
 
     var songs: [SongRef] {
         facts.songs(of: subject)
+    }
+
+    /// The list on screen, read at tap time.
+    @MainActor var playContext: [SongRef] {
+        readPlayContext()
     }
 }
 
@@ -205,12 +229,13 @@ protocol MenuPerforming: AnyObject {
     func playNext(_ songs: [SongRef]) async
     func addToQueue(_ songs: [SongRef]) async
     func playQueue(from index: Int)
+    func playQueueItemNext(at index: Int) async
     func restartCurrentSong()
     func removeFromQueue(at index: Int)
     func toggleLike(_ song: SongRef)
     func addToPlaylist(_ songs: [SongRef], playlistID: UUID)
     func addToNewPlaylist(_ songs: [SongRef])
-    func download(_ song: SongRef)
+    func download(_ song: SongRef) async
     func retryDownload(trackID: String)
     func allowCellularDownload(trackID: String)
     func cancelDownload(trackID: String)
@@ -252,6 +277,10 @@ enum MenuCatalogue {
     /// Red actions that do not ask first (decision 3): taking a song off
     /// the queue and cancelling one download.
     static let unconfirmedDestructiveActions: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
+
+    /// Actions that take away the row the menu was opened on: they run
+    /// once the menu has closed (`MenuHost.afterContextMenuCloses`).
+    static let waitsForMenuToClose: Set<MenuActionID> = [.removeFromQueue, .cancelDownload]
 }
 
 // MARK: - Rules shared by the group files

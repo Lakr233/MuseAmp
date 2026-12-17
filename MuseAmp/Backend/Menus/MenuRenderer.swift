@@ -148,18 +148,65 @@ struct MenuRenderer {
         return UISwipeActionsConfiguration(actions: [action])
     }
 
-    /// The top-level items as VoiceOver actions; submenus and pending
-    /// items are left to the menu.
+    /// The menu as VoiceOver actions, in its order. A submenu gives one
+    /// action per pick, named after both ("Add to Playlist: Mix"). An item
+    /// waiting for an async fact (Go to Artist) loads it when chosen and
+    /// runs what it turns into only when that is a single action, or a
+    /// submenu whose first pick is the plain choice (the main artist).
+    /// Any other submenu runs nothing: its picks were never offered.
     func accessibilityActions(for plan: MenuPlan) -> [UIAccessibilityCustomAction] {
-        let perform = perform
-        return plan.items.filter { !$0.isDisabled }.map { item in
-            UIAccessibilityCustomAction(
-                name: item.title,
-                image: UIImage(systemName: item.symbol),
-            ) { _ in
-                perform(item)
-                return true
+        plan.sections.flatMap(\.self).flatMap { node -> [UIAccessibilityCustomAction] in
+            switch node {
+            case let .item(item):
+                item.isDisabled ? [] : [accessibilityAction(for: item, named: item.title)]
+            case let .submenu(submenu):
+                submenu.sections.flatMap(\.self).filter { !$0.isDisabled }.map { item in
+                    accessibilityAction(
+                        for: item,
+                        named: String(localized: "\(submenu.title): \(item.title)"),
+                    )
+                }
+            case let .pending(id, title):
+                [pendingAccessibilityAction(for: id, named: title)]
             }
+        }
+    }
+
+    private func accessibilityAction(for item: MenuPlanItem, named name: String) -> UIAccessibilityCustomAction {
+        let perform = perform
+        return UIAccessibilityCustomAction(
+            name: name,
+            image: UIImage(systemName: item.symbol),
+        ) { _ in
+            perform(item)
+            return true
+        }
+    }
+
+    private func pendingAccessibilityAction(for id: MenuActionID, named name: String) -> UIAccessibilityCustomAction {
+        let renderer = self
+        return UIAccessibilityCustomAction(name: name) { _ in
+            Task { @MainActor in
+                let nodes = await renderer.resolvePending([id])
+                if let item = Self.runnableAlone(nodes.first), !item.isDisabled {
+                    renderer.perform(item)
+                }
+            }
+            return true
+        }
+    }
+
+    /// What a waiting VoiceOver action may run by itself: a single item,
+    /// or the first pick of a submenu that marks it as the plain choice.
+    /// Never a pick of a list of choices, such as a playlist to add to.
+    static func runnableAlone(_ node: MenuPlanNode?) -> MenuPlanItem? {
+        switch node {
+        case let .item(item):
+            item
+        case let .submenu(submenu) where submenu.firstPickIsDefault:
+            submenu.sections.flatMap(\.self).first
+        case .submenu, .pending, nil:
+            nil
         }
     }
 }

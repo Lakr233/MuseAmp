@@ -35,60 +35,16 @@ extension NowPlayingListSectionView {
         onSelectQueueTrack(item.queueIndex)
     }
 
+    /// The row's menu, named by its row: one song can be queued twice.
     func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard let item = displayItem(at: indexPath),
-              let currentPlayerIndex = playerIndex
-        else {
+        guard let menus, let (subject, rowKey) = menuSubject(at: indexPath) else {
             return nil
         }
-
-        let queueIndex = item.queueIndex
-        let isCurrentTrack = queueIndex == currentPlayerIndex
-        let isHistoryTrack = queueIndex < currentPlayerIndex
-
-        return UIContextMenuConfiguration(
-            identifier: indexPath as NSIndexPath,
-            previewProvider: nil,
-        ) { [weak self] _ in
-            let primaryAction = if isCurrentTrack {
-                UIAction(
-                    title: String(localized: "Play from Beginning"),
-                    image: UIImage(systemName: "arrow.counterclockwise"),
-                ) { _ in
-                    self?.onRestartCurrentTrack()
-                }
-            } else {
-                UIAction(
-                    title: String(localized: "Play from Here"),
-                    image: UIImage(systemName: "play"),
-                ) { _ in
-                    self?.onPlayFromHere(queueIndex)
-                }
-            }
-
-            let secondaryAction = if isHistoryTrack {
-                UIAction(
-                    title: String(localized: "Play Next"),
-                    image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward"),
-                ) { _ in
-                    self?.onPlayNext(queueIndex)
-                }
-            } else {
-                UIAction(
-                    title: String(localized: "Remove from Queue"),
-                    image: UIImage(systemName: "text.badge.minus"),
-                    attributes: .destructive,
-                ) { _ in
-                    self?.pendingContextMenuRemoval = queueIndex
-                }
-            }
-
-            return UIMenu(children: [primaryAction, secondaryAction])
-        }
+        return menus.contextMenu(subject, rowKey: rowKey)
     }
 
     func tableView(
@@ -107,19 +63,57 @@ extension NowPlayingListSectionView {
 
     func tableView(
         _: UITableView,
+        willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator _: (any UIContextMenuInteractionAnimating)?,
+    ) {
+        menus?.contextMenuWillDisplay(configuration)
+    }
+
+    /// Remove from Queue waits until the menu has gone, so its row does not
+    /// leave under it.
+    func tableView(
+        _: UITableView,
         willEndContextMenuInteraction _: UIContextMenuConfiguration,
         animator: (any UIContextMenuInteractionAnimating)?,
     ) {
-        guard let queueIndex = pendingContextMenuRemoval else { return }
-        pendingContextMenuRemoval = nil
+        menus?.contextMenuWillEnd(animator: animator)
+    }
 
-        if let animator {
-            animator.addCompletion { [weak self] in
-                self?.onRemoveQueueTrack(queueIndex)
-            }
-        } else {
-            onRemoveQueueTrack(queueIndex)
+    /// Remove, without asking, on the songs still to come (plan §8.5).
+    func tableView(
+        _: UITableView,
+        trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
+    ) -> UISwipeActionsConfiguration? {
+        guard let menus,
+              let item = displayItem(at: indexPath),
+              let playerIndex, item.queueIndex > playerIndex,
+              let (subject, _) = menuSubject(at: indexPath)
+        else {
+            return nil
         }
+        return menus.trailingSwipe(subject)
+    }
+
+    /// The row's menu as VoiceOver actions.
+    func applyMenuAccessibilityActions(to cell: UITableViewCell, at indexPath: IndexPath) {
+        // nil clears a reused cell's actions.
+        menus?.applyAccessibilityActions(to: cell, for: menuSubject(at: indexPath)?.0)
+    }
+
+    /// The queue row as a menu subject, with the song the queue holds at
+    /// its index (the host reads it), and the row's key.
+    private func menuSubject(at indexPath: IndexPath) -> (MenuSubject, String)? {
+        guard case let .track(trackID, occurrence) = dataSource.itemIdentifier(for: indexPath),
+              let item = displayItem(at: indexPath),
+              let subject = menus?.queueItemSubject(at: item.queueIndex, trackID: trackID)
+        else {
+            return nil
+        }
+        return (subject, Self.rowKey(trackID: trackID, occurrence: occurrence))
+    }
+
+    private static func rowKey(trackID: String, occurrence: Int) -> String {
+        "\(occurrence):\(trackID)"
     }
 
     private func contextMenuPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
@@ -127,6 +121,15 @@ extension NowPlayingListSectionView {
             for: configuration,
             in: queueTableView,
             backgroundColor: Palette.rowHighlightColor,
-        )
+        ) { [weak self] itemID in
+            guard let key = itemID.rowKey,
+                  let separator = key.firstIndex(of: ":"),
+                  let occurrence = Int(key[..<separator])
+            else {
+                return nil
+            }
+            let trackID = String(key[key.index(after: separator)...])
+            return self?.dataSource.indexPath(for: .track(trackID: trackID, occurrence: occurrence))
+        }
     }
 }

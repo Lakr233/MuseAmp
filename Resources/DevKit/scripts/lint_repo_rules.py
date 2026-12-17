@@ -533,7 +533,11 @@ def check_regex_on_swift(
     exempt: frozenset[str] = frozenset(),
     allowlist: dict[str, tuple[int, str]] | None = None,
     use_no_comments: bool = False,
+    exact_allowlist: bool = False,
 ) -> list[Violation]:
+    """`exact_allowlist`: an allowlisted file must hold exactly its count, so
+    an entry that is too high (or a file down to 0) fails until it is
+    lowered; allowlists that may only shrink use it."""
     violations: list[Violation] = []
     for rel_path in files:
         if rel_path in exempt:
@@ -541,11 +545,20 @@ def check_regex_on_swift(
         st = ctx.swift(rel_path)
         haystack = st.no_comments if use_no_comments else st.code_only
         matches = list(pattern.finditer(haystack))
-        if not matches:
-            continue
         if allowlist and rel_path in allowlist:
             max_count, _reason = allowlist[rel_path]
-            if len(matches) <= max_count:
+            if len(matches) == max_count or (len(matches) < max_count and not exact_allowlist):
+                continue
+            if len(matches) < max_count:
+                violations.append(
+                    Violation(
+                        rule,
+                        rel_path,
+                        1,
+                        f"Stale allowlist entry: found {len(matches)}, allowlist says {max_count}; "
+                        "lower the entry, or remove it at 0.",
+                    )
+                )
                 continue
             violations.append(
                 Violation(
@@ -555,6 +568,8 @@ def check_regex_on_swift(
                     f"{message} (found {len(matches)}, allowlist cap is {max_count})",
                 )
             )
+            continue
+        if not matches:
             continue
         for m in matches:
             violations.append(Violation(rule, rel_path, st.line_of(m.start()), message))
@@ -1184,35 +1199,33 @@ def rule_targeted_preview_in_helper(ctx: RepoContext) -> list[Violation]:
 MENUS_DIR = "MuseAmp/Backend/Menus/"
 MENU_HOST = "MuseAmp/Backend/Menus/MenuHost.swift"
 
-# Call sites from before the menu core, with how many each file may keep.
-# Every later phase moves screens to `MenuHost` and lowers or removes their
-# entries; nothing may be added.
+# Call sites from before the menu core, with exactly how many each file
+# keeps. Every later phase moves screens to `MenuHost` and lowers or removes
+# their entries; nothing may be added, and an entry above its file's count
+# fails until it is lowered.
 MENUS_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
-    "MuseAmp/Interface/Browse/AlbumDetail/AlbumDetailViewController+Table.swift": (3, "album page rows; phase 2"),
     "MuseAmp/Interface/Browse/Albums/SongLibraryViewController+Table.swift": (3, "album rows; phase 3"),
-    "MuseAmp/Interface/Browse/ArtistDetail/ArtistDetailViewController+Table.swift": (1, "artist page rows; phases 2-3"),
     "MuseAmp/Interface/Browse/Artists/ArtistsViewController.swift": (1, "artist rows; phase 3"),
-    "MuseAmp/Interface/Browse/Downloads/DownloadsViewController.swift": (3, "download rows; phase 2"),
-    "MuseAmp/Interface/Browse/Songs/SongsViewController+Table.swift": (2, "song swipe; phase 2"),
-    "MuseAmp/Interface/Browse/Songs/SongsViewController.swift": (1, "song rows; phase 2"),
     "MuseAmp/Interface/Browse/Support/AlbumShelfCell.swift": (1, "shelf covers; phase 3"),
     "MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": (1, "lyric lines keep their own menu (plan 4.4)"),
-    "MuseAmp/Interface/NowPlaying/Sections/NowPlayingListSectionView+Delegate.swift": (1, "queue rows; phase 2"),
-    "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": (4, "playlist page rows, swipe, drag; phases 2 and 5"),
+    "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": (1, "playlist page drag; phase 5"),
     "MuseAmp/Interface/Playlist/PlaylistViewController+Table.swift": (1, "playlist rows; phase 3"),
-    "MuseAmp/Interface/Root/PlaybackPopupCoordinator.swift": (1, "mini player; phase 2"),
     "MuseAmp/Interface/Root/SidebarViewController.swift": (1, "sidebar playlist rows; phase 3"),
-    "MuseAmp/Interface/Search/SearchViewController+Table.swift": (4, "search rows and history; phases 2-4"),
+    "MuseAmp/Interface/Search/SearchViewController+Table.swift": (4, "album, artist and playlist rows (phase 3); history (phase 4)"),
 }
 
 BAR_MENU_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
-    "MuseAmp/Interface/Browse/AlbumDetail/AlbumDetailViewController.swift": (1, "album page \u2026; phase 4"),
-    "MuseAmp/Interface/Browse/ArtistDetail/ArtistDetailViewController.swift": (1, "artist page \u2026; phase 4"),
+    "MuseAmp/Interface/Browse/AlbumDetail/AlbumDetailViewController.swift": (2, "album page \u2026; phase 4"),
+    "MuseAmp/Interface/Browse/ArtistDetail/ArtistDetailViewController.swift": (3, "artist page \u2026; phase 4"),
     "MuseAmp/Interface/Browse/Downloads/DownloadsViewController.swift": (1, "Downloads \u2026; phase 4"),
     "MuseAmp/Interface/Browse/Support/LibraryListViewController.swift": (2, "list and Select mode \u2026; phase 4"),
+    "MuseAmp/Interface/Common/MediaHeaderCell.swift": (1, "header artist links; phase 3"),
     "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Menu.swift": (1, "playlist page \u2026; phase 4"),
     "MuseAmp/Interface/Playlist/PlaylistViewController.swift": (1, "Playlists +; phase 4"),
+    "MuseAmp/Interface/Settings/ConfigurableInfoView.swift": (1, "settings value copy, not a media menu"),
     "MuseAmp/Interface/Settings/LogViewerController.swift": (1, "log viewer, not a media menu"),
+    "MuseAmp/Interface/Sync/SyncContentPickerViewController.swift": (1, "sync picker, not a media menu"),
+    "MuseAmpTV/Interface/Pairing/TVQRPairingView.swift": (2, "tvOS pairing device picker, not a media menu"),
 }
 
 
@@ -1231,11 +1244,14 @@ def rule_menus_through_host(ctx: RepoContext) -> list[Violation]:
         "Build context menus, swipe actions and drag items through `MenuHost` "
         "(MuseAmp/Backend/Menus/), from the menu catalogue.",
         allowlist=MENUS_THROUGH_HOST_ALLOWLIST,
+        exact_allowlist=True,
     )
 
 
 def rule_bar_menu_through_host(ctx: RepoContext) -> list[Violation]:
     # A page's "…" is `MenuHost.pageButton`: titled, deferred, created once.
+    # Any other button shows a menu the host made (`buttonMenu`), handed in;
+    # a `.menu =` built on the spot is the eager menu the host replaces.
     return check_regex_on_swift(
         ctx,
         "bar-menu-through-host",
@@ -1243,10 +1259,13 @@ def rule_bar_menu_through_host(ctx: RepoContext) -> list[Violation]:
         re.compile(
             r"\bUIBarButtonItem\s*(?:\.\s*init\s*)?\("
             r"(?:[^()]|\((?:[^()]|\([^()]*\))*\))*?\bmenu\s*:"
+            r"|\.menu\s*=(?!=)"
         ),
-        "Make a bar button with a menu through `MenuHost.pageButton`.",
+        "Give a bar button or button its menu through `MenuHost` "
+        "(`pageButton`, `buttonMenu`).",
         exempt=frozenset({MENU_HOST}),
         allowlist=BAR_MENU_THROUGH_HOST_ALLOWLIST,
+        exact_allowlist=True,
     )
 
 
@@ -2590,20 +2609,35 @@ def run_self_test() -> int:
     check(
         "menus-allowlisted-ok",
         "menus-through-host",
-        {"MuseAmp/Interface/Browse/Songs/SongsViewController+Table.swift": "UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: t) { _, _, c in c(true) }])\n"},
+        {"MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": "let d = UIDragItem(itemProvider: p)\n"},
         False,
     )
     check(
         "menus-allowlist-cap-bad",
         "menus-through-host",
-        {"MuseAmp/Interface/Browse/Songs/SongsViewController.swift": "UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\nUIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"},
+        {"MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": "let d = UIDragItem(itemProvider: p)\nlet e = UIDragItem(itemProvider: q)\n"},
+        True,
+    )
+    check(
+        "menus-allowlist-stale-bad",
+        "menus-through-host",
+        {"MuseAmp/Interface/Search/SearchViewController+Table.swift": "UIContextMenuConfiguration(identifier: nil, previewProvider: nil)\n"},
+        True,
+    )
+    check(
+        "menus-allowlist-zero-bad",
+        "menus-through-host",
+        {"MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": "let x = 1\n"},
         True,
     )
     check("bar-menu-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(\n    image: UIImage(systemName: \"ellipsis.circle\"),\n    menu: menu,\n)\n"}, True)
     check("bar-menu-title-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(title: t, image: nil, primaryAction: nil, menu: m)\n"}, True)
     check("bar-menu-host-ok", "bar-menu-through-host", {"MuseAmp/Backend/Menus/MenuHost.swift": "let b = UIBarButtonItem(title: t, image: i, menu: m)\n"}, False)
     check("bar-menu-action-ok", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(image: UIImage(systemName: \"plus\"), primaryAction: UIAction { _ in go(1) })\n"}, False)
-    check("bar-menu-later-menu-ok", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(image: i)\nlet m = UIMenu(title: t, children: [])\nb.menu = m\n"}, False)
+    check("bar-menu-later-menu-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIBarButtonItem(image: i)\nlet m = UIMenu(title: t, children: [])\nb.menu = m\n"}, True)
+    check("bar-menu-optional-assign-bad", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "navigationItem.rightBarButtonItem?.menu = buildMenu()\n"}, True)
+    check("bar-menu-compare-ok", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "if button.menu == nil { return }\n"}, False)
+    check("bar-menu-host-menu-ok", "bar-menu-through-host", {"MuseAmp/Interface/A.swift": "let b = UIButton(type: .system)\nb.showsMenuAsPrimaryAction = true\n"}, False)
     check("bar-menu-allowlisted-ok", "bar-menu-through-host", {"MuseAmp/Interface/Settings/LogViewerController.swift": "let b = UIBarButtonItem(image: i, menu: m)\n"}, False)
     check("present-handed-in-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "viewController.present(alert, animated: true)\n"}, True)
     check("present-optional-bad", "present-from-topmost", {"MuseAmp/Interface/A.swift": "presenter?.present(nav, animated: false)\n"}, True)

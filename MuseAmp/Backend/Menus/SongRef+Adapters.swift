@@ -23,6 +23,7 @@ nonisolated extension SongRef {
             albumTitle: record.albumTitle,
             durationMillis: record.durationSeconds > 0 ? Int((record.durationSeconds * 1000).rounded()) : nil,
             trackNumber: record.trackNumber,
+            relativePath: record.relativePath,
         )
     }
 
@@ -34,6 +35,7 @@ nonisolated extension SongRef {
             albumID: row.albumID,
             albumTitle: row.albumTitle,
             durationMillis: row.durationSeconds > 0 ? Int((row.durationSeconds * 1000).rounded()) : nil,
+            relativePath: row.relativePath,
         )
     }
 
@@ -49,11 +51,13 @@ nonisolated extension SongRef {
             artworkURL: entry.artworkURL,
             durationMillis: entry.durationMillis,
             trackNumber: entry.trackNumber,
+            lyrics: entry.lyrics,
         )
     }
 
     /// A server song. Its cover is kept only when it is a plain URL: a
-    /// cover built from a cover art ID is signed for this session.
+    /// cover built from a cover art ID is signed for this session, so only
+    /// the ID comes along, for a download to sign again.
     init(_ song: CatalogSong, albumID: String? = nil, albumName: String? = nil) {
         self.init(
             trackID: song.id,
@@ -64,6 +68,7 @@ nonisolated extension SongRef {
             artworkURL: Self.storableArtworkURL(song.attributes.artwork),
             durationMillis: song.attributes.durationInMillis,
             trackNumber: song.attributes.trackNumber,
+            coverArtID: song.attributes.artwork?.coverArtID,
         )
     }
 
@@ -103,6 +108,7 @@ nonisolated extension SongRef {
             artworkURL: artworkURL,
             durationMillis: durationMillis,
             trackNumber: trackNumber,
+            lyrics: lyrics,
         )
     }
 
@@ -118,10 +124,7 @@ nonisolated extension SongRef {
     }
 
     static func storableArtworkURL(_ artwork: Artwork?) -> String? {
-        guard let artwork, artwork.coverArtID?.nilIfEmpty == nil else {
-            return nil
-        }
-        return artwork.url?.nilIfEmpty
+        artwork?.storableURL
     }
 }
 
@@ -131,5 +134,15 @@ extension PlaybackController {
     @discardableResult
     func toggleLiked(_ song: SongRef) -> LikedToggleResult {
         toggleLiked(entry: song.playlistEntry)
+    }
+
+    /// Likes the songs not liked yet in one write and returns them, once
+    /// each, or nil when Liked Songs could not be written.
+    func like(_ songs: [SongRef]) -> [SongRef]? {
+        guard let liked = like(entries: songs.map(\.playlistEntry)) else {
+            return nil
+        }
+        var likedIDs = Set(liked.map(\.trackID))
+        return songs.filter { likedIDs.remove($0.trackID) != nil }
     }
 }

@@ -90,6 +90,8 @@ extension PlaylistDetailViewController {
         DownloadSubmissionFeedbackPresenter.present(result)
     }
 
+    /// The host forwards the tap to the player, or offers the download:
+    /// playback never falls back to another song in the playlist.
     func playSong(at index: Int) {
         guard let playlist,
               playlist.songs.indices.contains(index)
@@ -98,70 +100,18 @@ extension PlaylistDetailViewController {
         let allTracks = playlistPlaybackTracks()
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let result = await environment.playbackController.performPrimaryAction(
-                on: allTracks[index],
+            await menus.performPrimaryAction(
+                on: SongRef(entry),
+                as: allTracks[index],
                 at: index,
                 in: { allTracks },
-                source: .playlist(playlistID),
                 start: .playList,
             )
-            if result == .unplayable {
-                presentDownloadSongAlert(for: entry)
-            }
-        }
-    }
-
-    /// Offered when the tapped song is not saved on this device: playback
-    /// never falls back to another song in the playlist.
-    func presentDownloadSongAlert(for entry: PlaylistEntry) {
-        AppLog.info(self, "presentDownloadSongAlert trackID=\(entry.trackID) playlistID=\(playlistID)")
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Download"),
-            message: String(localized: "Download this song before playing."),
-            confirmTitle: String(localized: "Download"),
-        ) { [weak self] in
-            Task { @MainActor [weak self] in
-                await self?.downloadSongs([entry])
-            }
         }
     }
 
     func playlistPlaybackTracks() -> [PlaybackTrack] {
         playlist?.songs.map(playbackTrack(for:)) ?? []
-    }
-
-    func availableTargetPlaylists(for entry: PlaylistEntry) -> [Playlist] {
-        store.playlists.filter { playlist in
-            playlist.id != playlistID && !playlist.songs.contains { $0.trackID == entry.trackID }
-        }
-    }
-
-    func confirmRemove(song: PlaylistEntry) {
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Move Out Song"),
-            message: String(localized: "Move \"\(song.title)\" out of this playlist?"),
-            confirmTitle: String(localized: "Move Out"),
-            confirmStyle: .destructive,
-        ) { [weak self] in
-            self?.removeSongFromPlaylist(song)
-        }
-    }
-
-    func confirmDeleteSong(_ song: PlaylistEntry) {
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Delete Song"),
-            message: String(localized: "Delete \"\(song.title)\" from your saved songs? This cannot be undone."),
-            confirmTitle: String(localized: "Delete Song"),
-            confirmStyle: .destructive,
-        ) { [weak self] in
-            guard let self else { return }
-            environment.libraryDatabase.removeTrack(trackID: song.trackID)
-            environment.playbackController.removeTracksFromQueue(trackIDs: [song.trackID])
-            removeSongFromPlaylist(song)
-        }
     }
 
     func confirmRemoveDuplicateSongs() {

@@ -5,6 +5,7 @@
 //  Created by @Lakr233 on 2026/04/11.
 //
 
+import MuseAmpDatabaseKit
 import UIKit
 
 // MARK: - UITableViewDelegate
@@ -14,18 +15,11 @@ extension AlbumDetailViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let item = dataSource.itemIdentifier(for: indexPath),
               case let .track(id) = item,
-              let index = rowIndex(forItemID: id),
-              let selected = row(at: indexPath)
+              let index = rowIndex(forItemID: id)
         else { return }
-        // UI 7.3: what a tap does follows the row's mark.
-        switch trackMark(for: selected.row) {
-        case .downloading:
-            openDownloads()
-        case .failed:
-            environment.downloadManager.retryFailed(trackID: selected.row.songID)
-        case .none, .notDownloaded:
-            playTrack(at: index)
-        }
+        // UI 7.3: the host plays the song, or, without a file, retries a
+        // failed download, opens Downloads for one under way, or offers it.
+        playTrack(at: index)
     }
 
     func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -46,39 +40,35 @@ extension AlbumDetailViewController {
         return false
     }
 
+    /// Delete from Library, for a downloaded song only.
     func tableView(
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard let track = row(at: indexPath)?.song,
-              environment.downloadStore.isDownloaded(trackID: track.id)
-        else { return nil }
-
-        let delete = UIContextualAction(style: .destructive, title: String(localized: "Delete")) { [weak self] _, _, completion in
-            self?.confirmDeleteTrack(track)
-            completion(true)
-        }
-        return UISwipeActionsConfiguration(actions: [delete])
+        guard let song = songRef(at: indexPath) else { return nil }
+        return menus.trailingSwipe(.song(song))
     }
 
+    /// The song menu, named by the row's item ID: the same song can show
+    /// twice on an album.
     func tableView(
         _: UITableView,
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard let track = row(at: indexPath)?.song else {
+        guard case let .track(id) = dataSource.itemIdentifier(for: indexPath),
+              let song = songRef(at: indexPath)
+        else {
             return nil
         }
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            self?.buildTrackMenu(for: track)
-        }
+        return menus.contextMenu(.song(song), rowKey: id, playContext: albumSongs)
     }
 
     func tableView(
         _: UITableView,
         previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        contextMenuTargetedPreview(for: configuration)
+        trackPreview(for: configuration)
     }
 
     // MARK: Holding updates while a row is swiped (UI 8, rule 3)
@@ -95,22 +85,48 @@ extension AlbumDetailViewController {
         _: UITableView,
         previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration,
     ) -> UITargetedPreview? {
-        contextMenuTargetedPreview(for: configuration)
+        trackPreview(for: configuration)
     }
 
+    private func trackPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        contextMenuTargetedPreview(for: configuration) { [weak self] itemID in
+            itemID.rowKey.flatMap { self?.dataSource.indexPath(for: .track(id: $0)) }
+        }
+    }
+
+    // MARK: Songs for the menus
+
+    func songRef(at indexPath: IndexPath) -> SongRef? {
+        row(at: indexPath).map { songRef(for: $0.song) }
+    }
+
+    /// The page's album, so a song saved or liked from here keeps it.
+    func songRef(for song: CatalogSong) -> SongRef {
+        SongRef(
+            song,
+            albumID: album.id.nilIfEmpty ?? reference.albumID,
+            albumName: song.attributes.albumName ?? album.attributes.name,
+        )
+    }
+
+    /// The album's songs, read when Play is tapped.
+    var albumSongs: @MainActor () -> [SongRef] {
+        { [weak self] in
+            guard let self else { return [] }
+            return tracks.map(songRef(for:))
+        }
+    }
+
+    /// The host forwards the tap to the player, or offers the download.
     func playTrack(at index: Int) {
         guard tracks.indices.contains(index) else { return }
         let track = tracks[index]
-        guard let playbackTrack = downloadedPlaybackTrack(for: track) else {
-            presentDownloadTrackAlert(for: track)
-            return
-        }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await environment.playbackController.performPrimaryAction(
-                on: playbackTrack,
+            await menus.performPrimaryAction(
+                on: songRef(for: track),
+                as: playbackTrack(for: track),
                 in: { downloadedAlbumPlaybackTracks() },
-                source: .album(id: album.id),
             )
         }
     }

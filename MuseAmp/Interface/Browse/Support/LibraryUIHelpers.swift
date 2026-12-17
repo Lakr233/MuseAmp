@@ -57,10 +57,10 @@ enum CreatePlaylistAlertPresenter {
                 AppLog.warning("CreatePlaylistAlertPresenter", "createPlaylist empty name after trim, ignoring")
                 return
             }
-            let playlist = store.createPlaylist(name: trimmed)
-            for entry in entries {
-                _ = store.addSong(entry, to: playlist.id)
-            }
+            // One write for the playlist and its songs (B15).
+            let playlist = entries.isEmpty
+                ? store.createPlaylist(name: trimmed)
+                : store.createPlaylist(name: trimmed, songs: entries)
             onCreated(playlist)
         }
     }
@@ -186,35 +186,6 @@ enum LibraryUI {
             return []
         }
     }
-
-    static func repairArtworkAction(
-        for track: AudioTrackRecord,
-        on viewController: UIViewController,
-        repairService: TrackArtworkRepairService,
-    ) -> UIAction? {
-        guard track.trackID.isCatalogID || track.albumID.isCatalogID else { return nil }
-        return TrackArtworkRepairPresenter.makeMenuAction { [weak viewController] _ in
-            guard let viewController else { return }
-            TrackArtworkRepairPresenter.present(
-                on: viewController,
-                track: track,
-                repairService: repairService,
-            )
-        }
-    }
-
-    static func repairArtworkAction(
-        forTrackID trackID: String,
-        on viewController: UIViewController,
-        environment: AppEnvironment,
-    ) -> UIAction? {
-        guard let localTrack = environment.libraryDatabase.trackOrNil(byID: trackID) else { return nil }
-        return repairArtworkAction(
-            for: localTrack,
-            on: viewController,
-            repairService: environment.trackArtworkRepairService,
-        )
-    }
 }
 
 // MARK: - Cell Tint Highlight
@@ -275,7 +246,11 @@ extension MediaDetailViewController {
             .store(in: &cancellables)
     }
 
-    func contextMenuTargetedPreview(for configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        MenuPreview.targetedPreview(for: configuration, in: tableView)
+    /// `locate` turns a menu's row key into the row's index path now.
+    func contextMenuTargetedPreview(
+        for configuration: UIContextMenuConfiguration,
+        locate: ((MenuItemID) -> IndexPath?)? = nil,
+    ) -> UITargetedPreview? {
+        MenuPreview.targetedPreview(for: configuration, in: tableView, locate: locate)
     }
 }

@@ -17,21 +17,10 @@ extension AlbumDetailViewController {
         song.playbackTrack(apiClient: apiClient, cachedArtworkURL: environment.paths.cachedArtworkURL(for: song.id))
     }
 
-    func albumPlaybackTracks() -> [PlaybackTrack] {
-        tracks.map(playbackTrack(for:))
-    }
-
     /// The downloaded songs in album order, from one library query.
     func downloadedAlbumPlaybackTracks() -> [PlaybackTrack] {
         let downloaded = environment.downloadStore.downloadedTrackIDs(among: tracks.map(\.id))
         return tracks.filter { downloaded.contains($0.id) }.map(playbackTrack(for:))
-    }
-
-    func downloadedPlaybackTrack(for track: CatalogSong) -> PlaybackTrack? {
-        guard environment.downloadStore.isDownloaded(trackID: track.id) else {
-            return nil
-        }
-        return playbackTrack(for: track)
     }
 
     /// Plays the downloaded songs; a partly downloaded album plays what it
@@ -92,19 +81,6 @@ extension AlbumDetailViewController {
             confirmTitle: String(localized: "Download All"),
         ) { [weak self] in
             self?.saveToLibrary()
-        }
-    }
-
-    func presentDownloadTrackAlert(for track: CatalogSong) {
-        let isDownloaded = environment.downloadStore.isDownloaded(trackID: track.id)
-        AppLog.info(self, "presentDownloadTrackAlert trackID=\(track.id) isDownloaded=\(isDownloaded)")
-        ConfirmationAlertPresenter.present(
-            on: self,
-            title: String(localized: "Download"),
-            message: String(localized: "Download this song before playing."),
-            confirmTitle: String(localized: "Download"),
-        ) { [weak self] in
-            self?.saveTrackToLibrary(track)
         }
     }
 }

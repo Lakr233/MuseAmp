@@ -69,6 +69,9 @@ final class SongsViewController: LibraryListViewController {
         if artist != nil {
             navigationItem.largeTitleDisplayMode = .never
         }
+        menus.onLibraryChange = { [weak self] in
+            self?.reloadTracks()
+        }
     }
 
     override func configureTableCells() {
@@ -83,6 +86,7 @@ final class SongsViewController: LibraryListViewController {
             artworkURL: environment.paths.cachedArtworkURL(for: song.trackID),
             pageArtistKey: artist?.key,
         ))
+        menus.applyAccessibilityActions(to: cell, for: .song(SongRef(song)), playContext: shownSongs)
         return cell
     }
 
@@ -109,14 +113,18 @@ final class SongsViewController: LibraryListViewController {
     }
 
     override func trailingSwipeActions(for item: LibraryListItem) -> UISwipeActionsConfiguration? {
-        buildTrailingSwipeActions(for: item)
+        guard let song = song(for: item) else { return nil }
+        return menus.trailingSwipe(.song(SongRef(song)))
     }
 
-    override func contextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+    override func contextMenuConfiguration(for item: LibraryListItem, at _: IndexPath) -> UIContextMenuConfiguration? {
         guard let song = song(for: item) else { return nil }
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            self?.buildContextMenu(for: song)
-        }
+        return menus.contextMenu(.song(SongRef(song)), rowKey: item.identifier, playContext: shownSongs)
+    }
+
+    /// The list Play plays a song in, read when it is tapped.
+    var shownSongs: @MainActor () -> [SongRef] {
+        { [weak self] in self?.allSongs.map(SongRef.init) ?? [] }
     }
 
     override func libraryDidSync() {
