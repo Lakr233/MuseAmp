@@ -173,7 +173,7 @@ struct IntentLibraryLookupTests {
     @Test
     func `recently played track IDs are newest first with a stable tie order`() {
         let base = Date(timeIntervalSince1970: 1000)
-        let ids = IntentLibraryLookup.recentlyPlayedTrackIDs(
+        let ids = IntentLibraryLookup.recentlyPlayedIDs(
             ["b": base, "a": base, "c": base.addingTimeInterval(5), "d": base.addingTimeInterval(-5)],
             limit: 3,
         )

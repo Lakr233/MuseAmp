@@ -81,13 +81,26 @@ struct IntentLibraryLookup {
         }
     }
 
-    /// Recently played albums, then recently added ones.
+    /// Recently played albums, then recently added ones. Reads only those
+    /// rows: the system asks for suggestions after every App Shortcut
+    /// parameter refresh.
     func suggestedAlbums() async throws -> [AlbumGroup] {
-        let lastPlayed = playHistoryStore.albumLastPlayedDates()
+        let playedIDs = Self.recentlyPlayedIDs(playHistoryStore.albumLastPlayedDates(), limit: Self.historyScanLimit)
+        let limit = Self.suggestionLimit
         return try await databaseManager.read { manager in
-            let recentlyAdded = try manager.albums(order: .recentlyAdded).rows
-            let ordered = PlayHistoryStore.sortedByRecentlyPlayed(recentlyAdded) { lastPlayed[$0.albumID] }
-            return Array(ordered.prefix(Self.suggestionLimit))
+            var result: [AlbumGroup] = []
+            var known: Set<String> = []
+            for albumID in playedIDs where !albumID.isEmpty {
+                guard result.count < limit else { break }
+                if let album = try manager.album(albumID: albumID), known.insert(album.albumID).inserted {
+                    result.append(album)
+                }
+            }
+            if result.count < limit {
+                let recentlyAdded = try manager.albums(order: .recentlyAdded, limit: limit).rows
+                result += recentlyAdded.lazy.filter { !known.contains($0.albumID) }.prefix(limit - result.count)
+            }
+            return result
         }
     }
 
@@ -112,7 +125,7 @@ struct IntentLibraryLookup {
     /// The main artists of recently played songs, then the artists with
     /// the most songs.
     func suggestedArtists() async throws -> [LibraryArtist] {
-        let recentTrackIDs = Self.recentlyPlayedTrackIDs(playHistoryStore.trackLastPlayedDates(), limit: 100)
+        let recentTrackIDs = Self.recentlyPlayedIDs(playHistoryStore.trackLastPlayedDates(), limit: Self.historyScanLimit)
         return try await databaseManager.read { manager in
             let credits = try manager.credits(forTrackIDs: recentTrackIDs)
             var keys: [String] = []
@@ -127,12 +140,8 @@ struct IntentLibraryLookup {
             var result = try keys.compactMap { try manager.artist(key: $0) }.filter(\.isListed)
             if result.count < Self.suggestionLimit {
                 let known = Set(result.map(\.key))
-                let byLibrary = try manager.artists().rows
-                    .filter { !$0.key.isEmpty && !known.contains($0.key) }
-                    .sorted { lhs, rhs in
-                        lhs.songCount == rhs.songCount ? lhs.name < rhs.name : lhs.songCount > rhs.songCount
-                    }
-                result += byLibrary
+                result += try manager.artistsBySongCount(limit: Self.suggestionLimit)
+                    .filter { !known.contains($0.key) }
             }
             return Array(result.prefix(Self.suggestionLimit))
         }
@@ -164,13 +173,13 @@ struct IntentLibraryLookup {
 
     /// Recently played songs, then recently added ones.
     func suggestedSongs() async throws -> [LibrarySongRow] {
-        let recentTrackIDs = Self.recentlyPlayedTrackIDs(playHistoryStore.trackLastPlayedDates(), limit: Self.suggestionLimit)
+        let recentTrackIDs = Self.recentlyPlayedIDs(playHistoryStore.trackLastPlayedDates(), limit: Self.suggestionLimit)
         return try await databaseManager.read { manager in
             let records = try manager.tracks(byIDs: recentTrackIDs)
             var result = recentTrackIDs.compactMap { records[$0].map(LibrarySongRow.init) }
             if result.count < Self.suggestionLimit {
                 let known = Set(result.map(\.trackID))
-                let recentlyAdded = try manager.songs(order: .recentlyAdded).rows
+                let recentlyAdded = try manager.songs(order: .recentlyAdded, limit: Self.suggestionLimit).rows
                 result += recentlyAdded.lazy.filter { !known.contains($0.trackID) }.prefix(Self.suggestionLimit - result.count)
             }
             return result
@@ -204,8 +213,11 @@ struct IntentLibraryLookup {
 
     // MARK: - Play history
 
-    /// Most recent first; ties keep a stable order.
-    nonisolated static func recentlyPlayedTrackIDs(_ lastPlayed: [String: Date], limit: Int) -> [String] {
+    /// How many recently played songs or albums suggestions look through.
+    nonisolated static let historyScanLimit = 100
+
+    /// Song or album IDs, most recent first; ties keep a stable order.
+    nonisolated static func recentlyPlayedIDs(_ lastPlayed: [String: Date], limit: Int) -> [String] {
         lastPlayed
             .sorted { lhs, rhs in lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value }
             .prefix(limit)
