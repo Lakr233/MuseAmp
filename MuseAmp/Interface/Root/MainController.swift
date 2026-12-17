@@ -222,6 +222,15 @@ class MainController: UIViewController {
         return coordinator
     }()
 
+    /// Imports files dropped on the window (`MenuHost+Drag`).
+    private lazy var windowDrop: MenuWindowDropDelegate = {
+        let host = MenuHost(environment: environment, viewController: self, place: MenuPlace(.albums))
+        host.onImportPlaylistFiles = { [weak self] urls in
+            self?.performPlaylistImport(urls: urls)
+        }
+        return MenuWindowDropDelegate(host: host)
+    }()
+
     lazy var serverProfileImportCoordinator = ServerProfileImportCoordinator(
         viewController: self,
         environment: environment,
@@ -255,6 +264,7 @@ class MainController: UIViewController {
         environment.playbackController.presentNowPlaying = { [weak self] in
             self?.openNowPlayingAsMiniPlayerTap()
         }
+        view.addInteraction(UIDropInteraction(delegate: windowDrop))
     }
 
     override var keyCommands: [UIKeyCommand]? {
