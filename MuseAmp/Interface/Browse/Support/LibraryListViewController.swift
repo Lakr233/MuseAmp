@@ -634,3 +634,7 @@ extension LibraryListViewController: MenuPageHandling {
         }
     }
 }
+
+/// Edit › Select All (⌘A) and Delete (⌫) in Select mode: the menu bar plans
+/// `currentSelection()` with `menus`, as the selection "…" does.
+extension LibraryListViewController: MenuSelectionCommandTarget {}

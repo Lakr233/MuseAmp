@@ -72,6 +72,11 @@ nonisolated enum MenuActionID: String, CaseIterable, Hashable, Sendable {
     case cancelAllDownloads
     case removeSearch
     case clearSearches
+    // The Mac menu bar and the iPad shortcut list
+    case playPause
+    case nextTrack
+    case previousTrack
+    case shuffleQueue
 }
 
 /// The section order every subject follows: create (a page's first
@@ -187,6 +192,9 @@ struct MenuAction {
     let shortTitle: String?
     let symbol: Text
     let isDestructive: Bool
+    /// The key on the Mac menu bar and in the iPad shortcut list
+    /// (`MenuCommands`).
+    let key: MenuKey?
     /// Facts the rules read. A kind not loaded when the menu opens makes
     /// the item pending.
     let needs: Set<FactKind>
@@ -211,6 +219,7 @@ struct MenuAction {
         shortTitle: String? = nil,
         symbol: @escaping Text,
         isDestructive: Bool = false,
+        key: MenuKey? = nil,
         needs: Set<FactKind> = [],
         readsListSongs: Bool = false,
         availability: @escaping Rule,
@@ -226,6 +235,7 @@ struct MenuAction {
         self.shortTitle = shortTitle
         self.symbol = symbol
         self.isDestructive = isDestructive
+        self.key = key
         self.needs = needs
         self.readsListSongs = readsListSongs
         self.availability = availability
@@ -375,6 +385,16 @@ protocol MenuPerforming: AnyObject {
     func cancelAllDownloads()
     func removeSearch(_ query: String)
     func clearSearches()
+
+    // The menu bar and the keyboard. The player's verbs go to the player.
+
+    func togglePlayPause()
+    func skipToNextSong()
+    func skipToPreviousSong()
+    func shuffleUpcomingSongs() async
+    /// File's New Playlist…: the name prompt for an empty playlist, with
+    /// no message after it.
+    func createPlaylist()
 }
 
 /// How a list's songs start.
@@ -396,6 +416,7 @@ enum MenuCatalogue {
         + copyActions
         + fixActions
         + removeActions
+        + commandActions
 
     private static let byID: [MenuActionID: MenuAction] = Dictionary(
         all.map { ($0.id, $0) },

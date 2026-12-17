@@ -70,9 +70,16 @@ extension MenuCatalogue {
             group: .library,
             title: MenuAction.fixed(String(localized: "New Playlist…")),
             symbol: MenuAction.fixed("plus"),
+            key: .command("n"),
             readsListSongs: true,
             availability: { _, _ in .shown },
             perform: { invocation in
+                // File's New Playlist… (a page, no songs) only names the
+                // new playlist.
+                if case .page = invocation.subject {
+                    invocation.performer.createPlaylist()
+                    return
+                }
                 invocation.performer.addToNewPlaylist(
                     MenuAction.songsToAdd(invocation),
                     name: MenuAction.newPlaylistName(invocation.facts, invocation.subject),

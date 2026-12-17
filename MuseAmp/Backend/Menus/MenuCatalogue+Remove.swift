@@ -87,6 +87,8 @@ extension MenuCatalogue {
             shortTitle: String(localized: "Delete"),
             symbol: MenuAction.fixed("trash"),
             isDestructive: true,
+            // Select mode's Delete on the Edit menu (`MenuCommands`).
+            key: .delete,
             needs: [.downloaded],
             readsListSongs: true,
             availability: { facts, request in

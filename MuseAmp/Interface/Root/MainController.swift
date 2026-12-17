@@ -240,6 +240,9 @@ class MainController: UIViewController {
         environment: environment,
     )
 
+    /// The menu bar and keyboard commands of this window (`AppDelegate`).
+    private(set) lazy var menuCommands = makeMenuCommandCenter()
+
     // MARK: - Init
 
     init(environment: AppEnvironment) {
@@ -272,7 +275,10 @@ class MainController: UIViewController {
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        (super.keyCommands ?? []) + [makeSearchKeyCommand()]
+        // The player's bare keys (Space, ⌘←, ⌘→) live here, not in the
+        // menu bar, so they give way to a text field while the Controls
+        // menu's items stay on.
+        (super.keyCommands ?? []) + [makeSearchKeyCommand()] + menuCommands.keyCommands()
     }
 
     override func viewDidLayoutSubviews() {

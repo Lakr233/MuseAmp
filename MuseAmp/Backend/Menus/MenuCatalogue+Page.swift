@@ -28,6 +28,7 @@ extension MenuCatalogue {
             group: .create,
             title: MenuAction.fixed(String(localized: "Import Songs…")),
             symbol: MenuAction.fixed("plus"),
+            key: .command("o"),
             availability: { _, request in
                 // Not on one artist's songs: what is imported may be
                 // anyone's.
@@ -122,6 +123,7 @@ extension MenuCatalogue {
             group: .manage,
             title: MenuAction.fixed(String(localized: "Select All")),
             symbol: MenuAction.fixed("checkmark.circle"),
+            key: .command("a"),
             availability: { facts, request in
                 // Nothing selected, or a selection nothing applies to
                 // (Liked Songs alone, empty): Select All, never an empty
