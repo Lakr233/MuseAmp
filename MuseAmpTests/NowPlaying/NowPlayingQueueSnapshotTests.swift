@@ -16,8 +16,9 @@ struct NowPlayingQueueSnapshotTests {
         #expect(snapshot.upcomingItems.first?.isCurrent == true)
         #expect(snapshot.upcomingItems.dropFirst().allSatisfy { !$0.isPlayed && !$0.isCurrent })
         #expect(snapshot.upcomingItems.last?.positionText == "151")
-        // Songs 152 to 200 are left out; the time counts from the current song.
-        #expect(snapshot.footerContent == NowPlayingQueueFooterContent(remainingCount: 49, totalMinutes: 450))
+        // Songs 152 to 200 are not listed, so the footer shows. It counts
+        // every song after the current one: 149 songs of 3 minutes.
+        #expect(snapshot.footerContent == NowPlayingQueueFooterContent(remainingCount: 149, totalMinutes: 447))
     }
 
     @Test
@@ -26,7 +27,7 @@ struct NowPlayingQueueSnapshotTests {
 
         #expect(snapshot.historyItems.map(\.queueIndex) == Array(41 ..< 51))
         #expect(snapshot.upcomingItems.map(\.queueIndex) == Array(51 ... 151))
-        #expect(snapshot.footerContent?.remainingCount == 48)
+        #expect(snapshot.footerContent?.remainingCount == 148)
     }
 
     @Test(arguments: [
@@ -41,16 +42,16 @@ struct NowPlayingQueueSnapshotTests {
 
         #expect(snapshot.historyItems.map(\.queueIndex) == Array(history))
         #expect(snapshot.upcomingItems.map(\.queueIndex) == Array(playerIndex ... playerIndex + 100))
-        #expect(snapshot.footerContent?.remainingCount == 99 - playerIndex)
+        #expect(snapshot.footerContent?.remainingCount == 199 - playerIndex)
     }
 
     @Test(arguments: [
-        (playerIndex: 98, upcomingCount: 101, remainingCount: 1 as Int?),
+        (playerIndex: 98, upcomingCount: 101, remainingCount: 101 as Int?),
         (playerIndex: 99, upcomingCount: 101, remainingCount: nil),
         (playerIndex: 150, upcomingCount: 50, remainingCount: nil),
         (playerIndex: 199, upcomingCount: 1, remainingCount: nil),
     ] as [(playerIndex: Int, upcomingCount: Int, remainingCount: Int?)])
-    func `The footer shows only when songs are left out after the hundredth`(
+    func `The footer shows only when songs follow the hundredth`(
         playerIndex: Int,
         upcomingCount: Int,
         remainingCount: Int?,
@@ -113,7 +114,7 @@ struct NowPlayingQueueSnapshotTests {
             let song = queue[item.queueIndex]
             #expect(item.id == .track(trackID: song.id, occurrence: item.queueIndex / 3))
         }
-        #expect(snapshot.footerContent?.remainingCount == 19)
+        #expect(snapshot.footerContent?.remainingCount == 119)
     }
 
     @Test
@@ -149,7 +150,81 @@ struct NowPlayingQueueSnapshotTests {
         #expect(after.itemIdentifiers(inSection: .history) == (41 ... 50).map { rowID($0) })
         #expect(after.itemIdentifiers(inSection: .queue) == (51 ... 151).map { rowID($0) })
         #expect(after.itemIdentifiers(inSection: .footer) == [.footer])
-        #expect(view.queueSnapshot.footerContent?.remainingCount == 48)
+        #expect(view.queueSnapshot.footerContent?.remainingCount == 148)
+    }
+
+    /// The count and the minutes cover the same songs: every song after the
+    /// current one to the end of the queue, listed or not. The played songs
+    /// and the current one are left out of both.
+    @Test
+    func `The footer counts and times every song after the current one`() {
+        let queue = (0 ..< 200).map { makeTrack($0, duration: $0 <= 10 ? 600 : 180) }
+        let snapshot = NowPlayingQueueSnapshot.make(
+            queue: queue,
+            playerIndex: 10,
+            repeatMode: .off,
+            isShuffleFeedbackActive: false,
+            title: "Queue",
+        )
+
+        #expect(snapshot.upcomingItems.map(\.queueIndex) == Array(10 ... 110))
+        // Songs 12 to 200: 189 songs of 3 minutes.
+        #expect(snapshot.footerContent == NowPlayingQueueFooterContent(remainingCount: 189, totalMinutes: 567))
+    }
+
+    @Test
+    func `Songs without a duration count in the footer as no time`() {
+        let queue = (0 ..< 200).map { makeTrack($0, duration: $0.isMultiple(of: 2) ? nil : 120) }
+        let snapshot = NowPlayingQueueSnapshot.make(
+            queue: queue,
+            playerIndex: 10,
+            repeatMode: .off,
+            isShuffleFeedbackActive: false,
+            title: "Queue",
+        )
+
+        // Of songs 12 to 200, the 95 with an odd index last 2 minutes each.
+        #expect(snapshot.footerContent == NowPlayingQueueFooterContent(remainingCount: 189, totalMinutes: 190))
+
+        let silentQueue = (0 ..< 200).map { makeTrack($0, duration: nil) }
+        let silentSnapshot = NowPlayingQueueSnapshot.make(
+            queue: silentQueue,
+            playerIndex: 10,
+            repeatMode: .off,
+            isShuffleFeedbackActive: false,
+            title: "Queue",
+        )
+        #expect(silentSnapshot.footerContent == NowPlayingQueueFooterContent(remainingCount: 189, totalMinutes: 0))
+    }
+
+    @Test
+    func `The footer minutes are rounded to the nearest minute`() {
+        // 101 songs after the current one: 101 × 89 s = 149.8 minutes.
+        let queue = (0 ..< 102).map { makeTrack($0, duration: 89) }
+        let snapshot = NowPlayingQueueSnapshot.make(
+            queue: queue,
+            playerIndex: 0,
+            repeatMode: .off,
+            isShuffleFeedbackActive: false,
+            title: "Queue",
+        )
+
+        #expect(snapshot.footerContent == NowPlayingQueueFooterContent(remainingCount: 101, totalMinutes: 150))
+    }
+
+    @Test(arguments: [
+        (playerIndex: 98, footer: NowPlayingQueueFooterContent(remainingCount: 101, totalMinutes: 303) as NowPlayingQueueFooterContent?),
+        (playerIndex: 99, footer: nil),
+        (playerIndex: 198, footer: nil),
+        (playerIndex: 199, footer: nil),
+    ] as [(playerIndex: Int, footer: NowPlayingQueueFooterContent?)])
+    func `Near the end of the queue the footer counts what is left or hides`(
+        playerIndex: Int,
+        footer: NowPlayingQueueFooterContent?,
+    ) {
+        let snapshot = makeSnapshot(trackCount: 200, playerIndex: playerIndex)
+
+        #expect(snapshot.footerContent == footer)
     }
 
     private func makeSnapshot(trackCount: Int, playerIndex: Int?) -> NowPlayingQueueSnapshot {
@@ -162,12 +237,12 @@ struct NowPlayingQueueSnapshotTests {
         )
     }
 
-    private func makeTrack(_ index: Int) -> PlaybackTrack {
+    private func makeTrack(_ index: Int, duration: TimeInterval? = 180) -> PlaybackTrack {
         PlaybackTrack(
             id: "track-\(index)",
             title: "Track \(index)",
             artistName: "Artist",
-            durationInSeconds: 180,
+            durationInSeconds: duration,
         )
     }
 

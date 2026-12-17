@@ -22,8 +22,11 @@ struct NowPlayingQueueHeaderContent: Equatable {
     let isShuffleEnabled: Bool
 }
 
+/// Every song after the current one to the end of the queue, listed or not.
 struct NowPlayingQueueFooterContent: Equatable {
+    /// How many songs follow the current one.
     let remainingCount: Int
+    /// Their total length in whole minutes; a song without a duration adds 0.
     let totalMinutes: Int
 }
 
@@ -62,9 +65,10 @@ struct NowPlayingQueueSnapshot: Equatable {
     )
 
     /// Shows up to `historyLimit` played songs before the current one and
-    /// `upcomingLimit` songs after it; the footer counts the songs left out
-    /// after them. Rows are built only for the songs shown, so a long queue
-    /// costs a pass over its IDs, not a row for every song.
+    /// `upcomingLimit` songs after it. When more songs follow those, a footer
+    /// gives the count and total minutes of every song after the current one,
+    /// to the end of the queue. Rows are built only for the songs shown, so a
+    /// long queue costs a pass over its IDs, not a row for every song.
     static func make(
         queue: [PlaybackTrack],
         playerIndex: Int?,
@@ -141,11 +145,12 @@ struct NowPlayingQueueSnapshot: Equatable {
         upcomingLimit: Int,
     ) -> NowPlayingQueueFooterContent? {
         guard let playerIndex, queue.indices.contains(playerIndex) else { return nil }
-        let hiddenCount = queue.count - playerIndex - 1 - max(upcomingLimit, 0)
-        guard hiddenCount > 0 else { return nil }
-        let totalSeconds = queue[playerIndex...].reduce(0.0) { $0 + ($1.durationInSeconds ?? 0) }
+        let remainingTracks = queue[(playerIndex + 1)...]
+        // The footer shows only when songs follow the last listed one.
+        guard remainingTracks.count > max(upcomingLimit, 0) else { return nil }
+        let totalSeconds = remainingTracks.reduce(0.0) { $0 + ($1.durationInSeconds ?? 0) }
         return NowPlayingQueueFooterContent(
-            remainingCount: hiddenCount,
+            remainingCount: remainingTracks.count,
             totalMinutes: Int((totalSeconds / 60).rounded()),
         )
     }
