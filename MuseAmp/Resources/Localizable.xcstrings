@@ -476,7 +476,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已排队 %lld 首曲目"
+            "value" : "已排队 %lld 首歌曲"
           }
         }
       }
@@ -2316,7 +2316,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "复制此行"
+            "value" : "拷贝此行"
           }
         }
       }
@@ -5006,7 +5006,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有要下载的曲目。"
+            "value" : "没有要下载的歌曲。"
           }
         }
       }
@@ -9998,7 +9998,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消喜爱"
+            "value" : "取消喜欢"
           }
         }
       }
