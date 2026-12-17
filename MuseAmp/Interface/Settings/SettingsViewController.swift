@@ -17,7 +17,6 @@ final class SettingsViewController: SafeAreaStackScrollController {
     /// pushing from the page that is on screen.
     enum Page {
         case main
-        case diagnostics
     }
 
     let environment: AppEnvironment
@@ -42,8 +41,6 @@ final class SettingsViewController: SafeAreaStackScrollController {
         switch page {
         case .main:
             title = String(localized: "Settings")
-        case .diagnostics:
-            title = String(localized: "Diagnostics")
         }
     }
 
@@ -75,15 +72,6 @@ final class SettingsViewController: SafeAreaStackScrollController {
     override func setupContentViews() {
         super.setupContentViews()
 
-        if page == .diagnostics {
-            addSection(rows: [
-                makeLogsObject().createView(),
-                makeRebuildDatabaseObject().createView(),
-                makeRebuildAllLyricsIndexObject().createView(),
-            ])
-            return
-        }
-
         addSection(String(localized: "Server"), rows: [makeServerConfigurationView()])
 
         addSection(String(localized: "Transfer"), rows: [makeTransferObject().createView()])
@@ -97,7 +85,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
             makeLyricsAutoConvertChineseObject().createView(),
             makeCleanSongTitleObject().createView(),
             makeClearPlayHistoryObject().createView(),
-            makeDiagnosticsPageObject().createView(),
+            makeLogsObject().createView(),
         ])
 
         addSection(String(localized: "About"), rows: [
@@ -184,17 +172,6 @@ extension SettingsViewController {
             explain: downloadsExplain(),
             ephemeralAnnotation: .page { [environment] in
                 DownloadsViewController(environment: environment)
-            },
-        )
-    }
-
-    func makeDiagnosticsPageObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "stethoscope",
-            title: "Diagnostics",
-            explain: "Logs, database rebuild, and lyrics index rebuild for troubleshooting.",
-            ephemeralAnnotation: .page { [environment] in
-                SettingsViewController(environment: environment, page: .diagnostics)
             },
         )
     }

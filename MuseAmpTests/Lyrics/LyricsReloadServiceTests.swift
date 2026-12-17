@@ -72,7 +72,7 @@ struct LyricsReloadServiceTests {
     }
 
     @Test
-    func `rebuild keeps cached lyrics when the server cannot be reached`() async throws {
+    func `forced reload keeps cached lyrics when the server cannot be reached`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let paths = database.paths
@@ -86,14 +86,15 @@ struct LyricsReloadServiceTests {
             lyricsCacheStore: store,
             database: database,
         )
-        let result = try await service.rebuildAllLyricsIndex()
+        await #expect(throws: (any Error).self) {
+            try await service.reloadLyrics(for: ingested.trackID, forceRemoteFetch: true)
+        }
 
-        #expect(result.tracksFailed == 1)
         #expect(store.lyrics(for: ingested.trackID) == cachedLyrics)
     }
 
     @Test
-    func `rebuild caches embedded lyrics when the server cannot be reached`() async throws {
+    func `forced reload caches embedded lyrics when the server cannot be reached`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let paths = database.paths
@@ -108,13 +109,13 @@ struct LyricsReloadServiceTests {
             lyricsCacheStore: store,
             database: database,
         )
-        _ = try await service.rebuildAllLyricsIndex()
+        _ = try? await service.reloadLyrics(for: ingested.trackID, forceRemoteFetch: true)
 
         #expect(store.lyrics(for: ingested.trackID) == embeddedLyrics)
     }
 
     @Test
-    func `rebuild keeps the embedded lyrics when the server replies with none`() async throws {
+    func `forced reload keeps the embedded lyrics when the server replies with none`() async throws {
         let sandbox = TestLibrarySandbox()
         let database = try sandbox.makeDatabase()
         let paths = database.paths
@@ -131,10 +132,10 @@ struct LyricsReloadServiceTests {
             lyricsCacheStore: store,
             database: database,
         )
-        let result = try await service.rebuildAllLyricsIndex()
+        let result = try await service.reloadLyrics(for: ingested.trackID, forceRemoteFetch: true)
 
         #expect(server.requestCount == 1)
-        #expect(result.tracksFailed == 0)
+        #expect(result == embeddedLyrics)
         #expect(await EmbeddedLyricsReader.lyrics(fromFileAt: fileURL) == embeddedLyrics)
         #expect(store.lyrics(for: ingested.trackID) == embeddedLyrics)
     }
@@ -165,25 +166,6 @@ struct LyricsReloadServiceTests {
         #expect(server.requestCount == 2)
         #expect(result == newLyrics)
         #expect(store.lyrics(for: ingested.trackID) == newLyrics)
-    }
-
-    @Test
-    func `rebuild removes cached lyrics of songs no longer in the library`() async throws {
-        let sandbox = TestLibrarySandbox()
-        let database = try sandbox.makeDatabase()
-        let paths = database.paths
-        let store = LyricsCacheStore(paths: paths)
-        try await sandbox.ingestTrack(makeMockTrack(trackID: "1692905613"), into: database)
-        try store.saveLyrics("[00:01.00]Orphan", for: "1692905699")
-
-        let service = try LyricsReloadService(
-            apiClient: makeAPIClient(),
-            lyricsCacheStore: store,
-            database: database,
-        )
-        _ = try await service.rebuildAllLyricsIndex()
-
-        #expect(!FileManager.default.fileExists(atPath: paths.lyricsCacheURL(for: "1692905699").path))
     }
 
     @MainActor

@@ -385,22 +385,6 @@
         }
       }
     },
-    "%lld unreadable files were detected and deleted." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld unreadable files were detected and deleted."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "检测到 %lld 个无法读取的文件,已将其删除。"
-          }
-        }
-      }
-    },
     "... and %lld more" : {
       "localizations" : {
         "en" : {
@@ -2353,22 +2337,6 @@
         }
       }
     },
-    "Deleted Files" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deleted Files"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已删除的文件"
-          }
-        }
-      }
-    },
     "Deselect All" : {
       "localizations" : {
         "en" : {
@@ -2397,22 +2365,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设备"
-          }
-        }
-      }
-    },
-    "Diagnostics" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diagnostics"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "诊断"
           }
         }
       }
@@ -3105,22 +3057,6 @@
         }
       }
     },
-    "Force-rescan all local audio files, re-extract artwork, and repair database mismatches." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Force-rescan all local audio files, re-extract artwork, and repair database mismatches."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "强制重新扫描所有本地音频文件、重新提取封面并修复数据库不匹配。"
-          }
-        }
-      }
-    },
     "Go to Album" : {
       "localizations" : {
         "en" : {
@@ -3681,38 +3617,6 @@
         }
       }
     },
-    "List every song, fetch its lyrics again, and rewrite the lyrics index. Songs whose lyrics can't be fetched keep the lyrics they have." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "List every song, fetch its lyrics again, and rewrite the lyrics index. Songs whose lyrics can't be fetched keep the lyrics they have."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "列出所有歌曲、重新获取歌词，并重写歌词索引。无法获取歌词的歌曲会保留现有歌词。"
-          }
-        }
-      }
-    },
-    "Listing songs..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Listing songs..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在列出歌曲..."
-          }
-        }
-      }
-    },
     "Local Network Access Required" : {
       "localizations" : {
         "en" : {
@@ -3761,22 +3665,6 @@
         }
       }
     },
-    "Logs, database rebuild, and lyrics index rebuild for troubleshooting." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logs, database rebuild, and lyrics index rebuild for troubleshooting."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日志、重建数据库和歌词索引，用于排查问题。"
-          }
-        }
-      }
-    },
     "Lossless" : {
       "localizations" : {
         "en" : {
@@ -3821,38 +3709,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "歌词"
-          }
-        }
-      }
-    },
-    "Lyrics Rebuild Complete" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lyrics Rebuild Complete"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "歌词索引重建完成"
-          }
-        }
-      }
-    },
-    "Lyrics Rebuild Failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lyrics Rebuild Failed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "歌词索引重建失败"
           }
         }
       }
@@ -5363,38 +5219,6 @@
         }
       }
     },
-    "Processed %d, refreshed %d, failed %d" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Processed %d, refreshed %d, failed %d"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "共处理 %1$d 首，已刷新 %2$d 首，失败 %3$d 首"
-          }
-        }
-      }
-    },
-    "Processing %d/%d..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Processing %d/%d..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在处理 %1$d/%2$d..."
-          }
-        }
-      }
-    },
     "Progress" : {
       "localizations" : {
         "en" : {
@@ -5567,118 +5391,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已就绪"
-          }
-        }
-      }
-    },
-    "Rebuild" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建"
-          }
-        }
-      }
-    },
-    "Rebuild All Lyrics Index" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild All Lyrics Index"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建所有歌词索引"
-          }
-        }
-      }
-    },
-    "Rebuild Complete" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild Complete"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建完成"
-          }
-        }
-      }
-    },
-    "Rebuild Database" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild Database"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建数据库"
-          }
-        }
-      }
-    },
-    "Rebuild Failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild Failed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建失败"
-          }
-        }
-      }
-    },
-    "Rebuilding Database" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuilding Database"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在重建数据库"
-          }
-        }
-      }
-    },
-    "Rebuilding Lyrics Index" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuilding Lyrics Index"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在重建歌词索引"
           }
         }
       }
@@ -5871,22 +5583,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在刷新"
-          }
-        }
-      }
-    },
-    "Refreshing %d/%d...\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Refreshing %d/%d...\n%@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在刷新 %1$d/%2$d...\n%3$@"
           }
         }
       }
@@ -6399,38 +6095,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "扫描发送方的临时传输二维码。"
-          }
-        }
-      }
-    },
-    "Scanned %1$lld, updated %2$lld, removed %3$lld." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scanned %1$lld, updated %2$lld, removed %3$lld."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已扫描 %1$lld,更新 %2$lld,移除 %3$lld。"
-          }
-        }
-      }
-    },
-    "Scanning local files..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scanning local files..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在扫描本地文件…"
           }
         }
       }
@@ -8595,22 +8259,6 @@
         }
       }
     },
-    "This will rescan all local audio files, re-extract artwork, and rebuild the library database. Unreadable files will be removed." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This will rescan all local audio files, re-extract artwork, and rebuild the library database. Unreadable files will be removed."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这将重新扫描所有本地音频文件、重新提取封面并重建资料库数据库。无法读取的文件将被移除。"
-          }
-        }
-      }
-    },
     "This will use cellular data." : {
       "localizations" : {
         "en" : {
@@ -9119,22 +8767,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版本 %@ (%@)"
-          }
-        }
-      }
-    },
-    "View Deleted Files" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "View Deleted Files"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看已删除的文件"
           }
         }
       }
