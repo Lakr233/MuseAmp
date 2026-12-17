@@ -221,8 +221,18 @@ final class MenuHost {
             let facts = factsSource.quickFacts(for: request)
             let plan = MenuPlanner.plan(request, facts: facts)
             let sections = renderer(for: request, facts: facts).sections(for: plan)
-            completion([UIMenu(title: plan.header ?? "", options: .displayInline, children: sections)])
+            completion(Self.headed(sections, by: plan.header))
         }])
+    }
+
+    /// A deferred element cannot title the menu it sits in, and UIKit does
+    /// not show the title of an inline menu that holds only inline menus,
+    /// so the header titles the first section.
+    static func headed(_ sections: [UIMenuElement], by header: String?) -> [UIMenuElement] {
+        guard let header, !header.isEmpty, let first = sections.first as? UIMenu else {
+            return sections
+        }
+        return [UIMenu(title: header, options: first.options, children: first.children)] + sections.dropFirst()
     }
 
     /// The page's one top-right button: titled "More", created once and

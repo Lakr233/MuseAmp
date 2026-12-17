@@ -18,6 +18,8 @@ final class NowPlayingCompactTransportView: NowPlayingTransportView {
             accessibilityLabel: String(localized: "More"),
         )
         button.showsMenuAsPrimaryAction = true
+        // The header and Like stay on top when the menu opens upward.
+        button.preferredMenuElementOrder = .fixed
         return button
     }()
 

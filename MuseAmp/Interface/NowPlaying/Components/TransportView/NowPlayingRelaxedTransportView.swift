@@ -46,6 +46,7 @@ final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
             accessibilityLabel: String(localized: "More"),
         )
         button.showsMenuAsPrimaryAction = true
+        button.preferredMenuElementOrder = .fixed
         button.accessibilityIdentifier = "nowPlaying.more"
         button.isHidden = true
         return button

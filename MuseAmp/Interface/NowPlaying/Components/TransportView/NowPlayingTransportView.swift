@@ -29,6 +29,7 @@ class NowPlayingTransportView: UIView {
         let button = UIButton(type: .system)
         button.backgroundColor = .clear
         button.tintColor = .clear
+        button.preferredMenuElementOrder = .fixed
         button.accessibilityLabel = String(localized: "Show in Album")
         button.accessibilityHint = String(localized: "Opens the album page for the current song")
         return button

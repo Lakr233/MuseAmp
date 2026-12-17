@@ -229,10 +229,12 @@ struct MenuHostTests {
 
         let root = try #require(recorder.providers.first)
         root { recorder.opened.append($0) }
-        let inline = try #require(recorder.opened.first?.first as? UIMenu)
-        #expect(inline.title == "Hello")
-        #expect(inline.options.contains(.displayInline))
-        #expect(inline.children.count == 6)
+        // The header titles the first section; every section is inline.
+        let sections = try #require(recorder.opened.first)
+        #expect(sections.count == 6)
+        #expect((sections.first as? UIMenu)?.title == "Hello")
+        #expect(sections.allSatisfy { ($0 as? UIMenu)?.options.contains(.displayInline) == true })
+        #expect(sections.dropFirst().allSatisfy { ($0 as? UIMenu)?.title.isEmpty == true })
 
         // Go to Artist waits for the credits in its own deferred element.
         #expect(recorder.providers.count == 2)
