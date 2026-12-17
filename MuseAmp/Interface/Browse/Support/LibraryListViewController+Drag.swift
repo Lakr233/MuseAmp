@@ -62,17 +62,15 @@ extension LibraryListViewController: UITableViewDragDelegate, UITableViewDropDel
         dropSessionDidUpdate session: UIDropSession,
         withDestinationIndexPath _: IndexPath?,
     ) -> UITableViewDropProposal {
-        let target = dropTarget(under: session)
-        // A row still over its own list shows no sign; only a playlist row
-        // takes a drag from its own list.
-        if tableView.hasActiveDrag, target.playlistID == nil {
-            return UITableViewDropProposal(operation: .cancel)
-        }
-        return menus.tableDropProposal(session.items, onto: target)
+        menus.tableDropProposal(session.items, onto: dropTarget(under: session), isOwnDrag: tableView.hasActiveDrag)
     }
 
-    func tableView(_: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
-        menus.performDrop(coordinator.session.items, onto: dropTarget(under: coordinator.session))
+    func tableView(_ tableView: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
+        menus.performDrop(
+            coordinator.session.items,
+            onto: dropTarget(under: coordinator.session),
+            isOwnDrag: tableView.hasActiveDrag,
+        )
     }
 
     /// What the finger is over: a row, or the list around the rows.

@@ -51,9 +51,10 @@ final class MenuHost {
     /// Stands in for the host's drop verbs in tests (`MenuHost+Drag`).
     var dropPerformerOverride: (any MenuDropPerforming)?
     /// Imports `.musiclist` files dropped where no playlist takes them; the
-    /// app window shows the playlist it made. The host's own importer when
-    /// nil.
-    var onImportPlaylistFiles: (([URL]) -> Void)?
+    /// app window shows the playlist it made. It calls the closure it is
+    /// given once the last file's import is done with. The host's own
+    /// importer when nil.
+    var onImportPlaylistFiles: (([URL], @escaping @MainActor () -> Void) -> Void)?
 
     /// True from the moment a long-press menu of this screen shows until
     /// its dismiss animation ended. Lists hold their updates meanwhile.

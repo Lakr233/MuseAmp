@@ -79,19 +79,21 @@ nonisolated enum MenuDropOperation: Hashable, Sendable {
 nonisolated enum MenuDragDrop {
     // MARK: Proposals
 
-    /// The operation a drop of `items` onto `target` proposes. `isReorder`
-    /// is a drag of the playlist page's own rows within it.
+    /// The operation a drop of `items` onto `target` proposes.
+    /// `isOwnDrag` is a drag that started in the list it is over: on the
+    /// playlist page its rows move; over a playlist row it goes in as any
+    /// drag does; anywhere else it shows no sign.
     static func operation(
         for items: [MenuDropItem],
         onto target: MenuDropTarget,
-        isReorder: Bool = false,
+        isOwnDrag: Bool = false,
     ) -> MenuDropOperation {
         guard !items.isEmpty else {
             return .cancel
         }
         switch target {
         case let .playlist(id), let .playlistPage(id, _):
-            if isReorder, case .playlistPage = target {
+            if isOwnDrag, case .playlistPage = target {
                 return .move
             }
             if items.contains(where: { accepts($0, intoPlaylist: id) }) {
@@ -100,11 +102,15 @@ nonisolated enum MenuDragDrop {
             // A playlist over its own row, text and the like: nothing to do,
             // and no sign while the finger passes.
             return .cancel
-        case .library:
-            return items.contains(where: \.isFile) ? .copy : .cancel
-        case .refusing:
+        case .library, .refusing:
+            if isOwnDrag {
+                return .cancel
+            }
             if items.contains(where: \.isFile) {
                 return .copy
+            }
+            guard case .refusing = target else {
+                return .cancel
             }
             return items.contains(where: \.isSubject) ? .forbidden : .cancel
         }
@@ -205,5 +211,13 @@ nonisolated enum MenuDragDrop {
             return 0
         }
         return max(0, min(row, songCount))
+    }
+
+    /// The gap, in the list before the move, that a row moved from
+    /// `source` to `destination` (indexes of the list after the move, as
+    /// a table reports a move) goes into: moving down passes the row
+    /// itself, so its gap is one further.
+    static func insertionIndex(movingRowFrom source: Int, to destination: Int) -> Int {
+        destination > source ? destination + 1 : destination
     }
 }

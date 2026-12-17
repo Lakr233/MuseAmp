@@ -32,8 +32,11 @@ protocol MenuDropPerforming: AnyObject {
     /// the songs they are in the library as to `then`, in file order. Nil
     /// `then` ends with the import summary, as Import Songs does.
     func importDroppedAudio(_ urls: [URL], then: (@MainActor ([SongRef]) -> Void)?, cleanup: @escaping @Sendable () -> Void)
-    /// Imports `.musiclist` files as Import Playlist does.
-    func importDroppedPlaylists(_ urls: [URL], cleanup: @escaping @Sendable () -> Void)
+    /// Imports `.musiclist` files as Import Playlist does, one at a time:
+    /// a file's alerts come once the previous file's are gone. The files
+    /// are read before it returns; `then` runs once the last import is
+    /// done with.
+    func importDroppedPlaylists(_ urls: [URL], then: @escaping @MainActor () -> Void)
     /// The library's songs among a `.musiclist` file's, in its order.
     func songs(inPlaylistFiles urls: [URL]) async -> [SongRef]
 }
@@ -61,18 +64,20 @@ extension MenuHost {
     /// shows the system's count badge. `selection` is the rows chosen in
     /// Select mode when the dragged row is one of them: the drag carries
     /// them all (plan §7.1). Subjects the session carries already are left
-    /// out, so a row tapped twice while dragging is added once.
+    /// out, so a row tapped twice while dragging is added once; a playlist
+    /// row counts by its entry ID, so it is added once even when its song
+    /// changed (a new cover) between the two taps.
     func dragItems(
         for subject: MenuSubject,
         selection: [MenuSubject] = [],
         adding session: UIDragSession? = nil,
     ) -> [UIDragItem] {
         let subjects = selection.contains(subject) ? selection : [subject]
-        let dragging = Set((session?.items ?? []).compactMap { $0.localObject as? MenuSubject })
-        var seen = dragging
+        let dragging = (session?.items ?? []).compactMap { $0.localObject as? MenuSubject }
+        var seen = Set(dragging.map(MenuDragKey.init))
         let wanted = MenuDragDrop.expanded(subjects)
             .compactMap(MenuDragDrop.dragSubject)
-            .filter { seen.insert($0).inserted }
+            .filter { seen.insert(MenuDragKey($0)).inserted }
         let paths = audioPaths(for: wanted.flatMap(\.songs))
         return wanted.map { dragItem(for: $0, audioPaths: paths) }
     }
@@ -99,6 +104,30 @@ extension MenuHost {
         let item = UIDragItem(itemProvider: provider)
         item.localObject = subject
         return item
+    }
+
+    /// The folder a dragged playlist's `.musiclist` is written to when
+    /// another app asks; what is left there from earlier drags is removed
+    /// on the next drag (`sweepPlaylistDragFiles`).
+    nonisolated static let playlistDragDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PlaylistDrag", isDirectory: true)
+
+    /// Removes the `.musiclist` files of drags more than an hour old: by
+    /// then the app they went to has its copy.
+    nonisolated static func sweepPlaylistDragFiles(olderThan age: TimeInterval = 3600, now: Date = Date()) {
+        let fileManager = FileManager.default
+        guard let folders = try? fileManager.contentsOfDirectory(
+            at: playlistDragDirectory,
+            includingPropertiesForKeys: [.creationDateKey],
+        ) else {
+            return
+        }
+        for folder in folders {
+            let created = (try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if now.timeIntervalSince(created) > age {
+                try? fileManager.removeItem(at: folder)
+            }
+        }
     }
 
     /// Where the songs' files are, by track ID, from one query: a library
@@ -159,8 +188,9 @@ extension MenuHost {
             visibility: .all,
         ) { @Sendable completion in
             do {
-                let directory = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("PlaylistDrag-\(UUID().uuidString)", isDirectory: true)
+                Self.sweepPlaylistDragFiles()
+                let directory = Self.playlistDragDirectory
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let fileURL = directory.appendingPathComponent(document.exportFileName)
                 try document.encoded().write(to: fileURL)
@@ -200,18 +230,21 @@ extension MenuHost {
         return .unsupported
     }
 
-    func dropOperation(_ items: [UIDragItem], onto target: MenuDropTarget, isReorder: Bool = false) -> MenuDropOperation {
-        MenuDragDrop.operation(for: Self.dropItems(items), onto: target, isReorder: isReorder)
+    /// `isOwnDrag`: the drag started in the list it is over
+    /// (`MenuDragDrop.operation`).
+    func dropOperation(_ items: [UIDragItem], onto target: MenuDropTarget, isOwnDrag: Bool = false) -> MenuDropOperation {
+        MenuDragDrop.operation(for: Self.dropItems(items), onto: target, isOwnDrag: isOwnDrag)
     }
 
     /// A table's proposal: a playlist row takes the drop into itself, the
-    /// playlist page between its rows.
+    /// playlist page between its rows. A list passes whether the drag
+    /// started in it (`isOwnDrag`).
     func tableDropProposal(
         _ items: [UIDragItem],
         onto target: MenuDropTarget,
-        isReorder: Bool = false,
+        isOwnDrag: Bool = false,
     ) -> UITableViewDropProposal {
-        let operation = dropOperation(items, onto: target, isReorder: isReorder)
+        let operation = dropOperation(items, onto: target, isOwnDrag: isOwnDrag)
         let intent: UITableViewDropProposal.Intent = switch (operation, target) {
         case (.copy, .playlist), (.forbidden, .playlist): .insertIntoDestinationIndexPath
         case (.copy, .playlistPage), (.move, .playlistPage): .insertAtDestinationIndexPath
@@ -221,13 +254,21 @@ extension MenuHost {
     }
 
     /// The sidebar's proposal: a playlist row takes the drop into itself.
-    func collectionDropProposal(_ items: [UIDragItem], onto target: MenuDropTarget) -> UICollectionViewDropProposal {
+    /// A row that opens while a drag hovers (`springLoads`) is aimed into
+    /// even when it takes nothing, as a row spring loads only then.
+    func collectionDropProposal(
+        _ items: [UIDragItem],
+        onto target: MenuDropTarget,
+        springLoads: Bool = false,
+    ) -> UICollectionViewDropProposal {
         let operation = dropOperation(items, onto: target)
-        let intent: UICollectionViewDropProposal.Intent = if case .playlist = target, operation != .cancel {
-            .insertIntoDestinationIndexPath
-        } else {
-            .unspecified
+        var takesDrop = false
+        if case .playlist = target {
+            takesDrop = operation != .cancel
         }
+        let intent: UICollectionViewDropProposal.Intent = takesDrop || springLoads
+            ? .insertIntoDestinationIndexPath
+            : .unspecified
         return UICollectionViewDropProposal(operation: operation.uiOperation, intent: intent)
     }
 
@@ -265,10 +306,12 @@ extension MenuHost {
     /// Carries a released drop out: reads what was dragged in the app,
     /// loads the files from elsewhere (starting now, while the session
     /// lasts), then acts on `target`. Lists call it from `performDrop`.
-    func performDrop(_ items: [UIDragItem], onto target: MenuDropTarget, isReorder: Bool = false) {
-        guard dropOperation(items, onto: target, isReorder: isReorder) != .forbidden else {
+    func performDrop(_ items: [UIDragItem], onto target: MenuDropTarget, isOwnDrag: Bool = false) {
+        let operation = dropOperation(items, onto: target, isOwnDrag: isOwnDrag)
+        guard operation == .copy || operation == .move else {
             return
         }
+        let isReorder = operation == .move
         let inbox = MenuDropInbox()
         inbox.load(items) { [weak self] payloads in
             guard let self else {
@@ -286,7 +329,8 @@ extension MenuHost {
     /// - The playlist page's own rows move (`isReorder`).
     /// - On a playlist, everything becomes songs: an album's, an artist's
     ///   (as its page plays them) and a playlist's; files are imported
-    ///   first. Liked Songs likes them.
+    ///   first. Liked Songs likes them. A drop that comes to no songs says
+    ///   so, as Add to Playlist does.
     /// - Anywhere else files are imported, as Import Songs and Import
     ///   Playlist do; what was dragged in the app is refused.
     func performDrop(
@@ -324,6 +368,9 @@ extension MenuHost {
         } else {
             nil
         }
+        // What was dragged in the app, in drag order, then the songs of
+        // the `.musiclist` files, then the audio files once imported: an
+        // import finishes last.
         var songs = await droppedSongs(subjects, into: playlistID)
         if !playlistFiles.isEmpty {
             songs += await performer.songs(inPlaylistFiles: playlistFiles)
@@ -331,79 +378,120 @@ extension MenuHost {
         let dropped = songs
         guard !audio.isEmpty else {
             cleanup()
-            if !dropped.isEmpty {
-                performer.addDroppedSongs(dropped, to: playlistID, at: index)
-            }
+            // No songs reaches Add to Playlist's "nothing to add" too.
+            performer.addDroppedSongs(dropped, to: playlistID, at: index)
             return
         }
         performer.importDroppedAudio(audio, then: { imported in
             let all = dropped + imported
+            // When nothing came in, the import's summary says so.
             guard !all.isEmpty else { return }
             performer.addDroppedSongs(all, to: playlistID, at: index)
         }, cleanup: cleanup)
     }
 
+    /// Playlist files one after another, then the audio files, so no
+    /// import's alert or progress starts while another's shows.
     private func importFiles(
         audio: [URL],
         playlists: [URL],
         with performer: any MenuDropPerforming,
         cleanup: @escaping @Sendable () -> Void,
     ) {
-        // A playlist import reads its file before it returns; the audio
-        // import, which takes longer, removes the copies when done.
-        if !playlists.isEmpty {
+        let importAudio: @MainActor () -> Void = {
             if audio.isEmpty {
-                performer.importDroppedPlaylists(playlists, cleanup: cleanup)
+                cleanup()
             } else {
-                performer.importDroppedPlaylists(playlists, cleanup: {})
+                performer.importDroppedAudio(audio, then: nil, cleanup: cleanup)
             }
         }
-        if !audio.isEmpty {
-            performer.importDroppedAudio(audio, then: nil, cleanup: cleanup)
+        guard !playlists.isEmpty else {
+            importAudio()
+            return
         }
-        if audio.isEmpty, playlists.isEmpty {
-            cleanup()
+        performer.importDroppedPlaylists(playlists, then: importAudio)
+    }
+
+    /// One row the playlist page's table moved (a drag of one row, or
+    /// Reorder mode), from `source` to `destination` of its songs as the
+    /// table counts them after the move. It moves as a dropped row does.
+    func moveRow(_ entryID: String, in playlistID: UUID, from source: Int, to destination: Int) {
+        let gap = MenuDragDrop.insertionIndex(movingRowFrom: source, to: destination)
+        AppLog.info(self, "moveRow from=\(source) to=\(destination) gap=\(gap) playlistID=\(playlistID.uuidString)")
+        dropPerformer.moveDroppedRows([entryID], in: playlistID, to: gap)
+    }
+
+    /// The songs of what was dragged in the app, in drag order. The
+    /// albums', artists' and playlists' songs are read together, off the
+    /// main thread, all within one `factsTimeout`; a playlist dropped on
+    /// itself adds nothing.
+    func droppedSongs(_ subjects: [MenuSubject], into playlistID: UUID) async -> [SongRef] {
+        let accepted = MenuDragDrop.expanded(subjects).filter {
+            MenuDragDrop.accepts(.subject($0), intoPlaylist: playlistID)
+        }
+        let lists = accepted.enumerated().filter { _, subject in
+            switch subject {
+            case .album, .artist, .playlist: true
+            default: false
+            }
+        }
+        let listed = await listSongs(of: lists.map { ($0.offset, $0.element) })
+        return accepted.enumerated().flatMap { offset, subject -> [SongRef] in
+            switch subject {
+            case .album, .artist, .playlist:
+                listed[offset] ?? []
+            case let .download(trackID):
+                environment.downloadManager.tasks[trackID].map { [SongRef($0)] } ?? []
+            default:
+                subject.songs
+            }
         }
     }
 
-    /// The songs of what was dragged in the app, in drag order. A list's
-    /// songs are read off the main thread, each within `factsTimeout`; a
-    /// playlist dropped on itself adds nothing.
-    func droppedSongs(_ subjects: [MenuSubject], into playlistID: UUID) async -> [SongRef] {
-        var songs: [SongRef] = []
-        for subject in MenuDragDrop.expanded(subjects) {
-            guard MenuDragDrop.accepts(.subject(subject), intoPlaylist: playlistID) else {
-                continue
-            }
-            switch subject {
-            case .album, .artist, .playlist:
-                songs += await listSongs(of: subject)
-            case let .download(trackID):
-                songs += environment.downloadManager.tasks[trackID].map { [SongRef($0)] } ?? []
-            default:
-                songs += subject.songs
-            }
+    /// How long a drop's lists may take before a toast says they are being
+    /// read.
+    static let dropPreparingDelay: Duration = .seconds(1)
+
+    /// Each list's songs by its position, read at once. What is not read
+    /// within `factsTimeout` is left out; past `dropPreparingDelay` a toast
+    /// says the drop is under way, as Download All's does.
+    private func listSongs(of lists: [(offset: Int, subject: MenuSubject)]) async -> [Int: [SongRef]] {
+        guard !lists.isEmpty else {
+            return [:]
         }
-        return songs
+        let timeout = factsTimeout
+        let reading = MenuDropLists()
+        let read = Task { @MainActor in
+            await withTaskGroup(of: (Int, [SongRef]).self) { group in
+                for (offset, subject) in lists {
+                    group.addTask {
+                        await (offset, self.listSongs(of: subject))
+                    }
+                }
+                for await answer in group {
+                    reading.songs[answer.0] = answer.1
+                }
+            }
+            reading.finish()
+        }
+        let preparing = Task { @MainActor in
+            try? await Task.sleep(for: Self.dropPreparingDelay)
+            guard !Task.isCancelled, !reading.isFinished else { return }
+            DownloadSubmissionFeedbackPresenter.presentPreparing(title: String(localized: "Add to Playlist"))
+        }
+        let wait = Task { @MainActor in
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled, reading.finish() else { return }
+            AppLog.warning("MenuHost", "drop: songs of \(lists.count - reading.songs.count) of \(lists.count) lists timed out")
+        }
+        reading.tasks = [read, preparing, wait]
+        return await withCheckedContinuation { continuation in
+            reading.wait(continuation)
+        }
     }
 
     private func listSongs(of subject: MenuSubject) async -> [SongRef] {
-        let source = factsSource
-        let request = makeRequest(subject, surface: .contextMenu)
-        let timeout = factsTimeout
-        return await withCheckedContinuation { continuation in
-            let once = MenuDropOnce(continuation)
-            let load = Task { @MainActor in
-                await once.finish(source.listSongs(for: request))
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: timeout)
-                if once.finish([]) {
-                    AppLog.warning("MenuHost", "drop: songs of a list timed out")
-                    load.cancel()
-                }
-            }
-        }
+        await factsSource.listSongs(for: makeRequest(subject, surface: .contextMenu))
     }
 }
 
@@ -412,14 +500,13 @@ extension MenuHost {
 extension MenuHost: MenuDropPerforming {
     /// One write for all the songs. Liked Songs likes them through Add to
     /// Playlist, so a drop and the menu like alike.
+    /// No songs (an artist with nothing in the library, lists that took
+    /// too long) fails as Add to Playlist does.
     func addDroppedSongs(_ songs: [SongRef], to playlistID: UUID, at index: Int?) {
         let store = environment.playlistStore
-        guard let playlist = store.playlist(for: playlistID) else {
-            AppLog.warning(self, "drop skipped: playlist gone id=\(playlistID.uuidString)")
-            PlaylistFeedbackPresenter.presentFailure()
-            return
-        }
-        guard let index, !playlist.isLikedSongsPlaylist else {
+        guard !songs.isEmpty, let index,
+              let playlist = store.playlist(for: playlistID), !playlist.isLikedSongsPlaylist
+        else {
             addToPlaylist(songs, playlistID: playlistID)
             return
         }
@@ -460,16 +547,12 @@ extension MenuHost: MenuDropPerforming {
         )
     }
 
-    func importDroppedPlaylists(_ urls: [URL], cleanup: @escaping @Sendable () -> Void) {
+    func importDroppedPlaylists(_ urls: [URL], then: @escaping @MainActor () -> Void) {
         if let onImportPlaylistFiles {
-            onImportPlaylistFiles(urls)
+            onImportPlaylistFiles(urls, then)
         } else {
-            for url in urls {
-                playlistTransfer.handleImportedFile(url)
-            }
+            playlistTransfer.handleImportedFiles(urls, completion: then)
         }
-        // Both read the file before they return.
-        cleanup()
     }
 
     func songs(inPlaylistFiles urls: [URL]) async -> [SongRef] {
@@ -617,22 +700,48 @@ final nonisolated class MenuDropInbox: @unchecked Sendable {
     }
 }
 
-/// Resumes once: with the songs, or empty when the wait ran out.
+/// A drop's lists being read: the songs read so far, by position, handed
+/// on once, when all are read or the wait ran out.
 @MainActor
-private final class MenuDropOnce {
-    private var continuation: CheckedContinuation<[SongRef], Never>?
+private final class MenuDropLists {
+    private var continuation: CheckedContinuation<[Int: [SongRef]], Never>?
+    private(set) var isFinished = false
+    var songs: [Int: [SongRef]] = [:]
+    /// The read, the toast and the wait; stopped once it is handed on.
+    var tasks: [Task<Void, Never>] = []
 
-    init(_ continuation: CheckedContinuation<[SongRef], Never>) {
-        self.continuation = continuation
+    func wait(_ continuation: CheckedContinuation<[Int: [SongRef]], Never>) {
+        if isFinished {
+            continuation.resume(returning: songs)
+        } else {
+            self.continuation = continuation
+        }
     }
 
     @discardableResult
-    func finish(_ songs: [SongRef]) -> Bool {
-        guard let continuation else {
+    func finish() -> Bool {
+        guard !isFinished else {
             return false
         }
-        self.continuation = nil
-        continuation.resume(returning: songs)
+        isFinished = true
+        tasks.forEach { $0.cancel() }
+        continuation?.resume(returning: songs)
+        continuation = nil
         return true
+    }
+}
+
+/// A dragged subject as the drag counts it: a playlist row by its entry
+/// ID, anything else by itself.
+private nonisolated enum MenuDragKey: Hashable {
+    case entry(String)
+    case subject(MenuSubject)
+
+    init(_ subject: MenuSubject) {
+        if case let .song(song) = subject, let entryID = song.entryID {
+            self = .entry(entryID)
+        } else {
+            self = .subject(subject)
+        }
     }
 }

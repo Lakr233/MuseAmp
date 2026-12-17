@@ -60,7 +60,7 @@ extension PlaylistDetailViewController: UITableViewDragDelegate, UITableViewDrop
         menus.tableDropProposal(
             session.items,
             onto: dropTarget(at: destinationIndexPath),
-            isReorder: tableView.hasActiveDrag,
+            isOwnDrag: tableView.hasActiveDrag,
         )
     }
 
@@ -68,7 +68,7 @@ extension PlaylistDetailViewController: UITableViewDragDelegate, UITableViewDrop
         menus.performDrop(
             coordinator.session.items,
             onto: dropTarget(at: coordinator.destinationIndexPath),
-            isReorder: tableView.hasActiveDrag,
+            isOwnDrag: tableView.hasActiveDrag,
         )
     }
 
@@ -77,11 +77,11 @@ extension PlaylistDetailViewController: UITableViewDragDelegate, UITableViewDrop
     }
 
     /// The gap a drop lands in: above the songs is the first, below them
-    /// the last.
+    /// the last. Asked on every move of the finger, so it reads the
+    /// table's counts, not a copy of the snapshot.
     private func dropTarget(at indexPath: IndexPath?) -> MenuDropTarget {
-        let snapshot = dataSource.snapshot()
-        let songCount = snapshot.indexOfSection(.tracks).map { _ in snapshot.numberOfItems(inSection: .tracks) } ?? 0
-        let section = indexPath.flatMap { snapshot.sectionIdentifiers.indices.contains($0.section) ? snapshot.sectionIdentifiers[$0.section] : nil }
+        let songCount = dataSource.index(for: .tracks).map(tableView.numberOfRows(inSection:)) ?? 0
+        let section = indexPath.flatMap { dataSource.sectionIdentifier(for: $0.section) }
         let row: Int? = switch section {
         case .header: nil
         case .tracks: indexPath?.row

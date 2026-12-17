@@ -76,7 +76,12 @@ extension SidebarViewController: UICollectionViewDragDelegate, UICollectionViewD
         dropSessionDidUpdate session: UIDropSession,
         withDestinationIndexPath _: IndexPath?,
     ) -> UICollectionViewDropProposal {
-        menus.collectionDropProposal(session.items, onto: dropTarget(under: session))
+        let item = item(under: session)
+        return menus.collectionDropProposal(
+            session.items,
+            onto: Self.dropTarget(for: item),
+            springLoads: item.map(Self.springLoads) ?? false,
+        )
     }
 
     func collectionView(_: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
@@ -84,9 +89,12 @@ extension SidebarViewController: UICollectionViewDragDelegate, UICollectionViewD
     }
 
     private func dropTarget(under session: UIDropSession) -> MenuDropTarget {
-        let item = collectionView.indexPathForItem(at: session.location(in: collectionView))
+        Self.dropTarget(for: item(under: session))
+    }
+
+    private func item(under session: UIDropSession) -> SidebarItem? {
+        collectionView.indexPathForItem(at: session.location(in: collectionView))
             .flatMap(dataSource.itemIdentifier(for:))
-        return Self.dropTarget(for: item)
     }
 
     // MARK: Spring loading

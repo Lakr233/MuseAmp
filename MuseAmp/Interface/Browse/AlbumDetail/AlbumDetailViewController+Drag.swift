@@ -50,14 +50,10 @@ extension AlbumDetailViewController: UITableViewDragDelegate, UITableViewDropDel
         dropSessionDidUpdate session: UIDropSession,
         withDestinationIndexPath _: IndexPath?,
     ) -> UITableViewDropProposal {
-        // A song still over its own page shows no sign.
-        guard !tableView.hasActiveDrag else {
-            return UITableViewDropProposal(operation: .cancel)
-        }
-        return menus.tableDropProposal(session.items, onto: .refusing)
+        menus.tableDropProposal(session.items, onto: .refusing, isOwnDrag: tableView.hasActiveDrag)
     }
 
-    func tableView(_: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
-        menus.performDrop(coordinator.session.items, onto: .refusing)
+    func tableView(_ tableView: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
+        menus.performDrop(coordinator.session.items, onto: .refusing, isOwnDrag: tableView.hasActiveDrag)
     }
 }

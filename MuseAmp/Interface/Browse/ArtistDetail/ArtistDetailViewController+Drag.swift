@@ -47,23 +47,21 @@ extension ArtistDetailViewController: UITableViewDragDelegate, UITableViewDropDe
     }
 
     func tableView(
-        _ tableView: UITableView,
+        _: UITableView,
         dropSessionDidUpdate session: UIDropSession,
         withDestinationIndexPath _: IndexPath?,
     ) -> UITableViewDropProposal {
-        // A song or cover still over its own page shows no sign.
-        guard !tableView.hasActiveDrag, !isDraggingFromShelf else {
-            return UITableViewDropProposal(operation: .cancel)
-        }
-        return menus.tableDropProposal(session.items, onto: .refusing)
+        menus.tableDropProposal(session.items, onto: .refusing, isOwnDrag: isOwnDrag)
     }
 
     func tableView(_: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
-        menus.performDrop(coordinator.session.items, onto: .refusing)
+        menus.performDrop(coordinator.session.items, onto: .refusing, isOwnDrag: isOwnDrag)
     }
 
-    /// Whether a cover of one of this page's shelves is being dragged.
-    private var isDraggingFromShelf: Bool {
-        tableView.visibleCells.contains { ($0 as? AlbumShelfCell)?.hasActiveDrag == true }
+    /// Whether the drag started on this page: a song row, or a cover of
+    /// one of its shelves.
+    private var isOwnDrag: Bool {
+        tableView.hasActiveDrag
+            || tableView.visibleCells.contains { ($0 as? AlbumShelfCell)?.hasActiveDrag == true }
     }
 }

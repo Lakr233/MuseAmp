@@ -104,6 +104,18 @@ struct MenuDragDropTests {
     }
 
     @Test
+    func `a dragged playlist's old .musiclist files are swept on a later drag`() throws {
+        let folder = MenuHost.playlistDragDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        MenuHost.sweepPlaylistDragFiles(now: Date())
+        #expect(FileManager.default.fileExists(atPath: folder.path))
+
+        MenuHost.sweepPlaylistDragFiles(now: Date().addingTimeInterval(7200))
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @Test
     func `a drag of a chosen row carries every chosen row, once each`() {
         let (host, _, _) = makeHost()
         let hello = MenuSubject.song(MenuFixtures.hello)
@@ -119,6 +131,21 @@ struct MenuDragDropTests {
         #expect(selection.compactMap { $0.localObject as? MenuSubject } == [
             .album(MenuFixtures.album25), .album(MenuFixtures.serverAlbum),
         ])
+    }
+
+    @Test
+    func `a playlist row is dragged once even when its song changed in between`() {
+        let (host, _, _) = makeHost()
+        var row = MenuFixtures.hello
+        row.entryID = "e1"
+        var refreshed = row
+        refreshed.artworkURL = "https://example.com/new-cover.jpg"
+        var twin = row
+        twin.entryID = "e2"
+
+        let items = host.dragItems(for: .song(row), selection: [.song(row), .song(refreshed), .song(twin)])
+
+        #expect(items.compactMap { $0.localObject as? MenuSubject } == [.song(row), .song(twin)])
     }
 
     // MARK: - Proposals
@@ -137,8 +164,12 @@ struct MenuDragDropTests {
         }
         // A playlist over its own row does nothing.
         #expect(MenuDragDrop.operation(for: [.subject(.playlist(Self.mix))], onto: .playlist(Self.mix)) == .cancel)
-        // The page's own rows move.
-        #expect(MenuDragDrop.operation(for: songs, onto: .playlistPage(Self.mix, index: 2), isReorder: true) == .move)
+        // The page's own rows move; a list's own rows go into a playlist
+        // row and show no sign anywhere else.
+        #expect(MenuDragDrop.operation(for: songs, onto: .playlistPage(Self.mix, index: 2), isOwnDrag: true) == .move)
+        #expect(MenuDragDrop.operation(for: songs, onto: .playlist(Self.mix), isOwnDrag: true) == .copy)
+        #expect(MenuDragDrop.operation(for: songs, onto: .refusing, isOwnDrag: true) == .cancel)
+        #expect(MenuDragDrop.operation(for: [.subject(.playlist(Self.mix))], onto: .library, isOwnDrag: true) == .cancel)
         // Albums and artists take nothing from the app, but files import.
         #expect(MenuDragDrop.operation(for: songs, onto: .refusing) == .forbidden)
         #expect(MenuDragDrop.operation(for: lists, onto: .refusing) == .forbidden)
@@ -169,13 +200,22 @@ struct MenuDragDropTests {
         #expect(page.operation == .copy)
         #expect(page.intent == .insertAtDestinationIndexPath)
 
-        let reorder = host.tableDropProposal(album, onto: .playlistPage(Self.mix, index: 1), isReorder: true)
+        let reorder = host.tableDropProposal(album, onto: .playlistPage(Self.mix, index: 1), isOwnDrag: true)
         #expect(reorder.operation == .move)
         #expect(reorder.intent == .insertAtDestinationIndexPath)
+
+        // A drag over the page it started on shows no sign.
+        #expect(host.tableDropProposal(album, onto: .refusing, isOwnDrag: true).operation == .cancel)
+        #expect(host.tableDropProposal(album, onto: .library, isOwnDrag: true).operation == .cancel)
 
         #expect(host.tableDropProposal(album, onto: .refusing).operation == .forbidden)
         #expect(host.tableDropProposal(musiclist, onto: .library).operation == .copy)
         #expect(host.collectionDropProposal(album, onto: .playlist(Self.mix)).intent == .insertIntoDestinationIndexPath)
+        // All Playlists takes nothing but opens while a drag hovers.
+        let allPlaylists = host.collectionDropProposal(album, onto: .library, springLoads: true)
+        #expect(allPlaylists.operation == .cancel)
+        #expect(allPlaylists.intent == .insertIntoDestinationIndexPath)
+        #expect(host.collectionDropProposal(album, onto: .library).intent == .unspecified)
     }
 
     @Test
@@ -183,6 +223,52 @@ struct MenuDragDropTests {
         #expect(MenuDragDrop.insertionIndex(row: nil, songCount: 3) == 0)
         #expect(MenuDragDrop.insertionIndex(row: 2, songCount: 3) == 2)
         #expect(MenuDragDrop.insertionIndex(row: 7, songCount: 3) == 3)
+    }
+
+    @Test
+    func `a row the table moves goes to the gap it lands in`() {
+        let list = ["A", "B", "C", "D"]
+        func moved(from source: Int, to destination: Int) -> [String] {
+            let gap = MenuDragDrop.insertionIndex(movingRowFrom: source, to: destination)
+            return PlaylistStore.order(list, moving: [list[source]], toInsertionIndex: gap)
+        }
+
+        #expect(moved(from: 0, to: 2) == ["B", "C", "A", "D"])
+        #expect(moved(from: 3, to: 1) == ["A", "D", "B", "C"])
+        #expect(moved(from: 1, to: 3) == ["A", "C", "D", "B"])
+        #expect(moved(from: 2, to: 0) == ["C", "A", "B", "D"])
+        #expect(moved(from: 2, to: 2) == list)
+    }
+
+    @Test
+    func `a row moved by the page's table goes through the host`() async throws {
+        let environment = sandbox.makeEnvironment()
+        let store = environment.playlistStore
+        let playlist = store.createPlaylist(name: "Mix", songs: ["A", "B", "C", "D"].map { trackID in
+            PlaylistEntry(trackID: "drag-\(trackID)", title: trackID, artistName: "Adele")
+        })
+        let entryIDs = try #require(store.playlist(for: playlist.id)).songs.map(\.entryID)
+        let controller = PlaylistDetailViewController(playlistID: playlist.id, environment: environment)
+        try await withWindow(showing: UINavigationController(rootViewController: controller)) { _ in
+            await waitUntil("the songs show") {
+                let items = controller.dataSource?.snapshot().itemIdentifiers ?? []
+                return items.count(where: \.isSong) == 4
+            }
+            let section = try #require(controller.dataSource.snapshot().indexOfSection(.tracks))
+            let source = IndexPath(row: 0, section: section)
+            let destination = IndexPath(row: 2, section: section)
+
+            // A drag of one row, or Reorder mode: the table moves it.
+            let performer = RecordingDropPerformer()
+            controller.menus.dropPerformerOverride = performer
+            controller.dataSource.tableView(controller.tableView, moveRowAt: source, to: destination)
+            #expect(performer.calls == ["move \(entryIDs[0]) in \(playlist.id) to 3"])
+
+            controller.menus.dropPerformerOverride = nil
+            controller.dataSource.tableView(controller.tableView, moveRowAt: source, to: destination)
+            let titles = store.playlist(for: playlist.id)?.songs.map(\.title)
+            #expect(titles == ["B", "C", "A", "D"])
+        }
     }
 
     // MARK: - Drop results
@@ -241,11 +327,95 @@ struct MenuDragDropTests {
         let (host, performer, _) = makeHost(at: .albums)
         let audio = URL(fileURLWithPath: "/tmp/b.flac")
         let list = URL(fileURLWithPath: "/tmp/Mix.musiclist")
+        let other = URL(fileURLWithPath: "/tmp/Road Trip.musiclist")
 
-        await host.performDrop([.subject(.song(MenuFixtures.hello)), .audio(audio), .playlistFile(list)], onto: .library)
+        await host.performDrop(
+            [.subject(.song(MenuFixtures.hello)), .audio(audio), .playlistFile(list), .playlistFile(other)],
+            onto: .library,
+        )
         await host.performDrop([.subject(.album(MenuFixtures.album25))], onto: .refusing)
 
-        #expect(performer.calls == ["import playlists Mix.musiclist", "import b.flac"])
+        // The audio import waits for the playlist imports to be done with.
+        #expect(performer.calls == ["import playlists Mix.musiclist,Road Trip.musiclist"])
+        performer.finishPlaylistImports()
+        #expect(performer.calls == ["import playlists Mix.musiclist,Road Trip.musiclist", "import b.flac"])
+    }
+
+    @Test
+    func `dropped playlist files import one after another`() async throws {
+        let environment = sandbox.makeEnvironment()
+        let controller = UIViewController()
+        let coordinator = PlaylistTransferCoordinator(viewController: controller, environment: environment)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DropImport-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try ["One", "Two"].map { name in
+            let url = folder.appendingPathComponent("\(name).musiclist")
+            try Data("not a playlist".utf8).write(to: url)
+            return url
+        }
+        let finished = DropTestFlag()
+
+        try await withWindow(showing: controller) { _ in
+            coordinator.handleImportedFiles(files) { finished.value = true }
+
+            await waitUntil("the first file's alert shows") { controller.presentedViewController is UIAlertController }
+            let first = try #require(controller.presentedViewController as? UIAlertController)
+            await waitUntil("the first alert is up") { !first.isBeingPresented }
+            try await Task.sleep(for: .milliseconds(300))
+            // The second file waits for the first's alert.
+            #expect(controller.presentedViewController === first)
+            #expect(first.presentedViewController == nil)
+            #expect(!finished.value)
+
+            await tap(String(localized: "OK"), in: first)
+            await waitUntil("the second file's alert shows") {
+                (controller.presentedViewController as? UIAlertController).map { $0 !== first } ?? false
+            }
+            let second = try #require(controller.presentedViewController as? UIAlertController)
+            #expect(second.title == String(localized: "Import Failed"))
+            #expect(!finished.value)
+
+            await tap(String(localized: "OK"), in: second)
+            await waitUntil("both imports are done with") { finished.value }
+        }
+    }
+
+    @Test
+    func `a drop that comes to no songs still says so`() async {
+        let (host, performer, _) = makeHost(listSongs: [])
+
+        await host.performDrop([.subject(.artist(MenuFixtures.adele))], onto: .playlist(Self.mix))
+
+        // `addDroppedSongs` with none fails as Add to Playlist does.
+        #expect(performer.calls == ["add  to \(Self.mix) at end"])
+    }
+
+    @Test
+    func `dropped lists are read together, all within one wait`() async {
+        let environment = sandbox.makeEnvironment()
+        let source = SlowListSource(delay: .milliseconds(600), songs: [MenuFixtures.hello, MenuFixtures.skyfall])
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.playlists), factsSource: source)
+        let performer = RecordingDropPerformer()
+        host.dropPerformerOverride = performer
+        let lists: [MenuDropPayload] = [
+            .subject(.album(MenuFixtures.album25)), .subject(.album(MenuFixtures.serverAlbum)), .subject(.artist(MenuFixtures.adele)),
+        ]
+
+        // Each answers in 0.6 s: one after another would pass the 1.5 s.
+        host.factsTimeout = .milliseconds(1500)
+        await host.performDrop(lists, onto: .playlist(Self.mix))
+        #expect(performer.calls == ["add t1,t2,t1,t2,t1,t2 to \(Self.mix) at end"])
+
+        // None answers in time: the drop ends after about one wait.
+        source.delay = .seconds(30)
+        host.factsTimeout = .seconds(1)
+        let clock = ContinuousClock()
+        let start = clock.now
+        await host.performDrop(lists, onto: .playlist(Self.mix))
+        let elapsed = clock.now - start
+        #expect(elapsed < .milliseconds(2500), "took \(elapsed)")
+        #expect(performer.calls.last == "add  to \(Self.mix) at end")
     }
 
     @Test
@@ -347,13 +517,64 @@ final class RecordingDropPerformer: MenuDropPerforming {
         cleanup()
     }
 
-    func importDroppedPlaylists(_ urls: [URL], cleanup: @escaping @Sendable () -> Void) {
+    /// The playlist imports' `then`, run by `finishPlaylistImports`.
+    private var playlistImportsDone: [@MainActor () -> Void] = []
+
+    func importDroppedPlaylists(_ urls: [URL], then: @escaping @MainActor () -> Void) {
         calls.append("import playlists \(urls.map(\.lastPathComponent).joined(separator: ","))")
-        cleanup()
+        playlistImportsDone.append(then)
+    }
+
+    /// The playlist imports' alerts are gone.
+    func finishPlaylistImports() {
+        let done = playlistImportsDone
+        playlistImportsDone = []
+        done.forEach { $0() }
     }
 
     func songs(inPlaylistFiles urls: [URL]) async -> [SongRef] {
         calls.append("read \(urls.map(\.lastPathComponent).joined(separator: ","))")
         return []
+    }
+}
+
+/// Answers each list after `delay`.
+@MainActor
+final class SlowListSource: MenuFactsSource {
+    var delay: Duration
+    let songs: [SongRef]
+
+    init(delay: Duration, songs: [SongRef]) {
+        self.delay = delay
+        self.songs = songs
+    }
+
+    func quickFacts(for _: MenuRequest) -> MenuFacts {
+        MenuFixtures.facts()
+    }
+
+    func facts(_: Set<FactKind>, for _: MenuRequest) async -> MenuFacts {
+        MenuFacts(loaded: [])
+    }
+
+    func queueHolds(_: String, at _: Int) -> Bool {
+        true
+    }
+
+    func listSongs(for _: MenuRequest) async -> [SongRef] {
+        try? await Task.sleep(for: delay)
+        return songs
+    }
+}
+
+@MainActor
+final class DropTestFlag {
+    var value = false
+}
+
+private extension PlaylistDetailItem {
+    var isSong: Bool {
+        guard case .song = self else { return false }
+        return true
     }
 }

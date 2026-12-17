@@ -50,7 +50,7 @@ extension PlaylistStore {
         guard order != current else {
             return
         }
-        let moving = entryIDs.filter(current.contains)
+        let moving = Self.held(entryIDs, in: current)
         if moving.count == 1, let entryID = moving.first, let destination = order.firstIndex(of: entryID) {
             moveSong(entryID: entryID, in: playlistID, to: destination)
             return
@@ -65,10 +65,11 @@ extension PlaylistStore {
         }
     }
 
-    /// The list with `moving` (those it holds, in that order) taken out and
-    /// put back at the gap `index` named in the list before the move.
+    /// The list with `moving` (those it holds, in that order, each once)
+    /// taken out and put back at the gap `index` named in the list before
+    /// the move.
     nonisolated static func order(_ entryIDs: [String], moving: [String], toInsertionIndex index: Int) -> [String] {
-        let moved = moving.filter(entryIDs.contains)
+        let moved = held(moving, in: entryIDs)
         guard !moved.isEmpty else {
             return entryIDs
         }
@@ -78,6 +79,14 @@ extension PlaylistStore {
         var remaining = entryIDs.filter { !movedSet.contains($0) }
         remaining.insert(contentsOf: moved, at: gap - before)
         return remaining
+    }
+
+    /// The IDs the list holds, in their order, each once: a row named
+    /// twice must not come back as two.
+    private nonisolated static func held(_ moving: [String], in entryIDs: [String]) -> [String] {
+        let present = Set(entryIDs)
+        var seen = Set<String>()
+        return moving.filter { present.contains($0) && seen.insert($0).inserted }
     }
 }
 

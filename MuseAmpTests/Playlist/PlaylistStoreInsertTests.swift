@@ -120,5 +120,21 @@ struct PlaylistStoreInsertTests {
         #expect(PlaylistStore.order(list, moving: ["e", "a"], toInsertionIndex: 2) == ["b", "e", "a", "c", "d"])
         #expect(PlaylistStore.order(list, moving: ["a"], toInsertionIndex: 99) == ["b", "c", "d", "e", "a"])
         #expect(PlaylistStore.order(list, moving: ["z"], toInsertionIndex: 0) == list)
+        // A row named twice moves once.
+        #expect(PlaylistStore.order(list, moving: ["b", "b"], toInsertionIndex: 4) == ["a", "c", "d", "b", "e"])
+        #expect(PlaylistStore.order(list, moving: ["e", "a", "e"], toInsertionIndex: 2) == ["b", "e", "a", "c", "d"])
+    }
+
+    @Test
+    func `a row named twice in a move is not doubled`() throws {
+        let (store, sandbox) = try makeStore()
+        defer { withExtendedLifetime(sandbox) {} }
+        let mix = store.createPlaylist(name: "Mix", songs: ["a", "b", "c"].map(Self.entry))
+        let ids = try #require(store.playlist(for: mix.id)).songs.map(\.entryID)
+
+        store.moveSongs(entryIDs: [ids[0], ids[2], ids[0]], in: mix.id, toInsertionIndex: 2)
+
+        #expect(store.playlist(for: mix.id)?.songs.map(\.trackID) == ["b", "a", "c"])
+        #expect(store.playlist(for: mix.id)?.songs.map(\.entryID).count == 3)
     }
 }
