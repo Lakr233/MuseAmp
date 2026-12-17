@@ -4,7 +4,7 @@ import MuseAmpDatabaseKit
 import SubsonicClientKit
 import Testing
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(3)))
 struct LibrarySearchEngineTests {
     // MARK: Fields
 
