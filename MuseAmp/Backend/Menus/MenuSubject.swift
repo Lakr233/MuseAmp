@@ -273,6 +273,10 @@ nonisolated struct MenuRequest {
     /// The songs of a list subject when the screen holds them already (an
     /// album page shows its album's songs), so they are not read again.
     var knownSongs: (@MainActor () -> [SongRef]?)?
+    /// Facts no item of this menu reads, so the quick read skips them: the
+    /// menu bar's Song menu never asks which songs are downloaded, a
+    /// library query and a file check each time the menu is checked.
+    var leavesOut: Set<FactKind> = []
 
     init(
         subject: MenuSubject,
@@ -280,12 +284,14 @@ nonisolated struct MenuRequest {
         surface: MenuSurface = .contextMenu,
         playContext: (@MainActor () -> [SongRef])? = nil,
         knownSongs: (@MainActor () -> [SongRef]?)? = nil,
+        leavesOut: Set<FactKind> = [],
     ) {
         self.subject = subject
         self.place = place
         self.surface = surface
         self.playContext = playContext
         self.knownSongs = knownSongs
+        self.leavesOut = leavesOut
     }
 }
 

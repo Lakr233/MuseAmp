@@ -173,6 +173,18 @@ nonisolated struct MenuDownloadsFact: Hashable, Sendable {
     }
 }
 
+/// The player, for the menu bar's Controls and Song menus. Read with the
+/// quick facts every time: it is one snapshot the player keeps anyway.
+nonisolated struct MenuPlayerFact: Hashable, Sendable {
+    /// The playing (or paused) song.
+    var song: SongRef?
+    var isPlaying = false
+    var canGoNext = false
+    var canGoPrevious = false
+    /// More than one song after the current one.
+    var canShuffle = false
+}
+
 /// Everything the availability rules read. The planner never reads
 /// anything else, so a test builds one by hand.
 nonisolated struct MenuFacts: Hashable, Sendable {
@@ -208,6 +220,7 @@ nonisolated struct MenuFacts: Hashable, Sendable {
     /// What the files of the songs Delete from Library removes take on
     /// disk (`FactKind.freedBytes`).
     var freedBytes: Int64
+    var player = MenuPlayerFact()
 
     init(
         loaded: Set<FactKind> = FactKind.quick,
@@ -362,7 +375,11 @@ final class LiveMenuFactsSource: MenuFactsSource {
 
     func quickFacts(for request: MenuRequest) -> MenuFacts {
         let subject = request.subject
-        var facts = MenuFacts(loaded: Set(FactKind.allCases).subtracting(FactKind.loadedLater(for: subject)))
+        var facts = MenuFacts(
+            loaded: Set(FactKind.allCases)
+                .subtracting(FactKind.loadedLater(for: subject))
+                .subtracting(request.leavesOut),
+        )
         if case let .download(trackID) = subject,
            let task = environment.downloadManager.tasks[trackID]
         {
@@ -394,11 +411,11 @@ final class LiveMenuFactsSource: MenuFactsSource {
                     facts.repairableTrackIDs.insert(song.trackID)
                 }
             }
-            // Only Like reads them, and Like is for one song (M1).
-            if !subject.isList {
-                let trackIDs = Set(songs.map(\.trackID))
-                facts.likedTrackIDs = trackIDs.filter { store.isLiked(trackID: $0) }
-            }
+        }
+        // Only Like reads them, and Like is for one song (M1).
+        if facts.loaded.contains(.liked), !subject.isList, subject.selection == nil {
+            let trackIDs = Set(facts.songs(of: subject).map(\.trackID))
+            facts.likedTrackIDs = trackIDs.filter { store.isLiked(trackID: $0) }
         }
         if case let .album(album) = subject, album.id.isCatalogID, facts.loaded.contains(.songs) {
             // The album page's songs, known to its "…": what Download All
@@ -418,7 +435,9 @@ final class LiveMenuFactsSource: MenuFactsSource {
 
         let network = environment.networkMonitor
         facts.isOffline = network.hasReported && network.connectionType == .none
-        facts.playerIndex = environment.playbackController.latestSnapshot.playerIndex
+        let snapshot = environment.playbackController.latestSnapshot
+        facts.playerIndex = snapshot.playerIndex
+        facts.player = MenuPlayerFact(snapshot)
         if case .page = subject {
             facts.page = page?.menuPageFact ?? MenuPageFact()
         } else if request.surface == .pageButton || subject.selection != nil {
@@ -653,5 +672,20 @@ final class LiveMenuFactsSource: MenuFactsSource {
         case .failed:
             .failed
         }
+    }
+}
+
+nonisolated extension MenuPlayerFact {
+    /// The same rules as the Now Playing buttons
+    /// (`NowPlayingContentMapper`), so a key and a button agree.
+    init(_ snapshot: PlaybackSnapshot) {
+        let song = snapshot.currentTrack.map(SongRef.init)
+        self.init(
+            song: song,
+            isPlaying: NowPlayingContentMapper.isPlaying(for: snapshot.state),
+            canGoNext: NowPlayingContentMapper.isNextAvailable(for: snapshot),
+            canGoPrevious: song != nil && NowPlayingContentMapper.isPreviousAvailable(for: snapshot),
+            canShuffle: snapshot.upcoming.count > 1,
+        )
     }
 }

@@ -357,6 +357,26 @@ final class RecordingMenuPerformer: MenuPerforming {
     func clearSearches() {
         record("clearSearches")
     }
+
+    func togglePlayPause() {
+        record("togglePlayPause")
+    }
+
+    func skipToNextSong() {
+        record("skipToNextSong")
+    }
+
+    func skipToPreviousSong() {
+        record("skipToPreviousSong")
+    }
+
+    func shuffleUpcomingSongs() async {
+        record("shuffleUpcomingSongs")
+    }
+
+    func createPlaylist() {
+        record("createPlaylist")
+    }
 }
 
 /// Hands out fixed facts and counts the loads.
