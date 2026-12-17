@@ -71,8 +71,44 @@ struct NowPlayingQueueActionsTests {
         controller.removeFromQueue(at: 1)
         try #require(controller.latestSnapshot.queue.map(\.id) == ["track-0", "track-2", "track-3", "track-4"])
 
-        nowPlaying.queueSectionView.onPlayNext(2)
+        // What a played row's Play Next runs: the row's song as the queue
+        // holds it now.
+        await nowPlaying.queueMenus.playQueueItemNext(at: 2)
 
         try await waitUntil(controller.latestSnapshot.upcoming.first?.id == "track-3")
+    }
+
+    @Test
+    func `a queue row's menu does nothing once the queue moved under it`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let controller = environment.playbackController
+        controller.setUIPublishingSuspended(false)
+        let tracks = try makeSilentTracks(count: 5, in: sandbox, isPlayable: true)
+        let started = await controller.play(tracks: tracks, source: .library)
+        try #require(started)
+        defer { controller.stop() }
+        controller.setShuffle(false)
+        let nowPlaying = NowPlayingCompactController(environment: environment)
+        nowPlaying.loadViewIfNeeded()
+        let menus = nowPlaying.queueMenus
+        func removal(at index: Int) throws -> (MenuPlanItem, MenuRequest, MenuFacts) {
+            let request = menus.makeRequest(.queueItem(index: index, song: SongRef(controller.latestSnapshot.queue[index])))
+            let facts = menus.factsSource.quickFacts(for: request)
+            let item = try #require(MenuFixtures.item(.removeFromQueue, in: MenuPlanner.plan(request, facts: facts)))
+            return (item, request, facts)
+        }
+
+        // The menu opened on track-2; then track-1 left, so row 2 is
+        // track-3 now.
+        let stale = try removal(at: 2)
+        controller.removeFromQueue(at: 1)
+        try #require(controller.latestSnapshot.queue.map(\.id) == ["track-0", "track-2", "track-3", "track-4"])
+        menus.perform(stale.0, request: stale.1, facts: stale.2)
+        let current = try removal(at: 3)
+        menus.perform(current.0, request: current.1, facts: current.2)
+
+        try await waitUntil(controller.latestSnapshot.queue.count == 3)
+        #expect(controller.latestSnapshot.queue.map(\.id) == ["track-0", "track-2", "track-3"])
     }
 }

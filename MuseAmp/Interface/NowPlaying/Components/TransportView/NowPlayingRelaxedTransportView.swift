@@ -35,8 +35,36 @@ final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
         return control
     }()
 
+    /// The playing song's menu, beside the title. The title's long-press
+    /// shows the same menu.
+    private let moreButton: UIButton = {
+        let button = UIButton(type: .system)
+        PlayerControlButton.configurePlainSymbol(
+            on: button,
+            systemName: "ellipsis",
+            pointSize: 16,
+            accessibilityLabel: String(localized: "More"),
+        )
+        button.showsMenuAsPrimaryAction = true
+        button.accessibilityIdentifier = "nowPlaying.more"
+        button.isHidden = true
+        return button
+    }()
+
     override init(environment: AppEnvironment) {
         super.init(environment: environment)
+
+        addSubview(moreButton)
+        moreButton.snp.makeConstraints { make in
+            make.trailing.equalToSuperview()
+            make.centerY.equalTo(titleView)
+            make.size.equalTo(Layout.buttonSize)
+        }
+        titleView.snp.remakeConstraints { make in
+            make.top.equalToSuperview().offset(Layout.verticalInset).priority(NowPlayingArtworkLayout.contentPriority)
+            make.leading.equalToSuperview().priority(.high)
+            make.trailing.equalTo(moreButton.snp.leading).offset(-InterfaceStyle.Spacing.xSmall).priority(.high)
+        }
 
         configureLabelStyle(
             titleFont: .systemFont(ofSize: 15, weight: .semibold),
@@ -52,5 +80,11 @@ final class NowPlayingRelaxedTransportView: NowPlayingTransportView {
         }
 
         installSupplementaryView(container, spacing: 12)
+    }
+
+    override func setSongMenu(_ menu: UIMenu?) {
+        super.setSongMenu(menu)
+        moreButton.menu = menu
+        moreButton.isHidden = menu == nil
     }
 }

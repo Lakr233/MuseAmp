@@ -38,7 +38,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
     private let makeContent: () -> Content
     private let prepareContentForOpen: (Content) -> Void
     private let activeNavigationController: () -> UINavigationController?
-    private let extraLyricsActions: () -> [UIMenuElement]
+    private let showLyrics: (() -> Void)?
     private let onOpenStateChanged: (_ isOpen: Bool, _ isFinished: Bool) -> Void
     private let animatesInitialPresentation: Bool
     private let dismissesWhenOpen: Bool
@@ -72,10 +72,9 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
         },
     ).then { $0.accessibilityIdentifier = "popup.next" }
 
-    private lazy var playbackMenuProvider = PlaybackMenuProvider(
-        playbackController: environment.playbackController,
-    )
-    private var songContextMenuProvider: SongContextMenuProvider?
+    /// The playing song's menu (plan §8.7), made once the presenter is
+    /// known.
+    private var menusIfLoaded: MenuHost?
 
     init(
         environment: AppEnvironment,
@@ -87,7 +86,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
         makeContent: @escaping () -> Content,
         prepareContentForOpen: @escaping (Content) -> Void,
         activeNavigationController: @escaping () -> UINavigationController?,
-        extraLyricsActions: @escaping () -> [UIMenuElement] = { [] },
+        showLyrics: (() -> Void)? = nil,
         onOpenStateChanged: @escaping (_ isOpen: Bool, _ isFinished: Bool) -> Void,
     ) {
         self.environment = environment
@@ -99,7 +98,7 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
         self.makeContent = makeContent
         self.prepareContentForOpen = prepareContentForOpen
         self.activeNavigationController = activeNavigationController
-        self.extraLyricsActions = extraLyricsActions
+        self.showLyrics = showLyrics
         self.onOpenStateChanged = onOpenStateChanged
         super.init()
     }
@@ -385,12 +384,10 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
         _: UIContextMenuInteraction,
         configurationForMenuAtLocation _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        guard let track = environment.playbackController.snapshot.currentTrack else {
+        guard let track = environment.playbackController.snapshot.currentTrack, let menus = makeMenusIfNeeded() else {
             return nil
         }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            self?.buildContextMenu(for: track)
-        }
+        return menus.contextMenu(.song(SongRef(track)))
     }
 
     // MARK: - Private Helpers
@@ -535,66 +532,35 @@ final class PlaybackPopupCoordinator<Content: UIViewController>: NSObject,
         return item
     }
 
-    private func resolveSongContextMenuProvider(presenter: UIViewController) -> SongContextMenuProvider {
-        if let songContextMenuProvider {
-            return songContextMenuProvider
+    private func makeMenusIfNeeded() -> MenuHost? {
+        if let menusIfLoaded {
+            return menusIfLoaded
         }
-        let provider = SongContextMenuProvider(
-            playlistMenuProvider: AddToPlaylistMenuProvider(
-                playlistStore: environment.playlistStore,
-                viewController: presenter,
-            ),
-            lyricsReloadService: environment.lyricsReloadService,
-            viewController: presenter,
-        )
-        songContextMenuProvider = provider
-        return provider
+        guard let presenter else { return nil }
+        let menus = MenuHost(environment: environment, viewController: presenter, place: MenuPlace(.miniPlayer))
+        menus.onOpen = { [weak self] destination in
+            guard let self, let navigationController = activeNavigationController() else { return }
+            LibraryNavigator.open(destination, in: navigationController, environment: environment)
+        }
+        menus.onShowLyrics = { [weak self] in
+            guard let self else { return }
+            if let showLyrics {
+                showLyrics()
+            } else {
+                openNowPlaying(showing: .lyrics)
+            }
+        }
+        menus.onShowQueue = { [weak self] in
+            self?.openNowPlaying(showing: .queue)
+        }
+        menusIfLoaded = menus
+        return menus
     }
 
-    private func buildContextMenu(for track: PlaybackTrack) -> UIMenu? {
-        guard let presenter else { return nil }
-        let snapshot = environment.playbackController.snapshot
-        let repairAction = LibraryUI.repairArtworkAction(
-            forTrackID: track.id,
-            on: presenter,
-            environment: environment,
-        )
-
-        return resolveSongContextMenuProvider(presenter: presenter).menu(
-            title: track.title.sanitizedTrackTitle,
-            for: track.playlistEntry,
-            configuration: .init(
-                availablePlaylists: { [weak self] in
-                    self?.environment.playlistStore.playlists ?? []
-                },
-                showInAlbum: { [weak self] in
-                    guard let self, let navigationController = activeNavigationController() else { return }
-                    LibraryNavigator.open(
-                        .album(AlbumReference(playbackTrack: track)),
-                        in: navigationController,
-                        environment: environment,
-                    )
-                },
-                goToArtist: ArtistMenuProvider.goToArtist(
-                    forTrackID: track.id,
-                    artistName: track.artistName,
-                    environment: environment,
-                ) { [weak self] artist in
-                    guard let self, let navigationController = activeNavigationController() else { return }
-                    LibraryNavigator.open(.artist(artist), in: navigationController, environment: environment)
-                },
-                primaryActions: playbackMenuProvider.songPrimaryActions(
-                    trackProvider: { [weak self] in
-                        self?.environment.playbackController.snapshot.currentTrack
-                    },
-                    queueProvider: { [weak self] in
-                        self?.environment.playbackController.snapshot.queue ?? []
-                    },
-                    sourceProvider: { snapshot.source ?? .library },
-                ),
-                lyricsActionsBeforeReload: extraLyricsActions(),
-                secondaryActions: repairAction.map { [$0] } ?? [],
-            ),
-        )
+    /// Opens Now Playing on the lyrics or the queue.
+    private func openNowPlaying(showing selector: NowPlayingControlIslandViewModel.ContentSelector) {
+        guard let content = prepareContent() as? NowPlayingBaseViewController else { return }
+        present(openFullscreen: true, animated: true)
+        content.showContent(selector)
     }
 }

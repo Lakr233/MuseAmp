@@ -124,7 +124,7 @@ class NowPlayingRelaxedController: NowPlayingBaseViewController {
             self,
             "refreshPlayingContent panel=\(String(describing: currentRightPanel)) trackID=\(currentTrackID) artwork=\(artworkDescription) animated=\(animated)",
         )
-        relaxedTransportView.setSongMenu(track.map(makeBaseTransportSongMenu(for:)))
+        relaxedTransportView.setSongMenu(track == nil ? nil : transportSongMenu)
     }
 
     func switchRightPanel(to panel: NowPlayingRelaxedPanel, animated: Bool) {

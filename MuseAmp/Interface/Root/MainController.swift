@@ -183,9 +183,8 @@ class MainController: UIViewController {
             activeNavigationController: { [weak self] in
                 self?.activeContentNavigationController
             },
-            extraLyricsActions: { [weak self] in
-                guard let self else { return [] }
-                return [makePopupShowLyricsAction()]
+            showLyrics: { [weak self] in
+                self?.presentPopupLyrics()
             },
             onOpenStateChanged: { [weak self] isOpen, isFinished in
                 guard let self else { return }

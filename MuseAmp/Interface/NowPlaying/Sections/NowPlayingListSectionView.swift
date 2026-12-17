@@ -48,11 +48,8 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
     var onToggleShuffle: () -> Void = {}
     var onCycleRepeatMode: () -> Void = {}
     var onSelectQueueTrack: (Int) -> Void = { _ in }
-    var onRemoveQueueTrack: (Int) -> Void = { _ in }
-    var onRestartCurrentTrack: () -> Void = {}
-    var onPlayFromHere: (Int) -> Void = { _ in }
-    var onPlayNext: (Int) -> Void = { _ in }
-    var pendingContextMenuRemoval: Int?
+    /// The queue rows' menus and swipes (plan §4.2).
+    var menus: MenuHost?
 
     let queueTableView: UITableView = {
         let tableView = UITableView(frame: UIScreen.main.bounds, style: .plain)
@@ -329,6 +326,7 @@ final class NowPlayingListSectionView: UIView, UITableViewDelegate {
             cell.contentView.alpha = item.isPlayed ? 0.58 : 1
             cell.separatorInset = .zero
             cell.layoutMargins = .zero
+            applyMenuAccessibilityActions(to: cell, at: indexPath)
             return cell
         }
     }
