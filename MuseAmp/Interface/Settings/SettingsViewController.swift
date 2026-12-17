@@ -159,8 +159,8 @@ private extension SettingsViewController {
         }
         let store = environment.libraryBackupStore
         Task { [weak self] in
-            let size = await store.measureIncludedSize()
-            self?.songsInBackupObject?.explain = store.footer(includedSize: size)
+            let size = await store.measureSongsSize()
+            self?.songsInBackupObject?.explain = store.footer(songsSize: size)
         }
     }
 
@@ -221,7 +221,7 @@ extension SettingsViewController {
         return ConfigurableObject(
             icon: icon,
             title: "Include Songs in Backups",
-            explain: store.footer(includedSize: store.includedSize),
+            explain: store.footer(songsSize: store.songsSize),
             key: store.enabledKey,
             defaultValue: false,
             annotation: .toggle,

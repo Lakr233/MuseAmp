@@ -234,6 +234,9 @@ public final class DatabaseManager: @unchecked Sendable {
 
         var report = DatabaseRecoveryReport.clean
         let indexStore = try openIndexStore(report: &report)
+        if paths.isRestoreCheckPending {
+            scheduleRestoreCheck(indexStore)
+        }
 
         let stateStore: StateStore
         do {
@@ -263,6 +266,22 @@ public final class DatabaseManager: @unchecked Sendable {
         recoveryLock.unlock()
         logger.info("DatabaseManager", "bootstrap completed")
         return (indexStore, stateStore)
+    }
+
+    /// The databases came back from a backup, and the songs may not match
+    /// them: a backup copies file by file, while downloads and imports run.
+    /// The background pass (`maintainBrowseIndexIfNeeded()`) rebuilds the
+    /// index from the song files once, as after damage: it drops the rows
+    /// of songs whose file did not come back and adds songs that have no
+    /// row, keeps every file, and leaves playlists alone.
+    private func scheduleRestoreCheck(_ indexStore: IndexStore) {
+        do {
+            try indexStore.setMeta("1", for: BrowseIndexMeta.needsRebuildKey)
+            paths.finishRestoreCheck()
+            logger.info("DatabaseManager", "restored library, the index is checked against the song files in the background")
+        } catch {
+            logger.error("DatabaseManager", "restore check scheduling failed error=\(error.localizedDescription)")
+        }
     }
 
     /// Opens and migrates the index. Damage sets the file aside and starts

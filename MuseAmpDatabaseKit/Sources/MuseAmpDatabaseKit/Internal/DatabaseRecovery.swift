@@ -54,6 +54,9 @@ enum DatabaseRecovery {
         let fileManager = FileManager.default
         let directory = recoveredDirectory(paths: paths)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Damaged copies stay on this device, even while the databases go
+        // into backups.
+        paths.excludeFromBackup(directory)
         let base = url.deletingPathExtension().lastPathComponent + "-" + timestamp()
         let mainTarget = directory.appendingPathComponent(base + "." + url.pathExtension, isDirectory: false)
         var failure: (any Error)?

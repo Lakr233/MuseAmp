@@ -68,12 +68,11 @@ public struct LibraryPaths: Sendable {
         baseDirectory.appendingPathComponent("play-history.json", isDirectory: false)
     }
 
-    /// What goes into backups while songs are included: the songs, and the
-    /// databases that list them and hold the playlists. Nothing rebuilds the
-    /// library from the song files at launch (only a damaged index is
-    /// rebuilt), so songs restored without their databases would not show.
+    /// What goes into backups while songs are included: the databases that
+    /// list the songs and hold the playlists, then the songs. Songs restored
+    /// without their databases would not show, so the databases go in first.
     public var songBackupDirectories: [URL] {
-        [audioDirectory, databaseDirectory]
+        [databaseDirectory, audioDirectory]
     }
 
     public init(baseDirectory: URL? = nil, includesSongsInBackup: Bool = false, logSink: LogSink? = nil) {
@@ -130,6 +129,8 @@ public struct LibraryPaths: Sendable {
 
     public func ensureDirectoriesExist() throws {
         migrateLegacyCacheDirectoriesIfNeeded()
+        // Read before anything is created or flagged.
+        let restoreCheck = restoreCheckForUnmarkedLibrary()
         let directories = [
             baseDirectory,
             audioDirectory,
@@ -154,69 +155,197 @@ public struct LibraryPaths: Sendable {
         }
 
         applyBackupExclusion(includingSongs: includesSongsInBackup)
+        // After the flags: the marker never goes into a backup.
+        if let restoreCheck {
+            writeRestoreCheck(restoreCheck)
+        }
     }
 
     /// Keeps the library out of backups, except the songs and their
-    /// databases (`songBackupDirectories`) when `includingSongs`.
+    /// databases (`songBackupDirectories`) when `includingSongs`. Returns
+    /// whether every flag was written; when one was not, the library is
+    /// kept out at least as far as before, and a later call tries again.
     ///
     /// The flag sits on each item of the library folder, not on the folder:
     /// a flag on a folder covers everything inside it. Builds before this
     /// one flagged the folder. Every item that stays out is flagged before
     /// that flag is cleared, so nothing that was kept out goes in, even for
     /// a moment; when an item cannot be flagged, the folder keeps its flag
-    /// and the whole library stays out, as before.
+    /// and the whole library stays out, as before. Damaged database copies
+    /// in `Database/Recovered/` stay out while the databases go in.
     ///
-    /// A file written into the library folder later flags itself: an atomic
-    /// write replaces the file, and the flag with it.
-    public func applyBackupExclusion(includingSongs: Bool) {
-        applyBackupExclusion(includingSongs: includingSongs) { _ in }
+    /// The databases go in before the songs, and the songs only after them:
+    /// songs restored without the databases that list them would not show.
+    /// When either cannot go in, both stay out.
+    ///
+    /// An item that is gone by the time its flag is written needs none.
+    /// Items added to the library folder later are flagged by the next call
+    /// (the app calls it at launch, and when it goes to the background or
+    /// comes back).
+    @discardableResult
+    public func applyBackupExclusion(includingSongs: Bool) -> Bool {
+        applyBackupExclusion(includingSongs: includingSongs, writeFlag: Self.writeBackupFlag)
     }
 
-    /// `afterEachChange` runs after each flag is written, with its item;
-    /// tests read the flags there.
-    func applyBackupExclusion(includingSongs: Bool, afterEachChange: (URL) -> Void) {
+    /// `writeFlag` writes one flag (tests make it fail); `afterEachChange`
+    /// runs after each write, with its item, so tests can read the flags.
+    func applyBackupExclusion(
+        includingSongs: Bool,
+        writeFlag: (_ isExcluded: Bool, _ url: URL) throws -> Void,
+        afterEachChange: (URL) -> Void = { _ in },
+    ) -> Bool {
+        func setExcluded(_ isExcluded: Bool, _ url: URL) -> Bool {
+            defer { afterEachChange(url) }
+            do {
+                try writeFlag(isExcluded, url)
+                return true
+            } catch where Self.isMissingItem(error, at: url) {
+                logger.info("LibraryPaths", "setExcludedFromBackup skipped a missing item path=\(url.lastPathComponent)")
+                return true
+            } catch {
+                logger.error("LibraryPaths", "setExcludedFromBackup failed path=\(url.path) excluded=\(isExcluded) error=\(error.localizedDescription)")
+                return false
+            }
+        }
+
         let items: [URL]
         do {
             items = try FileManager.default.contentsOfDirectory(at: baseDirectory, includingPropertiesForKeys: nil)
         } catch {
             logger.error("LibraryPaths", "applyBackupExclusion list failed path=\(baseDirectory.path) error=\(error.localizedDescription)")
-            return
+            _ = setExcluded(true, baseDirectory)
+            return false
         }
-        let includedNames = includingSongs ? Set(songBackupDirectories.map(\.lastPathComponent)) : []
-        let included = items.filter { includedNames.contains($0.lastPathComponent) }
-        let excluded = items.filter { !includedNames.contains($0.lastPathComponent) }
+        let songItems = includingSongs ? songBackupDirectories : []
+        let songNames = Set(songItems.map(\.lastPathComponent))
+        let recovered = DatabaseRecovery.recoveredDirectory(paths: self)
+        let excluded = items.filter { !songNames.contains($0.lastPathComponent) }
+            + (FileManager.default.fileExists(atPath: recovered.path) ? [recovered] : [])
 
         var everyItemFlagged = true
         for item in excluded {
-            everyItemFlagged = setExcludedFromBackup(true, at: item) && everyItemFlagged
-            afterEachChange(item)
+            everyItemFlagged = setExcluded(true, item) && everyItemFlagged
         }
         guard everyItemFlagged else {
-            setExcludedFromBackup(true, at: baseDirectory)
-            afterEachChange(baseDirectory)
+            _ = setExcluded(true, baseDirectory)
             logger.error("LibraryPaths", "applyBackupExclusion kept the whole library out of backups, an item could not be flagged")
-            return
+            return false
         }
-        setExcludedFromBackup(false, at: baseDirectory)
-        afterEachChange(baseDirectory)
-        for item in included {
-            setExcludedFromBackup(false, at: item)
-            afterEachChange(item)
+        guard setExcluded(false, baseDirectory) else {
+            logger.error("LibraryPaths", "applyBackupExclusion kept the whole library out of backups, the library folder kept its flag")
+            return false
         }
-        logger.info("LibraryPaths", "applyBackupExclusion includingSongs=\(includingSongs) excluded=\(excluded.count) included=\(included.count)")
+        for item in songItems {
+            guard setExcluded(false, item) else {
+                var bothOut = true
+                for song in songItems {
+                    bothOut = setExcluded(true, song) && bothOut
+                }
+                if !bothOut {
+                    _ = setExcluded(true, baseDirectory)
+                }
+                logger.error("LibraryPaths", "applyBackupExclusion kept the songs and their databases out of backups, \(item.lastPathComponent) could not go in")
+                return false
+            }
+        }
+        logger.info("LibraryPaths", "applyBackupExclusion includingSongs=\(includingSongs) excluded=\(excluded.count) included=\(songItems.count)")
+        return true
     }
 
+    /// Keeps one item out of backups, wherever it is. Returns whether the
+    /// flag was written (or the item is gone).
     @discardableResult
-    private func setExcludedFromBackup(_ isExcluded: Bool, at url: URL) -> Bool {
-        var mutableURL = url
+    func excludeFromBackup(_ url: URL) -> Bool {
         do {
-            var resourceValues = URLResourceValues()
-            resourceValues.isExcludedFromBackup = isExcluded
-            try mutableURL.setResourceValues(resourceValues)
+            try Self.writeBackupFlag(true, at: url)
+            return true
+        } catch where Self.isMissingItem(error, at: url) {
             return true
         } catch {
-            logger.error("LibraryPaths", "setExcludedFromBackup failed path=\(url.path) excluded=\(isExcluded) error=\(error.localizedDescription)")
+            logger.error("LibraryPaths", "excludeFromBackup failed path=\(url.path) error=\(error.localizedDescription)")
             return false
+        }
+    }
+
+    static func writeBackupFlag(_ isExcluded: Bool, at url: URL) throws {
+        var mutableURL = url
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = isExcluded
+        try mutableURL.setResourceValues(resourceValues)
+    }
+
+    /// Whether a flag could not be written because the item is gone.
+    static func isMissingItem(_ error: any Error, at url: URL) -> Bool {
+        isNoSuchFile(error) || !FileManager.default.fileExists(atPath: url.path)
+    }
+
+    private static func isNoSuchFile(_ error: any Error) -> Bool {
+        let error = error as NSError
+        switch error.domain {
+        case NSCocoaErrorDomain where error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError:
+            return true
+        case NSPOSIXErrorDomain where error.code == Int(ENOENT):
+            return true
+        default:
+            guard let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError else {
+                return false
+            }
+            return isNoSuchFile(underlying)
+        }
+    }
+
+    // MARK: - Restore check
+
+    /// Notes whether the library was checked against its song files since
+    /// it was last restored from a backup. It sits in `Incoming/`, which
+    /// never goes into a backup, so a restored library comes back without
+    /// it.
+    var restoreCheckMarkerURL: URL {
+        incomingDirectory.appendingPathComponent(".library-restore-check", isDirectory: false)
+    }
+
+    enum RestoreCheck: String {
+        /// The databases came back without the marker: a backup's copy of
+        /// the songs and of their databases may not match.
+        case pending
+        case done
+    }
+
+    /// Whether the library databases came back from a backup and are not
+    /// checked against the song files yet (`DatabaseManager` does it).
+    var isRestoreCheckPending: Bool {
+        (try? String(contentsOf: restoreCheckMarkerURL, encoding: .utf8)) == RestoreCheck.pending.rawValue
+    }
+
+    func finishRestoreCheck() {
+        writeRestoreCheck(.done)
+    }
+
+    /// For a library without the marker: a new library, or one an earlier
+    /// build kept out of backups as a whole, was not restored; databases
+    /// that are already there in a library folder without that flag may
+    /// have come from a backup. `nil` when the marker is there.
+    private func restoreCheckForUnmarkedLibrary() -> RestoreCheck? {
+        let fileManager = FileManager.default
+        guard !fileManager.fileExists(atPath: restoreCheckMarkerURL.path) else {
+            return nil
+        }
+        let databasesExist = [indexDatabaseURL, stateDatabaseURL].contains { fileManager.fileExists(atPath: $0.path) }
+        guard databasesExist else {
+            return .done
+        }
+        let base = URL(fileURLWithPath: baseDirectory.path, isDirectory: true)
+        let keptOutAsWhole = (try? base.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup) == true
+        return keptOutAsWhole ? .done : .pending
+    }
+
+    private func writeRestoreCheck(_ check: RestoreCheck) {
+        do {
+            try FileManager.default.createDirectory(at: incomingDirectory, withIntermediateDirectories: true)
+            try Data(check.rawValue.utf8).write(to: restoreCheckMarkerURL, options: .atomic)
+            logger.info("LibraryPaths", "restore check \(check.rawValue)")
+        } catch {
+            logger.error("LibraryPaths", "restore check write failed error=\(error.localizedDescription)")
         }
     }
 

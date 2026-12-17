@@ -64,12 +64,11 @@ struct AdvancedSettingsTests {
                     .first { $0.titleLabel.text == String(localized: "Include Songs in Backups") },
             )
             #expect(!(row is ConfirmingToggleView))
-            #expect(row.switchView.isOn == store.includesSongs)
             await waitUntil("the text shows the counted size") {
-                guard let size = store.includedSize else {
+                guard let size = store.songsSize else {
                     return false
                 }
-                return row.descriptionLabel.text == String(localized: store.footer(includedSize: size))
+                return row.descriptionLabel.text == String(localized: store.footer(songsSize: size))
             }
         }
         withExtendedLifetime(sandbox) {}

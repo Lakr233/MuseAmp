@@ -23,13 +23,16 @@ struct LibraryBackupExclusionTests {
     }
 
     @Test
-    func `on lets the songs and their library databases into backups and keeps the rest out`() throws {
+    func `on lets the songs and their library databases into backups and keeps the rest out, damaged database copies too`() throws {
         let library = try BackupTestLibrary(includesSongsInBackup: true)
+        let recovered = library.paths.databaseDirectory.appendingPathComponent("Recovered", isDirectory: true)
+        try FileManager.default.createDirectory(at: recovered, withIntermediateDirectories: true)
         try library.paths.ensureDirectoriesExist()
 
         #expect(try !isExcluded(library.paths.baseDirectory))
         #expect(try !isExcluded(library.paths.audioDirectory))
         #expect(try !isExcluded(library.paths.databaseDirectory))
+        #expect(try isExcluded(recovered))
         for item in library.items where !library.songItems.contains(item) {
             #expect(try isExcluded(item), "\(item.lastPathComponent) stays out")
         }
@@ -44,7 +47,7 @@ struct LibraryBackupExclusionTests {
             #expect(try isExcluded(library.paths.baseDirectory))
 
             var changes = 0
-            library.paths.applyBackupExclusion(includingSongs: includesSongs) { changed in
+            let applied = library.paths.applyBackupExclusion(includingSongs: includesSongs, writeFlag: LibraryPaths.writeBackupFlag) { changed in
                 changes += 1
                 let folderIsOut = (try? isExcluded(library.paths.baseDirectory)) ?? false
                 for item in library.items where !(includesSongs && library.songItems.contains(item)) {
@@ -53,6 +56,7 @@ struct LibraryBackupExclusionTests {
                 }
             }
 
+            #expect(applied)
             #expect(changes > library.items.count)
             #expect(try !isExcluded(library.paths.baseDirectory))
             for item in library.items {
@@ -82,36 +86,123 @@ struct LibraryBackupExclusionTests {
         try library.paths.ensureDirectoriesExist()
         let offLayout = try library.flags()
 
-        library.paths.applyBackupExclusion(includingSongs: true)
+        #expect(library.paths.applyBackupExclusion(includingSongs: true))
         let onLayout = try library.flags()
         let changed = Set(offLayout.keys.filter { offLayout[$0] != onLayout[$0] })
         #expect(changed == ["Audio", "Database"])
         #expect(onLayout["Audio"] == false)
         #expect(onLayout["Database"] == false)
 
-        library.paths.applyBackupExclusion(includingSongs: false)
+        #expect(library.paths.applyBackupExclusion(includingSongs: false))
         #expect(try library.flags() == offLayout)
     }
 
     @Test
-    func `an item that cannot be flagged keeps the whole library out`() throws {
+    func `the databases go in before the songs`() throws {
         let library = try BackupTestLibrary()
         try library.paths.ensureDirectoriesExist()
-        try library.flagAsEarlierBuildsDid()
-        let locked = library.paths.baseDirectory.appendingPathComponent("locked.json", isDirectory: false)
-        try Data("{}".utf8).write(to: locked)
-        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: locked.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked.path) }
+        var cleared: [String] = []
 
-        library.paths.applyBackupExclusion(includingSongs: true)
-
-        // Whether or not the system lets the read-only file be flagged,
-        // nothing that stays out may go in.
-        let folderIsOut = try isExcluded(library.paths.baseDirectory)
-        for item in library.items + [locked] where !library.songItems.contains(item) {
-            let itemIsOut = try isExcluded(item)
-            #expect(itemIsOut || folderIsOut, "\(item.lastPathComponent)")
+        let applied = library.paths.applyBackupExclusion(includingSongs: true) { isExcluded, url in
+            if !isExcluded {
+                cleared.append(url.lastPathComponent)
+            }
+            try LibraryPaths.writeBackupFlag(isExcluded, at: url)
         }
+
+        #expect(applied)
+        #expect(cleared == [library.paths.baseDirectory.lastPathComponent, "Database", "Audio"])
+    }
+
+    @Test(arguments: ["Database", "Audio"])
+    func `when the databases or the songs cannot go in, both stay out`(failing: String) throws {
+        let library = try BackupTestLibrary()
+        try library.paths.ensureDirectoriesExist()
+        var cleared: [String] = []
+
+        let applied = library.paths.applyBackupExclusion(includingSongs: true) { isExcluded, url in
+            if !isExcluded {
+                cleared.append(url.lastPathComponent)
+                if url.lastPathComponent == failing {
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+            }
+            try LibraryPaths.writeBackupFlag(isExcluded, at: url)
+        }
+
+        #expect(!applied)
+        #expect(try isExcluded(library.paths.audioDirectory))
+        #expect(try isExcluded(library.paths.databaseDirectory))
+        // The songs are never let in while the databases stay out.
+        if failing == "Database" {
+            #expect(!cleared.contains("Audio"))
+        }
+        for item in library.items {
+            #expect(try isExcluded(item), "\(item.lastPathComponent) stays out")
+        }
+    }
+
+    @Test
+    func `an item that cannot be flagged keeps the whole library out`() throws {
+        for includesSongs in [false, true] {
+            let library = try BackupTestLibrary()
+            try library.paths.ensureDirectoriesExist()
+            try library.flagAsEarlierBuildsDid()
+
+            let applied = library.paths.applyBackupExclusion(includingSongs: includesSongs) { isExcluded, url in
+                if url.lastPathComponent == "Logs" {
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+                try LibraryPaths.writeBackupFlag(isExcluded, at: url)
+            }
+
+            #expect(!applied)
+            #expect(try isExcluded(library.paths.baseDirectory), "the library folder keeps its flag")
+            for item in library.items {
+                #expect(try isExcluded(item), "\(item.lastPathComponent) stays out with the folder")
+            }
+        }
+    }
+
+    @Test
+    func `an item that is gone before its flag is written needs none`() throws {
+        let library = try BackupTestLibrary(includesSongsInBackup: true)
+        try library.paths.ensureDirectoriesExist()
+        let vanishing = library.paths.baseDirectory.appendingPathComponent("play-history.json.tmp", isDirectory: false)
+        try Data("[]".utf8).write(to: vanishing)
+
+        let applied = library.paths.applyBackupExclusion(includingSongs: true) { isExcluded, url in
+            if url.lastPathComponent == vanishing.lastPathComponent {
+                // An atomic write renamed it away after the folder was listed.
+                try FileManager.default.removeItem(at: url)
+            }
+            try LibraryPaths.writeBackupFlag(isExcluded, at: url)
+        }
+
+        #expect(applied)
+        #expect(try !isExcluded(library.paths.baseDirectory))
+        #expect(try !isExcluded(library.paths.audioDirectory))
+        #expect(try !isExcluded(library.paths.databaseDirectory))
+    }
+
+    @Test
+    func `a damaged database set aside while the databases go into backups stays out`() async throws {
+        let fixture = try DatabaseIntegrityFixture()
+        defer { try? fixture.cleanup() }
+        try LibraryFixture.v1.install(into: fixture.paths)
+        try fixture.corruptHeader(of: fixture.paths.indexDatabaseURL)
+
+        let manager = DatabaseManager(
+            baseDirectory: fixture.rootURL,
+            includesSongsInBackup: true,
+            dependencies: RuntimeDependencies(inspectAudioFile: { _ in throw CocoaError(.fileReadUnknown) }),
+        )
+        try await manager.initialize()
+
+        #expect(manager.recoveryReport.indexRecreated)
+        #expect(!fixture.recoveredFiles().isEmpty)
+        #expect(try isExcluded(fixture.recoveredDirectory))
+        #expect(try !isExcluded(fixture.paths.databaseDirectory))
     }
 
     @Test
@@ -195,7 +286,8 @@ private final class BackupTestLibrary {
     }
 }
 
-/// Read from a new URL each time, so no cached value answers.
+/// Read from a new URL each time, so no cached value answers. An item in
+/// a flagged folder reads as excluded too.
 private func isExcluded(_ url: URL) throws -> Bool {
     let fresh = URL(fileURLWithPath: url.path)
     return try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup ?? false
