@@ -1,4 +1,14 @@
 /* App Shortcut phrases. iOS 16 is still a deployment target, so these use
    AppShortcuts.strings: AppShortcuts.xcstrings needs iOS 17 as the minimum. */
 
+"Play ${playlist} in ${applicationName}" = "Play ${playlist} in ${applicationName}";
+"Play a playlist in ${applicationName}" = "Play a playlist in ${applicationName}";
+"Shuffle my liked songs in ${applicationName}" = "Shuffle my liked songs in ${applicationName}";
+"Shuffle Liked Songs in ${applicationName}" = "Shuffle Liked Songs in ${applicationName}";
+"Shuffle all songs in ${applicationName}" = "Shuffle all songs in ${applicationName}";
+"Shuffle my library in ${applicationName}" = "Shuffle my library in ${applicationName}";
+"Play the album ${album} in ${applicationName}" = "Play the album ${album} in ${applicationName}";
+"Play an album in ${applicationName}" = "Play an album in ${applicationName}";
+"Play songs by ${artist} in ${applicationName}" = "Play songs by ${artist} in ${applicationName}";
+"Play an artist in ${applicationName}" = "Play an artist in ${applicationName}";
 "Play or pause ${applicationName}" = "Play or pause ${applicationName}";

@@ -1,4 +1,14 @@
 /* App Shortcut phrases. iOS 16 is still a deployment target, so these use
    AppShortcuts.strings: AppShortcuts.xcstrings needs iOS 17 as the minimum. */
 
+"Play ${playlist} in ${applicationName}" = "用${applicationName}播放${playlist}";
+"Play a playlist in ${applicationName}" = "用${applicationName}播放歌单";
+"Shuffle my liked songs in ${applicationName}" = "用${applicationName}随机播放我喜欢的歌曲";
+"Shuffle Liked Songs in ${applicationName}" = "在${applicationName}里随机播放喜欢的歌曲";
+"Shuffle all songs in ${applicationName}" = "用${applicationName}随机播放全部歌曲";
+"Shuffle my library in ${applicationName}" = "在${applicationName}里随机播放资料库";
+"Play the album ${album} in ${applicationName}" = "用${applicationName}播放专辑${album}";
+"Play an album in ${applicationName}" = "用${applicationName}播放专辑";
+"Play songs by ${artist} in ${applicationName}" = "用${applicationName}播放${artist}的歌";
+"Play an artist in ${applicationName}" = "用${applicationName}播放艺人的歌";
 "Play or pause ${applicationName}" = "在${applicationName}里播放或暂停";

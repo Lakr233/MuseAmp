@@ -29,6 +29,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return delegate.environmentLoader
     }
 
+    /// App Shortcut phrases follow library changes (iOS 17 and later).
+    private var intentsSystemSync: AnyObject?
+
     #if targetEnvironment(macCatalyst)
         private var isPresentingExitConfirmation = false
     #endif
@@ -41,6 +44,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // No transfer can be running yet, so any scratch directory left by
         // a crash or kill is stale.
         SyncTransferSession.removeStaleTemporaryDirectories()
+        if #available(iOS 17.0, *) {
+            let sync = AppIntentsSystemSync()
+            sync.start(environmentLoader: environmentLoader)
+            intentsSystemSync = sync
+        }
         return true
     }
 

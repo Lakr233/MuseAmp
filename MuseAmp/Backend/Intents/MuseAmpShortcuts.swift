@@ -8,10 +8,61 @@
 import AppIntents
 
 /// The App Shortcuts Muse Amp offers in Shortcuts, Spotlight and Siri.
-/// iOS 17 and later only: iOS 16 runs the app without them.
+/// iOS 17 and later only: iOS 16 runs the app without them. The phrases
+/// are translated in AppShortcuts.strings; the other actions are in the
+/// Shortcuts app without a phrase.
 @available(iOS 17.0, *)
 nonisolated struct MuseAmpShortcuts: AppShortcutsProvider {
+    static var shortcutTileColor: ShortcutTileColor {
+        .red
+    }
+
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: PlayPlaylistIntent(),
+            phrases: [
+                "Play \(\.$playlist) in \(.applicationName)",
+                "Play a playlist in \(.applicationName)",
+            ],
+            shortTitle: "Play Playlist",
+            systemImageName: "music.note.list",
+        )
+        AppShortcut(
+            intent: ShuffleLikedSongsIntent(),
+            phrases: [
+                "Shuffle my liked songs in \(.applicationName)",
+                "Shuffle Liked Songs in \(.applicationName)",
+            ],
+            shortTitle: "Shuffle Liked Songs",
+            systemImageName: "heart.fill",
+        )
+        AppShortcut(
+            intent: ShuffleAllSongsIntent(),
+            phrases: [
+                "Shuffle all songs in \(.applicationName)",
+                "Shuffle my library in \(.applicationName)",
+            ],
+            shortTitle: "Shuffle All Songs",
+            systemImageName: "shuffle",
+        )
+        AppShortcut(
+            intent: PlayAlbumIntent(),
+            phrases: [
+                "Play the album \(\.$album) in \(.applicationName)",
+                "Play an album in \(.applicationName)",
+            ],
+            shortTitle: "Play Album",
+            systemImageName: "square.stack",
+        )
+        AppShortcut(
+            intent: PlayArtistIntent(),
+            phrases: [
+                "Play songs by \(\.$artist) in \(.applicationName)",
+                "Play an artist in \(.applicationName)",
+            ],
+            shortTitle: "Play Artist",
+            systemImageName: "music.mic",
+        )
         AppShortcut(
             intent: TogglePlaybackIntent(),
             phrases: [
