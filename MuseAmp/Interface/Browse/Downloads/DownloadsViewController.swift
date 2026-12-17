@@ -6,7 +6,6 @@
 //
 
 import Combine
-import ConfigurableKit
 import MuseAmpDatabaseKit
 import SnapKit
 import UIKit
@@ -64,10 +63,7 @@ final class DownloadsViewController: UIViewController {
 
         configureTableView()
         configureEmptyState()
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            image: UIImage(systemName: "ellipsis"),
-            menu: makeBarButtonMenu(),
-        )
+        navigationItem.rightBarButtonItem = menus.pageButton(.downloads)
         bindToManager()
 
         LibraryUI.observeCleanSongTitle(in: &cancellables) { [weak self] in
@@ -111,84 +107,6 @@ private extension DownloadsViewController {
             make.center.equalTo(view.safeAreaLayoutGuide)
             make.leading.greaterThanOrEqualTo(view.safeAreaLayoutGuide).inset(InterfaceStyle.Spacing.large)
         }
-    }
-
-    func makeBarButtonMenu() -> UIMenu {
-        UIMenu(children: [
-            UIDeferredMenuElement.uncached { [weak self] completion in
-                completion(self?.buildMenuElements() ?? [])
-            },
-        ])
-    }
-
-    func buildMenuElements() -> [UIMenuElement] {
-        var groups: [[UIMenuElement]] = []
-        groups.append([makeConcurrentDownloadsMenu()])
-
-        let hasActiveTasks = currentTasks.contains { $0.state != .failed }
-        if hasActiveTasks {
-            let paused = downloadManager.isPausedAll
-            let toggleAction = if paused {
-                UIAction(
-                    title: String(localized: "Resume All"),
-                    image: UIImage(systemName: "play"),
-                ) { [weak self] _ in
-                    self?.downloadManager.resumeAll()
-                }
-            } else {
-                UIAction(
-                    title: String(localized: "Pause All"),
-                    image: UIImage(systemName: "pause"),
-                ) { [weak self] _ in
-                    self?.downloadManager.pauseAll()
-                }
-            }
-            groups.append([toggleAction])
-        }
-
-        let hasWaitingForNetwork = currentTasks.contains { $0.state == .waitingForNetwork }
-        if hasWaitingForNetwork, downloadManager.isPausedForNetwork {
-            let cellularAction = UIAction(
-                title: String(localized: "Download Now (Use Cellular)"),
-                image: UIImage(systemName: "antenna.radiowaves.left.and.right"),
-            ) { [weak self] _ in
-                guard let self else { return }
-                for task in currentTasks where task.state == .waitingForNetwork {
-                    downloadManager.allowCellularDownload(trackID: task.trackID)
-                }
-            }
-            groups.append([cellularAction])
-        }
-
-        if !currentTasks.isEmpty {
-            let clearAction = UIAction(
-                title: String(localized: "Clear Download List"),
-                image: UIImage(systemName: "trash"),
-                attributes: .destructive,
-            ) { [weak self] _ in
-                self?.downloadManager.cancelAllTasks()
-            }
-            groups.append([clearAction])
-        }
-
-        return groups.map { UIMenu(options: .displayInline, children: $0) }
-    }
-
-    func makeConcurrentDownloadsMenu() -> UIMenu {
-        let currentValue = AppPreferences.maxConcurrentDownloads
-        let actions = (1 ... 8).map { count in
-            UIAction(
-                title: "\(count)",
-                state: currentValue == count ? .on : .off,
-            ) { _ in
-                ConfigurableKit.set(value: count, forKey: AppPreferences.maxConcurrentDownloadsKey)
-            }
-        }
-        return UIMenu(
-            title: String(localized: "Concurrent Downloads"),
-            options: .singleSelection,
-            children: actions,
-        )
     }
 
     func bindToManager() {

@@ -241,8 +241,9 @@ extension SearchViewController: UITableViewDelegate {
             withIdentifier: SearchSectionHeaderView.reuseID,
         ) as? SearchSectionHeaderView else { return nil }
         if tableView === historyTableView {
+            // Clear asks first (plan §6.3).
             header.configure(title: String(localized: "Recent"), accessoryTitle: String(localized: "Clear")) { [weak self] in
-                self?.session.clearHistory()
+                self?.menus.performFirstOffered([.clearSearches], on: .page(.search))
             }
             return header
         }
@@ -299,14 +300,7 @@ extension SearchViewController: UITableViewDelegate {
     ) -> UISwipeActionsConfiguration? {
         guard tableView === historyTableView, let query = historyDataSource.itemIdentifier(for: indexPath)
         else { return nil }
-        let delete = UIContextualAction(
-            style: .destructive,
-            title: String(localized: "Delete"),
-        ) { [weak self] _, _, completion in
-            self?.session.removeHistory(query)
-            completion(true)
-        }
-        return UISwipeActionsConfiguration(actions: [delete])
+        return menus.trailingSwipe(.searchHistory(query: query))
     }
 
     func tableView(
@@ -314,12 +308,9 @@ extension SearchViewController: UITableViewDelegate {
         contextMenuConfigurationForRowAt indexPath: IndexPath,
         point _: CGPoint,
     ) -> UIContextMenuConfiguration? {
-        let identifier = indexPath as NSIndexPath
         if tableView === historyTableView {
             guard let query = historyDataSource.itemIdentifier(for: indexPath) else { return nil }
-            return UIContextMenuConfiguration(identifier: identifier, previewProvider: nil) { [weak self] _ in
-                self?.historyMenu(for: query)
-            }
+            return menus.contextMenu(.searchHistory(query: query), rowKey: Self.historyRowKey(query))
         }
         // Every result row but "more lyrics": the host's menu, named by
         // the row.
@@ -344,27 +335,31 @@ extension SearchViewController: UITableViewDelegate {
     }
 
     func tableView(
-        _ tableView: UITableView,
+        _: UITableView,
         willDisplayContextMenu configuration: UIContextMenuConfiguration,
         animator _: (any UIContextMenuInteractionAnimating)?,
     ) {
-        guard tableView === resultsTableView else { return }
         menus.contextMenuWillDisplay(configuration)
     }
 
     func tableView(
-        _ tableView: UITableView,
+        _: UITableView,
         willEndContextMenuInteraction _: UIContextMenuConfiguration,
         animator: (any UIContextMenuInteractionAnimating)?,
     ) {
-        guard tableView === resultsTableView else { return }
         menus.contextMenuWillEnd(animator: animator)
     }
 
     /// A song menu names its row, which may have moved since it opened.
     private func menuPreview(for configuration: UIContextMenuConfiguration, in tableView: UITableView) -> UITargetedPreview? {
         MenuPreview.targetedPreview(for: configuration, in: tableView) { [weak self] itemID in
-            guard let self, tableView === resultsTableView, let key = itemID.rowKey,
+            guard let self, let key = itemID.rowKey else { return nil }
+            if tableView === historyTableView {
+                return key.hasPrefix(Self.historyRowKeyPrefix)
+                    ? historyDataSource.indexPath(for: String(key.dropFirst(Self.historyRowKeyPrefix.count)))
+                    : nil
+            }
+            guard tableView === resultsTableView,
                   let row = presented.sections.lazy.flatMap(\.rows).first(where: { $0.id.menuKey == key })
             else { return nil }
             return resultsDataSource.indexPath(for: .row(row.id))

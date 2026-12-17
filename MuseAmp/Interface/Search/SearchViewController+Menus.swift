@@ -77,13 +77,10 @@ extension SearchViewController {
         }
     }
 
-    func historyMenu(for query: String) -> UIMenu {
-        UIMenu(children: [
-            UIAction(
-                title: String(localized: "Delete"),
-                image: UIImage(systemName: "trash"),
-                attributes: .destructive,
-            ) { [weak self] _ in self?.session.removeHistory(query) },
-        ])
+    static let historyRowKeyPrefix = "history:"
+
+    /// A recent search names its row by its query, which is unique.
+    static func historyRowKey(_ query: String) -> String {
+        historyRowKeyPrefix + query
     }
 }
