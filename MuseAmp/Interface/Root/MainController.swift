@@ -217,7 +217,7 @@ class MainController: UIViewController {
             environment: environment,
         )
         coordinator.onImportCompleted = { [weak self] playlist in
-            self?.showImportedPlaylist(playlist.id)
+            self?.showPlaylist(playlist.id)
         }
         return coordinator
     }()
@@ -421,6 +421,18 @@ class MainController: UIViewController {
             image: UIImage(systemName: "text.quote"),
         ) { [weak self] _ in
             self?.presentPopupLyrics()
+        }
+    }
+
+    /// Opens Now Playing full screen in any layout, as tapping its bar
+    /// does. Nothing opens with an empty queue.
+    func openNowPlaying() {
+        guard environment.playbackController.latestSnapshot.currentTrack != nil else { return }
+        if currentLayoutMode == .compact {
+            compactTabBarController.openNowPlaying()
+        } else {
+            popupCoordinator.prepareContent()
+            popupCoordinator.present(openFullscreen: true, animated: true)
         }
     }
 
@@ -756,7 +768,8 @@ class MainController: UIViewController {
         }
     }
 
-    private func showImportedPlaylist(_ playlistID: UUID) {
+    /// Opens a playlist's page: in the Playlists tab, or the sidebar.
+    func showPlaylist(_ playlistID: UUID) {
         switch currentLayoutMode {
         case .compact:
             revealPlaylistImportSurface()

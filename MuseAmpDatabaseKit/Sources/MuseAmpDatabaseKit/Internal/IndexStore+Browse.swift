@@ -136,6 +136,7 @@ extension IndexStore {
     func albumRows(
         order: LibraryAlbumOrder,
         scope: LibraryAlbumScope,
+        limit: Int? = nil,
     ) throws -> (albums: [AlbumGroup], sections: [LibraryIndexSection]) {
         let condition: (any ExpressionConvertible)? = switch scope {
         case .all:
@@ -169,8 +170,8 @@ extension IndexStore {
                 AlbumRow.Properties.albumID.order(.ascending),
             ]
         }
-        let rows: [AlbumRow] = try database.getObjects(fromTable: AlbumRow.tableName, where: condition, orderBy: ordering)
-        let owners = try albumOwners(forAlbumIDs: scope == .all ? nil : rows.map(\.albumID))
+        let rows: [AlbumRow] = try database.getObjects(fromTable: AlbumRow.tableName, where: condition, orderBy: ordering, limit: limit)
+        let owners = try albumOwners(forAlbumIDs: scope == .all && limit == nil ? nil : rows.map(\.albumID))
         let albums = rows.map { $0.toModel(owners: owners[$0.albumID] ?? []) }
         let sections: [LibraryIndexSection] = switch order {
         case .title: Self.sections(letters: rows.map(\.titleSection))
@@ -255,6 +256,21 @@ extension IndexStore {
             orderBy: [ArtistRow.Properties.sortKey.order(.ascending), ArtistRow.Properties.artistKey.order(.ascending)],
         )
         return (rows.map { $0.toModel() }, Self.sections(letters: rows.map(\.section)))
+    }
+
+    /// Listed artists by song count, the unknown artist ("" key) left out.
+    func artistRowsBySongCount(limit: Int) throws -> [LibraryArtist] {
+        let rows: [ArtistRow] = try database.getObjects(
+            fromTable: ArtistRow.tableName,
+            where: ArtistRow.Properties.isListed == true && ArtistRow.Properties.artistKey != "",
+            orderBy: [
+                ArtistRow.Properties.songCount.order(.descending),
+                ArtistRow.Properties.sortKey.order(.ascending),
+                ArtistRow.Properties.artistKey.order(.ascending),
+            ],
+            limit: limit,
+        )
+        return rows.map { $0.toModel() }
     }
 
     func artistRow(key: String) throws -> LibraryArtist? {

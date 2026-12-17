@@ -29,6 +29,31 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return delegate.environmentLoader
     }
 
+    /// Screens App Intents and Spotlight results open; they wait here for
+    /// the window when the app is still launching.
+    let intentRoutes = IntentRoutes()
+
+    static var intentRoutes: IntentRoutes {
+        guard let delegate = UIApplication.shared.delegate as? AppDelegate else {
+            AppLog.error("AppDelegate", "intentRoutes requested without an AppDelegate")
+            return IntentRoutes()
+        }
+        return delegate.intentRoutes
+    }
+
+    /// App Shortcut phrases follow library changes (iOS 17 and later).
+    /// Never set while the app hosts the unit tests (`isHostingTests`).
+    private(set) var intentsSystemSync: AnyObject?
+
+    /// The app hosts the unit tests. Their library must not reach the
+    /// system's App Shortcuts and Spotlight, and test runners may have no
+    /// linkd to ask, which logs an error.
+    static var isHostingTests: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return ["XCTestConfigurationFilePath", "XCTestBundlePath", "XCTestSessionIdentifier"]
+            .contains { environment[$0] != nil }
+    }
+
     #if targetEnvironment(macCatalyst)
         private var isPresentingExitConfirmation = false
     #endif
@@ -41,6 +66,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // No transfer can be running yet, so any scratch directory left by
         // a crash or kill is stale.
         SyncTransferSession.removeStaleTemporaryDirectories()
+        if #available(iOS 17.0, *), !Self.isHostingTests {
+            let sync = AppIntentsSystemSync()
+            sync.start(environmentLoader: environmentLoader)
+            intentsSystemSync = sync
+        }
         return true
     }
 

@@ -150,6 +150,27 @@ struct BrowseQueryTests {
     }
 
     @Test
+    func `limited lists are the first rows of the whole list`() async throws {
+        let (fixture, manager) = try await readyManager()
+        defer { try? fixture.cleanup() }
+
+        let songs = try manager.songs(order: .recentlyAdded).rows
+        #expect(try manager.songs(order: .recentlyAdded, limit: 5).rows == Array(songs.prefix(5)))
+
+        let albums = try manager.albums(order: .recentlyAdded).rows
+        let firstAlbums = try manager.albums(order: .recentlyAdded, limit: 4).rows
+        #expect(firstAlbums == Array(albums.prefix(4)))
+        // Owners are read for the albums returned, not dropped.
+        #expect(firstAlbums.map(\.owners) == albums.prefix(4).map(\.owners))
+
+        let listed = try manager.artists().rows.filter { !$0.key.isEmpty }
+        let top = try manager.artistsBySongCount(limit: 4)
+        #expect(top.count == 4)
+        #expect(top.map(\.songCount) == Array(listed.map(\.songCount).sorted(by: >).prefix(4)))
+        #expect(top.allSatisfy { $0.isListed && !$0.key.isEmpty })
+    }
+
+    @Test
     func `lists before the index is ready fall back without sections`() async throws {
         let fixture = try DatabaseIntegrityFixture()
         defer { try? fixture.cleanup() }
@@ -164,6 +185,8 @@ struct BrowseQueryTests {
         #expect(albums.isComplete == false)
         #expect(albums.rows.count == 27)
         #expect(albums.sections.isEmpty)
+        #expect(try manager.albums(order: .trackCount, limit: 3).rows == Array(albums.rows.prefix(3)))
+        #expect(try manager.songs(order: .album, scope: .album(id: "alb-white"), limit: 2).rows.count == 2)
         #expect(try manager.album(albumID: "alb-jay")?.trackCount == 4)
     }
 

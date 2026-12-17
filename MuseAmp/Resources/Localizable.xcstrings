@@ -401,6 +401,22 @@
         }
       }
     },
+    "%lld songs will download on Wi-Fi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld songs will download on Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 首歌曲将在连接 Wi-Fi 后下载"
+          }
+        }
+      }
+    },
     "%lld tracks queued" : {
       "localizations" : {
         "en" : {
@@ -497,6 +513,22 @@
         }
       }
     },
+    "1 song will download on Wi-Fi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 song will download on Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 首歌曲将在连接 Wi-Fi 后下载"
+          }
+        }
+      }
+    },
     "6-digit password" : {
       "localizations" : {
         "en" : {
@@ -577,6 +609,38 @@
         }
       }
     },
+    "Add This Song to a Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add This Song to a Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把这首歌添加到歌单"
+          }
+        }
+      }
+    },
+    "Add this song to ${playlist}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add this song to ${playlist}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把这首歌添加到${playlist}"
+          }
+        }
+      }
+    },
     "Add to Playlist" : {
       "localizations" : {
         "en" : {
@@ -605,6 +669,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加到队列"
+          }
+        }
+      }
+    },
+    "Add “%@” to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add “%@” to “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把“%1$@”加到“%2$@”？"
           }
         }
       }
@@ -669,6 +749,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已添加到队列"
+          }
+        }
+      }
+    },
+    "Added “%@” to “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added “%@” to “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将“%1$@”添加到“%2$@”。"
+          }
+        }
+      }
+    },
+    "Adds the song that is playing to Liked Songs. A song you already like stays liked." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds the song that is playing to Liked Songs. A song you already like stays liked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把正在播放的歌曲加入“喜欢的歌曲”。已经喜欢的歌曲不会变。"
+          }
+        }
+      }
+    },
+    "Adds the song that is playing to a playlist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds the song that is playing to a playlist."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把正在播放的歌曲添加到歌单。"
           }
         }
       }
@@ -1053,6 +1181,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在播放"
+          }
+        }
+      }
+    },
+    "Already liked." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already liked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经喜欢了"
           }
         }
       }
@@ -2513,6 +2657,38 @@
         }
       }
     },
+    "Download ${album}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download ${album}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载${album}"
+          }
+        }
+      }
+    },
+    "Download ${playlist}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download ${playlist}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载${playlist}"
+          }
+        }
+      }
+    },
     "Download %lld More" : {
       "localizations" : {
         "en" : {
@@ -2525,6 +2701,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载其余 %lld 首"
+          }
+        }
+      }
+    },
+    "Download Album" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载专辑"
           }
         }
       }
@@ -2573,6 +2765,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即下载（使用蜂窝网络）"
+          }
+        }
+      }
+    },
+    "Download Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载歌单"
           }
         }
       }
@@ -2657,6 +2865,38 @@
         }
       }
     },
+    "Downloading %lld songs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading %lld songs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始下载 %lld 首"
+          }
+        }
+      }
+    },
+    "Downloading 1 song." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading 1 song."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始下载 1 首"
+          }
+        }
+      }
+    },
     "Downloading..." : {
       "localizations" : {
         "en" : {
@@ -2685,6 +2925,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载"
+          }
+        }
+      }
+    },
+    "Downloads the songs of a playlist that are not on this device yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads the songs of a playlist that are not on this device yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载歌单里还不在这台设备上的歌曲。"
+          }
+        }
+      }
+    },
+    "Downloads the songs of an album that are not on this device yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads the songs of an album that are not on this device yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载专辑里还不在这台设备上的歌曲。"
           }
         }
       }
@@ -2845,6 +3117,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "错误"
+          }
+        }
+      }
+    },
+    "Every song here is downloaded or downloading." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every song here is downloaded or downloading."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里的歌曲都已下载或正在下载。"
           }
         }
       }
@@ -3181,6 +3469,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前往艺人"
+          }
+        }
+      }
+    },
+    "Goes back to the start of the song, or to the song before." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes back to the start of the song, or to the song before."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到这首歌的开头，或回到上一首。"
           }
         }
       }
@@ -3729,6 +4033,22 @@
         }
       }
     },
+    "Like This Song" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Like This Song"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "喜欢这首歌"
+          }
+        }
+      }
+    },
     "Liked Songs" : {
       "localizations" : {
         "en" : {
@@ -3741,6 +4061,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "喜欢的歌曲"
+          }
+        }
+      }
+    },
+    "Liked Songs is not available right now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liked Songs is not available right now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在无法使用“喜欢的歌曲”。"
+          }
+        }
+      }
+    },
+    "Liked “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liked “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已喜欢“%@”。"
           }
         }
       }
@@ -4115,6 +4467,22 @@
         }
       }
     },
+    "Next Song" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Song"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一首"
+          }
+        }
+      }
+    },
     "No Active Downloads" : {
       "localizations" : {
         "en" : {
@@ -4387,6 +4755,22 @@
         }
       }
     },
+    "No server is connected." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No server is connected."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未连接服务器。"
+          }
+        }
+      }
+    },
     "No tracks to download." : {
       "localizations" : {
         "en" : {
@@ -4415,6 +4799,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所选歌曲都无法为传输做好准备。"
+          }
+        }
+      }
+    },
+    "None of these songs is downloaded." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None of these songs is downloaded."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些歌曲都还没有下载。"
           }
         }
       }
@@ -4499,6 +4899,22 @@
         }
       }
     },
+    "Nothing is playing." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is playing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前没有在播放的歌曲。"
+          }
+        }
+      }
+    },
     "Nothing to Import" : {
       "localizations" : {
         "en" : {
@@ -4511,6 +4927,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无需导入"
+          }
+        }
+      }
+    },
+    "Nothing was added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was added."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有添加。"
           }
         }
       }
@@ -4579,6 +5011,22 @@
         }
       }
     },
+    "Open ${target}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open ${target}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开${target}"
+          }
+        }
+      }
+    },
     "Open Muse Amp on Apple TV to make it appear here." : {
       "localizations" : {
         "en" : {
@@ -4591,6 +5039,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Apple TV 上打开 Muse Amp 即可在此处显示。"
+          }
+        }
+      }
+    },
+    "Open Now Playing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Now Playing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开正在播放"
+          }
+        }
+      }
+    },
+    "Open Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开歌单"
           }
         }
       }
@@ -4643,6 +5123,70 @@
         }
       }
     },
+    "Opens Search in Muse Amp and searches for the text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens Search in Muse Amp and searches for the text."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Muse Amp 的搜索并搜索这段文字。"
+          }
+        }
+      }
+    },
+    "Opens a playlist in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens a playlist in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开一个歌单。"
+          }
+        }
+      }
+    },
+    "Opens an album in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens an album in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开一张专辑。"
+          }
+        }
+      }
+    },
+    "Opens an artist in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens an artist in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开一位艺人。"
+          }
+        }
+      }
+    },
     "Opens the album page for the current song" : {
       "localizations" : {
         "en" : {
@@ -4671,6 +5215,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开歌词页面"
+          }
+        }
+      }
+    },
+    "Opens the song that is playing in Muse Amp." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the song that is playing in Muse Amp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中打开正在播放的歌曲。"
           }
         }
       }
@@ -4755,6 +5315,22 @@
         }
       }
     },
+    "Pause" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停"
+          }
+        }
+      }
+    },
     "Pause All" : {
       "localizations" : {
         "en" : {
@@ -4787,6 +5363,22 @@
         }
       }
     },
+    "Pauses the current song." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pauses the current song."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停当前歌曲。"
+          }
+        }
+      }
+    },
     "Pick a song to get started" : {
       "localizations" : {
         "en" : {
@@ -4815,6 +5407,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放"
+          }
+        }
+      }
+    },
+    "Play ${album}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play ${album}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放${album}"
+          }
+        }
+      }
+    },
+    "Play ${artist}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play ${artist}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放${artist}"
+          }
+        }
+      }
+    },
+    "Play ${playlist}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play ${playlist}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放${playlist}"
+          }
+        }
+      }
+    },
+    "Play ${song}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play ${song}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放${song}"
+          }
+        }
+      }
+    },
+    "Play Album" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play Album"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放专辑"
+          }
+        }
+      }
+    },
+    "Play Artist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play Artist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放艺人"
           }
         }
       }
@@ -4883,6 +5571,38 @@
         }
       }
     },
+    "Play Playlist" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play Playlist"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放歌单"
+          }
+        }
+      }
+    },
+    "Play Song" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play Song"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放歌曲"
+          }
+        }
+      }
+    },
     "Play and search history, logs, privacy policy, and licenses." : {
       "localizations" : {
         "en" : {
@@ -4927,6 +5647,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从此处播放"
+          }
+        }
+      }
+    },
+    "Play or Pause" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play or Pause"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放或暂停"
           }
         }
       }
@@ -5107,6 +5843,86 @@
         }
       }
     },
+    "Plays a playlist, in order or shuffled." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays a playlist, in order or shuffled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按顺序或随机播放一个歌单。"
+          }
+        }
+      }
+    },
+    "Plays a song from your library, then the rest of its album." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays a song from your library, then the rest of its album."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放资料库里的一首歌曲，然后接着播放它所在专辑的其余歌曲。"
+          }
+        }
+      }
+    },
+    "Plays an album from your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays an album from your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放资料库中的一张专辑。"
+          }
+        }
+      }
+    },
+    "Plays or pauses the current song." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays or pauses the current song."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放或暂停当前歌曲。"
+          }
+        }
+      }
+    },
+    "Plays the songs of an artist in your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays the songs of an artist in your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放资料库中某位艺人的歌曲。"
+          }
+        }
+      }
+    },
     "Prepared tracks delivered from this sender." : {
       "localizations" : {
         "en" : {
@@ -5225,6 +6041,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Previous"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一首"
+          }
+        }
+      }
+    },
+    "Previous Song" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous Song"
           }
         },
         "zh-Hans" : {
@@ -6019,6 +6851,22 @@
         }
       }
     },
+    "Resume" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续播放"
+          }
+        }
+      }
+    },
     "Resume All" : {
       "localizations" : {
         "en" : {
@@ -6031,6 +6879,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部继续"
+          }
+        }
+      }
+    },
+    "Resumes the current song." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumes the current song."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续播放当前歌曲。"
           }
         }
       }
@@ -6255,6 +7119,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新搜索同一局域网中的 Apple TV。"
+          }
+        }
+      }
+    },
+    "Search for ${text}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for ${text}"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索${text}"
+          }
+        }
+      }
+    },
+    "Search in Muse Amp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search in Muse Amp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Muse Amp 中搜索"
           }
         }
       }
@@ -6883,6 +7779,38 @@
         }
       }
     },
+    "Shuffle All Songs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shuffle All Songs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "随机播放全部歌曲"
+          }
+        }
+      }
+    },
+    "Shuffle Liked Songs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shuffle Liked Songs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "随机播放喜欢的歌曲"
+          }
+        }
+      }
+    },
     "Shuffle Play" : {
       "localizations" : {
         "en" : {
@@ -6895,6 +7823,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "随机播放"
+          }
+        }
+      }
+    },
+    "Shuffles every song in your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shuffles every song in your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "随机播放资料库中的所有歌曲。"
+          }
+        }
+      }
+    },
+    "Shuffles the songs you like." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shuffles the songs you like."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "随机播放你喜欢的歌曲。"
           }
         }
       }
@@ -6943,6 +7903,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已跳过的歌曲"
+          }
+        }
+      }
+    },
+    "Skips to the next song in the queue." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skips to the next song in the queue."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到队列中的下一首。"
           }
         }
       }
@@ -7475,6 +8451,22 @@
         }
       }
     },
+    "Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字"
+          }
+        }
+      }
+    },
     "The Apple TV currently receiving this playlist session." : {
       "localizations" : {
         "en" : {
@@ -7939,6 +8931,38 @@
         }
       }
     },
+    "The server could not be reached." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server could not be reached."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务器。"
+          }
+        }
+      }
+    },
+    "The song could not be added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The song could not be added."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加这首歌。"
+          }
+        }
+      }
+    },
     "The song file currently being transferred." : {
       "localizations" : {
         "en" : {
@@ -8179,6 +9203,22 @@
         }
       }
     },
+    "This album is no longer in your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This album is no longer in your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张专辑已不在资料库中。"
+          }
+        }
+      }
+    },
     "This album is no longer on your server." : {
       "localizations" : {
         "en" : {
@@ -8223,6 +9263,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复联网后将自动载入此专辑。"
+          }
+        }
+      }
+    },
+    "This artist is no longer in your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This artist is no longer in your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资料库中已没有这位艺人。"
           }
         }
       }
@@ -8275,6 +9331,22 @@
         }
       }
     },
+    "This playlist has no songs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This playlist has no songs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个歌单里没有歌曲。"
+          }
+        }
+      }
+    },
     "This playlist is no longer available." : {
       "localizations" : {
         "en" : {
@@ -8287,6 +9359,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此播放列表已不可用。"
+          }
+        }
+      }
+    },
+    "This playlist no longer exists." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This playlist no longer exists."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个歌单已不存在。"
           }
         }
       }
@@ -8319,6 +9407,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此发送方使用了不兼容的传输协议版本。"
+          }
+        }
+      }
+    },
+    "This song is no longer in your library." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song is no longer in your library."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这首歌曲已不在资料库中。"
           }
         }
       }
@@ -8995,6 +10099,22 @@
         }
       }
     },
+    "What do you want to search for?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What do you want to search for?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要搜索什么？"
+          }
+        }
+      }
+    },
     "With %lld songs left, %lld minutes total" : {
       "localizations" : {
         "en" : {
@@ -9039,6 +10159,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前未联网"
+          }
+        }
+      }
+    },
+    "You're offline." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're offline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前未联网。"
+          }
+        }
+      }
+    },
+    "Your library has no songs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your library has no songs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资料库里还没有歌曲。"
           }
         }
       }
