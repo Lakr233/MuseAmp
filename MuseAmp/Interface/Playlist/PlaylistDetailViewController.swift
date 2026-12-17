@@ -23,7 +23,7 @@ nonisolated enum PlaylistDetailItem: Hashable {
 }
 
 @MainActor
-final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate, UITableViewDragDelegate {
+final class PlaylistDetailViewController: MediaDetailViewController, UITableViewDelegate {
     private static let headerCoverSideLength: CGFloat = 200
 
     let playlistID: UUID
@@ -258,8 +258,7 @@ final class PlaylistDetailViewController: MediaDetailViewController, UITableView
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
         tableView.sectionHeaderTopPadding = 0
-        tableView.dragInteractionEnabled = true
-        tableView.dragDelegate = self
+        configureDragAndDrop()
 
         configureDetailTableView(backgroundColor: .systemBackground)
     }

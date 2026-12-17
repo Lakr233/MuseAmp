@@ -359,6 +359,21 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
 
     func willPerformPreviewAction(for _: UIContextMenuConfiguration, animator _: any UIContextMenuInteractionCommitAnimating) {}
 
+    /// What a drag of the row carries (`+Drag`); nil rows are not dragged.
+    func dragSubject(for _: LibraryListItem) -> MenuSubject? {
+        nil
+    }
+
+    /// What a drop on the row, or on the list itself (nil), lands on.
+    func dropTarget(for _: LibraryListItem?) -> MenuDropTarget {
+        .library
+    }
+
+    /// Whether hovering a drag over the row opens it.
+    func springLoadsRow(_: LibraryListItem) -> Bool {
+        false
+    }
+
     func libraryDidSync() {}
 
     func artworkDidUpdate(trackIDs _: Set<String>) {}
@@ -485,6 +500,7 @@ class LibraryListViewController: UIViewController, UITableViewDelegate {
             forHeaderFooterViewReuseIdentifier: LibraryLetterHeaderView.reuseID,
         )
         tableView.applySoftEdgeEffects()
+        configureDragAndDrop()
         view.addSubview(tableView)
         tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
 
