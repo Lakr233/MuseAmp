@@ -72,6 +72,9 @@ final class SongLibraryViewController: LibraryListViewController {
         switch item {
         case let .primary(albumID):
             let cell = tableView.dequeueReusableCell(withIdentifier: AmMediaCell.reuseID, for: indexPath) as! AmMediaCell
+            // The row's menu for VoiceOver, Switch Control and Voice
+            // Control (review-p3 M3).
+            menus.applyAccessibilityActions(to: cell, for: albumsByID[albumID].map { MenuSubject.album(AlbumRef($0)) })
             guard let album = albumsByID[albumID] else { return cell }
             let artworkTrackID = album.artworkTrackID ?? album.albumID
             cell.configure(

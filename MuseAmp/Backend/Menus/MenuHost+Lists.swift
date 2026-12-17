@@ -45,22 +45,22 @@ extension MenuHost {
         }
     }
 
-    /// The songs of the library among these, in order, each with its file:
-    /// one query for the whole list. Songs not downloaded are left out, so
-    /// a list plays what it has.
+    /// The songs of the library among these, in order, each with its file.
+    /// An album's or an artist's rows carry their file; a playlist's are
+    /// looked up in one query (review-p3 M1). Songs not downloaded are left
+    /// out, so a list plays what it has.
     private func playableTracks(for songs: [SongRef]) -> [PlaybackTrack] {
-        guard !songs.isEmpty else {
-            return []
-        }
-        let relativePaths: [String: String]
-        do {
-            relativePaths = try environment.libraryDatabase.relativePaths(forTrackIDs: songs.map(\.trackID))
-        } catch {
-            AppLog.error(self, "playableTracks failed count=\(songs.count): \(error)")
-            return []
+        let missing = songs.filter { $0.relativePath == nil }.map(\.trackID)
+        var relativePaths: [String: String] = [:]
+        if !missing.isEmpty {
+            do {
+                relativePaths = try environment.libraryDatabase.relativePaths(forTrackIDs: missing)
+            } catch {
+                AppLog.error(self, "playableTracks failed count=\(missing.count): \(error)")
+            }
         }
         return songs.compactMap { song in
-            guard let path = relativePaths[song.trackID] else {
+            guard let path = song.relativePath ?? relativePaths[song.trackID] else {
                 return nil
             }
             var song = song
@@ -122,35 +122,66 @@ extension MenuHost {
     }
 
     /// An album's songs come from the server's album, whose tracks carry
-    /// their covers; a playlist's rows go one by one as a song's Download
-    /// does, with the cover signed from the song's cover art ID (H1).
+    /// their covers. The rest (a playlist's rows, or songs the album did
+    /// not list) go as a song's Download does: the cover is signed from the
+    /// song's cover art ID, or the server is asked for the song when the
+    /// row lacks its album or cover (H1). Those lookups run a few at a
+    /// time, and a toast says they are under way (review-p3 M2).
     func downloadAll(_ songs: [SongRef], album: AlbumRef?) async {
         guard !songs.isEmpty else {
             return
         }
         let apiClient = environment.apiClient
         var requests: [SongDownloadRequest] = []
+        var leftover = songs
         if let album, album.id.isKnownAlbumID,
            let tracks = try? await apiClient.album(id: album.id)?.relationships?.tracks?.data
         {
             let wanted = Set(songs.map(\.trackID))
             requests = tracks.filter { wanted.contains($0.id) }
                 .map { $0.downloadRequest(albumID: album.id, apiClient: apiClient) }
+            // A song the album no longer lists still goes on its own (L4).
+            let found = Set(requests.map(\.trackID))
+            leftover = songs.filter { !found.contains($0.trackID) }
         }
-        if requests.isEmpty {
-            for song in songs {
-                guard let request = await downloadRequest(for: song) else {
-                    AppLog.warning(self, "downloadAll skipped a song without album trackID=\(song.trackID)")
-                    continue
-                }
-                requests.append(request)
+        if !leftover.isEmpty {
+            if leftover.count > Self.downloadLookupWidth {
+                DownloadSubmissionFeedbackPresenter.presentPreparing()
             }
+            requests += await downloadRequests(for: leftover)
         }
         guard !requests.isEmpty else {
             PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Download All Songs"))
             return
         }
         DownloadSubmissionFeedbackPresenter.present(environment.downloadManager.submitRequests(requests))
+    }
+
+    /// How many songs `downloadRequests(for:)` looks up at once.
+    static let downloadLookupWidth = 6
+
+    /// Each song's request, in the songs' order, looking up at most
+    /// `downloadLookupWidth` songs on the server at once.
+    func downloadRequests(for songs: [SongRef]) async -> [SongDownloadRequest] {
+        var requests: [SongDownloadRequest] = []
+        var start = songs.startIndex
+        while start < songs.endIndex {
+            let end = min(start + Self.downloadLookupWidth, songs.endIndex)
+            let lookups = songs[start ..< end].map { song in
+                Task { @MainActor in
+                    await self.downloadRequest(for: song)
+                }
+            }
+            for (song, lookup) in zip(songs[start ..< end], lookups) {
+                guard let request = await lookup.value else {
+                    AppLog.warning(self, "downloadAll skipped a song without album trackID=\(song.trackID)")
+                    continue
+                }
+                requests.append(request)
+            }
+            start = end
+        }
+        return requests
     }
 
     // MARK: Playlist

@@ -118,8 +118,15 @@ struct MenuListPlannerTests {
     func `an artist's play items wait for its songs`() {
         let plan = MenuFixtures.plan(adele, at: .artists, facts: MenuFixtures.openingFacts(for: adele))
         #expect(plan.outline == """
-        «Adele» [Play ⏳|Shuffle ⏳|Play Next ⏳|Add to Queue ⏳] [Add to Playlist ⏳] [Copy Artist Name]
+        «Adele» [Play ⏳|Shuffle ⏳|Play Next ⏳|Add to Queue ⏳] [Add to Playlist >] [Copy Artist Name]
         """)
+        // Add to Playlist does not wait: its submenu is there at once, one
+        // pick per playlist, and the pick reads the songs (review-p3 H1).
+        #expect(plan.outline(expandingSubmenus: true).contains(
+            "Add to Playlist >{[Liked Songs|Mix|Road Trip] [New Playlist…]}",
+        ))
+        #expect(MenuCatalogue.action(.addToPlaylist).needs(for: adele) == [.playlists])
+        #expect(MenuCatalogue.action(.play).needs(for: adele).contains(.songs))
     }
 
     @Test
@@ -150,6 +157,25 @@ struct MenuListPlannerTests {
             "Add to Playlist >{[Liked Songs|Road Trip] [New Playlist…]}",
         ))
         #expect(plan.outline(expandingSubmenus: true).contains("Copy >{[Playlist Name {Mix}|All Song Names {Hello}]}"))
+    }
+
+    @Test
+    func `a playlist opens without reading which songs are here, and Download All waits (review-p3 M1)`() {
+        let opening = MenuFixtures.openingFacts(for: mix, playlistSongs: [MenuFixtures.hello, MenuFixtures.skyfall])
+        #expect(!opening.loaded.contains(.downloaded))
+        let plan = MenuFixtures.plan(mix, at: .playlists, facts: opening)
+        #expect(plan.outline == """
+        «Mix» [Play|Shuffle|Play Next|Add to Queue] [Add to Playlist >|Download All Songs ⏳] \
+        [Share Playlist|Rename…|Duplicate] [Copy >] [Clear Playlist!⚠|Delete Playlist!⚠]
+        """)
+    }
+
+    @Test
+    func `a playlist has no Download All without a server (review-p3 M2)`() {
+        // The facts leave the server's tracks out when no server is set.
+        let plan = MenuFixtures.plan(mix, at: .playlists, facts: MenuFixtures.listFacts(serverTracks: nil))
+        #expect(!plan.outline.contains("Download All"))
+        #expect(!plan.outline.contains("All Downloaded"))
     }
 
     @Test
@@ -234,6 +260,12 @@ struct MenuListPlannerTests {
         #expect(await run(.copyArtistName, on: adele) == ["copy Adele"])
         #expect(await run(.export, on: album, facts: MenuFixtures.listFacts(downloaded: ["t2"])) == ["export t2"])
         #expect(await run(.deleteFromLibrary, on: album) == ["deleteFromLibrary t1,t2"])
+        // A library album goes whole, a row whose file is missing too, and
+        // its question counts that row (review-p3 M5).
+        let fileMissing = MenuFixtures.listFacts(downloaded: ["t1"])
+        #expect(await run(.deleteFromLibrary, on: album, facts: fileMissing) == ["deleteFromLibrary t1,t2"])
+        #expect(MenuCatalogue.action(.deleteFromLibrary).confirmation?(fileMissing, album).message
+            == "Delete \"25\" and its 2 songs? This cannot be undone.")
     }
 
     @Test

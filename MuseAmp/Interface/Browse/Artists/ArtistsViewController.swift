@@ -60,6 +60,11 @@ final class ArtistsViewController: LibraryListViewController {
 
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: AmMediaCell.reuseID, for: indexPath) as! AmMediaCell
+        // The row's menu for VoiceOver and Switch Control (review-p3 M3).
+        menus.applyAccessibilityActions(
+            to: cell,
+            for: artistsByKey[item.identifier].map { MenuSubject.artist(ArtistRowContent(artist: $0).reference) },
+        )
         guard let artist = artistsByKey[item.identifier] else { return cell }
         cell.configure(
             artist: ArtistRowContent(artist: artist),

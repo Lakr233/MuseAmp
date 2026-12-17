@@ -35,13 +35,17 @@ nonisolated enum FactKind: Hashable, Sendable, CaseIterable {
 
     /// What the facts read when the menu opens cannot know about this
     /// subject: a song's credits; an album's or an artist's songs, and
-    /// with them which are downloaded.
+    /// with them which are downloaded. A playlist's songs are in memory,
+    /// but which are downloaded is one file check per song, so only
+    /// Download All waits for it, off the main thread (review-p3 M1).
     static func loadedLater(for subject: MenuSubject) -> Set<FactKind> {
         switch subject {
         case .album:
             [.songs, .downloaded, .credits, .serverTracks]
         case .artist:
             [.songs, .downloaded]
+        case .playlist:
+            [.downloaded, .serverTracks, .credits]
         default:
             [.credits]
         }
@@ -261,18 +265,16 @@ final class LiveMenuFactsSource: MenuFactsSource {
                     facts.repairableTrackIDs.insert(song.trackID)
                 }
             }
-            let trackIDs = Set(songs.map(\.trackID))
-            facts.likedTrackIDs = trackIDs.filter { store.isLiked(trackID: $0) }
+            // Only Like reads them, and Like is for one song (M1).
+            if !subject.isList {
+                let trackIDs = Set(songs.map(\.trackID))
+                facts.likedTrackIDs = trackIDs.filter { store.isLiked(trackID: $0) }
+            }
         }
-        switch subject {
-        case .playlist:
-            facts.serverTracks = serverTracks(facts.listSongs, downloaded: facts.downloadedTrackIDs)
-        case let .album(album) where album.origin == .catalog && facts.loaded.contains(.songs):
+        if case let .album(album) = subject, album.origin == .catalog, facts.loaded.contains(.songs) {
             // The album page's songs are the server's.
             facts.serverTracks = serverTracks(facts.listSongs, downloaded: facts.downloadedTrackIDs)
             facts.loaded.insert(.serverTracks)
-        default:
-            break
         }
 
         facts.playlists = store.playlists.map { playlist in
@@ -297,20 +299,33 @@ final class LiveMenuFactsSource: MenuFactsSource {
     func facts(_ kinds: Set<FactKind>, for request: MenuRequest) async -> MenuFacts {
         let subject = request.subject
         var facts = MenuFacts(loaded: [])
-        if subject.isList, !kinds.isDisjoint(with: [.songs, .downloaded]) {
+        var songKinds: Set<FactKind> = [.songs, .downloaded]
+        if case .playlist = subject {
+            // Its Download All is worked out from its songs.
+            songKinds.insert(.serverTracks)
+        }
+        if subject.isList, !kinds.isDisjoint(with: songKinds) {
             let songs = await listSongs(of: subject)
             facts.listSongs = songs
-            facts.downloadedTrackIDs = downloadedTrackIDs(among: songs)
+            facts.downloadedTrackIDs = await downloadedTrackIDsOffMain(among: songs)
             facts.loaded.formUnion([.songs, .downloaded])
-            if case let .album(album) = subject, album.origin == .catalog {
+            switch subject {
+            case let .album(album) where album.origin == .catalog:
                 facts.serverTracks = serverTracks(songs, downloaded: facts.downloadedTrackIDs)
                 facts.loaded.insert(.serverTracks)
+            case .playlist:
+                // Nothing to fetch without a server (review-p3 M2).
+                if environment.apiClient.catalogServerKey != nil {
+                    facts.serverTracks = serverTracks(songs, downloaded: facts.downloadedTrackIDs)
+                }
+                facts.loaded.insert(.serverTracks)
+            default:
+                break
             }
         }
         if kinds.contains(.serverTracks), !facts.loaded.contains(.serverTracks) {
-            if case let .album(album) = subject {
-                let songs = await serverSongs(of: album)
-                facts.serverTracks = songs.map { serverTracks($0, downloaded: downloadedTrackIDs(among: $0)) }
+            if case let .album(album) = subject, let songs = await serverSongs(of: album) {
+                facts.serverTracks = await serverTracks(songs, downloaded: downloadedTrackIDsOffMain(among: songs))
             }
             facts.loaded.insert(.serverTracks)
         }
@@ -338,6 +353,21 @@ final class LiveMenuFactsSource: MenuFactsSource {
     private func downloadedTrackIDs(among songs: [SongRef]) -> Set<String> {
         let trackIDs = Set(songs.map(\.trackID))
         return trackIDs.isEmpty ? [] : environment.downloadStore.downloadedTrackIDs(among: Array(trackIDs))
+    }
+
+    /// The same query and its file checks on a background thread, for the
+    /// facts a menu loads later (review-p3 M1).
+    private func downloadedTrackIDsOffMain(among songs: [SongRef]) async -> Set<String> {
+        let trackIDs = Array(Set(songs.map(\.trackID)))
+        guard !trackIDs.isEmpty else {
+            return []
+        }
+        do {
+            return try await environment.databaseManager.read { try $0.downloadedTrackIDs(among: trackIDs) }
+        } catch {
+            AppLog.error(self, "downloadedTrackIDs failed count=\(trackIDs.count): \(error)")
+            return []
+        }
     }
 
     private func serverTracks(_ songs: [SongRef], downloaded: Set<String>) -> MenuServerTracksFact {

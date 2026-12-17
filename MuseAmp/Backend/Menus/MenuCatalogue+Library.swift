@@ -17,10 +17,22 @@ extension MenuCatalogue {
             needs: [.playlists],
             readsListSongs: true,
             availability: { facts, request in
-                if request.subject.isList {
+                switch request.subject {
+                case .album:
+                    return .shown
+                case .artist:
+                    // Its songs are read when a playlist is picked, unless
+                    // the menu read them already: then an artist with none
+                    // (a server artist in Search) has nothing to add.
+                    guard facts.loaded.contains(.songs) else {
+                        return .shown
+                    }
+                    return facts.listSongs.isEmpty ? .hidden : .shown
+                case .playlist:
                     return MenuAction.songList(facts, request)
+                default:
+                    return facts.songs(of: request.subject).isEmpty ? .hidden : .shown
                 }
-                return facts.songs(of: request.subject).isEmpty ? .hidden : .shown
             },
             choices: { facts, request in
                 // Every playlist but the one on screen (B3) and the one the
@@ -67,7 +79,7 @@ extension MenuCatalogue {
             id: .saveAsPlaylist,
             group: .library,
             title: MenuAction.fixed(String(localized: "Save as Playlist")),
-            symbol: MenuAction.fixed("music.note.list"),
+            symbol: MenuAction.fixed("plus.rectangle.on.folder"),
             readsListSongs: true,
             availability: { _, request in
                 guard case .album = request.subject else {
@@ -111,7 +123,7 @@ extension MenuCatalogue {
                     : String(localized: "Download All Songs")
             },
             symbol: { facts, _ in
-                facts.serverTracks?.isAllDownloaded == true ? "checkmark.circle" : "arrow.down.circle"
+                facts.serverTracks?.isAllDownloaded == true ? "checkmark.circle.fill" : "arrow.down.circle"
             },
             needs: [.serverTracks, .network],
             availability: { facts, request in

@@ -51,7 +51,7 @@ final class SidebarViewController: UIViewController {
     private var cancellables: Set<AnyCancellable> = []
     private var isHoldingPlaylistsReload = false
     /// The full playlist menu, Share included (plan §4.7, §8.8).
-    private lazy var menus: MenuHost = {
+    lazy var menus: MenuHost = {
         let host = MenuHost(environment: environment, viewController: self, place: MenuPlace(.sidebar))
         host.shareAnchor = { [weak self] subject in
             guard let self, let id = subject.playlistID,
@@ -92,6 +92,19 @@ final class SidebarViewController: UIViewController {
             // would only push the first row down below the traffic lights.
             navigationController?.setNavigationBarHidden(true, animated: false)
         #endif
+    }
+
+    /// A menu open when the sidebar goes or changes size (a Duo fold, Split
+    /// View) may never report its end: held playlist updates go through now
+    /// (review-p3 M4).
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        menus.releaseContextMenuHold()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        menus.releaseContextMenuHold()
     }
 
     deinit {
@@ -151,6 +164,7 @@ final class SidebarViewController: UIViewController {
             [weak self] cell, _, playlistID in
             guard let self else { return }
             cell.configure(with: environment.playlistStore.playlist(for: playlistID), environment: environment)
+            menus.applyAccessibilityActions(to: cell, for: .playlist(playlistID))
         }
 
         let headerRegistration = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(

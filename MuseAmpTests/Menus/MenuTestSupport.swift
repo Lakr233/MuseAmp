@@ -71,9 +71,8 @@ nonisolated enum MenuFixtures {
             playlists: playlists,
         )
         if case .playlist = subject {
+            // In memory; which are downloaded is read later.
             facts.listSongs = playlistSongs
-            facts.downloadedTrackIDs = Set(playlistSongs.map(\.trackID))
-            facts.serverTracks = MenuServerTracksFact(songs: playlistSongs, notDownloaded: [])
         }
         return facts
     }

@@ -197,13 +197,16 @@ struct MenuAction {
 
     /// What must be loaded before the item can be planned for `subject`.
     /// An item on a list's songs reads them when picked, so it does not
-    /// wait for them, unless they decide whether it shows (an artist).
+    /// wait for them, unless they decide whether it shows: an artist's
+    /// play items. Add to Playlist never waits, so its submenu is there
+    /// at once, for VoiceOver too (review-p3 H1).
     func needs(for subject: MenuSubject) -> Set<FactKind> {
         guard readsListSongs, subject.isList else {
             return needs
         }
         let songKinds: Set<FactKind> = [.songs, .downloaded]
-        return subject.songsDecideListItems ? needs.union(songKinds) : needs.subtracting(songKinds)
+        let songsDecide = subject.songsDecideListItems && group == .play
+        return songsDecide ? needs.union(songKinds) : needs.subtracting(songKinds)
     }
 }
 

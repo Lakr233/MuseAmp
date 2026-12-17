@@ -108,9 +108,10 @@ extension MenuCatalogue {
             },
             confirmation: { facts, subject in
                 if case let .album(album) = subject {
-                    // The songs it deletes: the album's files. Titled like
-                    // its button, as the song's is (L1).
-                    let count = facts.songs(of: subject).count(where: facts.isDownloaded)
+                    // The songs it deletes: every library row of the album,
+                    // a file missing or not (review-p3 M5). Titled like its
+                    // button, as the song's is (L1).
+                    let count = MenuAction.songsToDelete(facts, subject).count
                     return MenuConfirmation(
                         title: String(localized: "Delete from Library"),
                         message: count == 1
@@ -127,8 +128,21 @@ extension MenuCatalogue {
                 )
             },
             perform: { invocation in
-                invocation.performer.deleteFromLibrary(invocation.songs.filter(invocation.facts.isDownloaded))
+                invocation.performer.deleteFromLibrary(MenuAction.songsToDelete(invocation.facts, invocation.subject))
             },
         ),
     ]
+}
+
+extension MenuAction {
+    /// What Delete from Library removes: a library album's rows are all
+    /// library songs, so every one goes, even one whose file is missing,
+    /// and the album leaves the Albums tab. A song goes when it has a file.
+    static func songsToDelete(_ facts: MenuFacts, _ subject: MenuSubject) -> [SongRef] {
+        let songs = facts.songs(of: subject)
+        if case let .album(album) = subject, album.origin == .library {
+            return songs
+        }
+        return songs.filter(facts.isDownloaded)
+    }
 }

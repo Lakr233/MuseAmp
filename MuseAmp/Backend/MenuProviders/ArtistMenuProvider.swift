@@ -16,16 +16,11 @@ import UIKit
 enum ArtistMenuProvider {
     static let symbol = "music.mic"
 
-    /// `excluding` is the artist whose page the menu opens on: going there
-    /// again would do nothing.
     static func goToArtist(
         _ artists: [ArtistReference],
-        excluding excludedKey: String? = nil,
         open: @escaping (ArtistReference) -> Void,
     ) -> UIMenuElement? {
-        let artists = artists.filter { artist in
-            artist.key != excludedKey && ArtistIdentity.kind(forKey: artist.key) == .artist
-        }
+        let artists = artists.filter { ArtistIdentity.kind(forKey: $0.key) == .artist }
         guard let first = artists.first else {
             return nil
         }

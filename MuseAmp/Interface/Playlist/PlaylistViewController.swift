@@ -130,7 +130,12 @@ final class PlaylistViewController: LibraryListViewController {
 
     override func dequeueCell(for tableView: UITableView, at indexPath: IndexPath, item: LibraryListItem) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: PlaylistCell.reuseID, for: indexPath) as! PlaylistCell
-        guard let id = UUID(uuidString: item.identifier), let playlist = playlistsByID[id] else { return cell }
+        guard let id = UUID(uuidString: item.identifier), let playlist = playlistsByID[id] else {
+            menus.applyAccessibilityActions(to: cell, for: nil)
+            return cell
+        }
+        // The row's menu for VoiceOver and Switch Control (review-p3 M3).
+        menus.applyAccessibilityActions(to: cell, for: .playlist(id))
         cell.configure(
             with: playlist,
             subtitle: playlistSubtitle(for: playlist),
@@ -177,7 +182,9 @@ final class PlaylistViewController: LibraryListViewController {
     ) {
         animator.addCompletion { [weak self] in
             guard let self else { return }
+            // A playlist deleted while its preview showed is not opened.
             if let detailViewController = animator.previewViewController as? PlaylistDetailViewController {
+                guard store.playlist(for: detailViewController.playlistID) != nil else { return }
                 navigationController?.pushViewController(detailViewController, animated: true)
                 return
             }

@@ -183,7 +183,12 @@ extension MenuHost: MenuPerforming {
     /// it likes the songs not liked yet, so a song is never liked twice.
     func addToPlaylist(_ songs: [SongRef], playlistID: UUID) {
         let store = environment.playlistStore
-        guard !songs.isEmpty, let playlist = store.playlist(for: playlistID) else {
+        // An artist's songs are read when picked, and it may have none.
+        guard !songs.isEmpty else {
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "Add to Playlist"))
+            return
+        }
+        guard let playlist = store.playlist(for: playlistID) else {
             AppLog.warning(self, "addToPlaylist skipped: playlist gone id=\(playlistID.uuidString)")
             PlaylistFeedbackPresenter.presentFailure()
             return
@@ -211,6 +216,11 @@ extension MenuHost: MenuPerforming {
     /// write (B15).
     func addToNewPlaylist(_ songs: [SongRef], name: String) {
         guard let viewController else {
+            return
+        }
+        // An artist's songs are read when picked, and it may have none.
+        guard !songs.isEmpty else {
+            PlaybackFeedbackPresenter.presentFailure(title: String(localized: "New Playlist…"))
             return
         }
         CreatePlaylistAlertPresenter.present(

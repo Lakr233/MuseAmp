@@ -25,6 +25,29 @@ struct AlbumDeletionTests {
     }
 
     @Test
+    func `deleting an album removes a song whose file is gone too (review-p3 M5)`() async throws {
+        try await withAlbumList { controller, environment in
+            let missing = try #require(environment.libraryDatabase.allTracks().first)
+            try FileManager.default.removeItem(at: environment.paths.absoluteAudioURL(for: missing.relativePath))
+            let album = try #require(controller.albums.first)
+            let configuration = try #require(controller.buildTrailingSwipeActions(for: .primary(album.id)))
+            let delete = try #require(configuration.actions.first)
+
+            delete.handler(delete, UIView()) { _ in }
+
+            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
+            let alert = try #require(controller.presentedViewController as? UIAlertController)
+            // The question counts both songs, and Delete removes both.
+            #expect(alert.message?.contains("2") == true)
+            await tap(String(localized: "Delete from Library"), in: alert)
+            await waitUntil("the album's songs are gone") {
+                (try? environment.libraryDatabase.allTracks().isEmpty) == true
+            }
+            #expect(try environment.libraryDatabase.allTracks().isEmpty)
+        }
+    }
+
+    @Test
     func `deleting selected albums asks first and stays in editing mode`() async throws {
         try await withAlbumList { controller, environment in
             controller.setEditing(true, animated: false)

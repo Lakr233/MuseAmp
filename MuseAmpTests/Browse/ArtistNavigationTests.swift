@@ -56,17 +56,6 @@ struct ArtistNavigationTests {
     }
 
     @Test
-    func `the artist whose page this is is left out`() {
-        let adele = ArtistReference(name: "Adele")
-        #expect(ArtistMenuProvider.goToArtist([adele], excluding: adele.key) { _ in } == nil)
-        let entry = ArtistMenuProvider.goToArtist(
-            [adele, ArtistReference(name: "Ed Sheeran")],
-            excluding: adele.key,
-        ) { _ in }
-        #expect((entry as? UIAction) != nil, "one artist left: a plain action")
-    }
-
-    @Test
     func `credits list main performers first, then others named, then guests`() {
         let credits = [
             ArtistCredit(key: ArtistIdentity.key(for: "Rihanna"), name: "Rihanna", role: .guest, position: 0),

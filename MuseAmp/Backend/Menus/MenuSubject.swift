@@ -329,9 +329,9 @@ nonisolated extension MenuSubject {
     }
 
     /// An artist may have no downloaded song, and has no Download All, so
-    /// its play items and Add to Playlist wait for its songs. An album row
-    /// always has songs (read when an item is picked) and a playlist's are
-    /// in memory.
+    /// its play items wait for its songs; Add to Playlist reads them when
+    /// picked. An album row always has songs (read when an item is
+    /// picked) and a playlist's are in memory.
     var songsDecideListItems: Bool {
         guard case .artist = self else {
             return false

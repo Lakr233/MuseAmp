@@ -92,6 +92,30 @@ struct MenuHostListTests {
     }
 
     @Test
+    func `VoiceOver offers an artist's Add to Playlist one playlist at a time (review-p3 H1)`() async throws {
+        let adele = MenuSubject.artist(MenuFixtures.adele)
+        let source = FakeMenuFactsSource(
+            quick: MenuFixtures.openingFacts(for: adele),
+            loadedLater: MenuFixtures.listFacts(),
+        )
+        let (host, performer, _) = makeHost(at: .artists, source: source)
+
+        let names = host.accessibilityActions(adele).map(\.name)
+        let addTo = String(localized: "Add to Playlist")
+        #expect(names.contains(String(localized: "\(addTo): Mix")))
+        #expect(names.contains(String(localized: "\(addTo): Road Trip")))
+        #expect(!names.contains(addTo))
+
+        // The pick reads the artist's songs, then adds them to that playlist.
+        let roadTrip = try #require(host.accessibilityActions(adele).first {
+            $0.name == String(localized: "\(addTo): Road Trip")
+        })
+        _ = roadTrip.actionHandler?(roadTrip)
+        await waitUntil("Add to Playlist ran") { performer.calls.count == 1 }
+        #expect(performer.calls == ["addToPlaylist t1,t2 \(MenuFixtures.roadTripID.uuidString)"])
+    }
+
+    @Test
     func `a deferred item that takes too long shows nothing`() async throws {
         let source = StalledMenuFactsSource(quick: MenuFixtures.openingFacts(for: album))
         let (host, performer, _) = makeHost(source: source)
@@ -152,6 +176,29 @@ struct MenuHostListTests {
             #expect(alert.textFields?.first?.text == "Mix")
             controller.dismiss(animated: false)
         }
+    }
+
+    @Test
+    func `a playlist's menu reads its download state later, and offers no Download All without a server (review-p3 M1, M2)`() async {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        #expect(environment.apiClient.catalogServerKey == nil)
+        let mix = environment.playlistStore.createPlaylist(name: "Mix", songs: [MenuFixtures.hello.playlistEntry])
+        let host = MenuHost(environment: environment, viewController: UIViewController(), place: MenuPlace(.playlists))
+        let source = LiveMenuFactsSource(environment: environment)
+        let request = host.makeRequest(.playlist(mix.id))
+
+        let opening = source.quickFacts(for: request)
+        #expect(opening.listSongs.map(\.trackID) == ["t1"])
+        #expect(!opening.loaded.contains(.downloaded))
+        #expect(!opening.loaded.contains(.serverTracks))
+
+        let later = await source.facts([.serverTracks], for: request)
+        #expect(later.loaded.isSuperset(of: [.songs, .downloaded, .serverTracks]))
+        #expect(later.serverTracks == nil)
+        let plan = MenuPlanner.plan(request, facts: opening.merging(later))
+        #expect(MenuFixtures.item(.downloadAll, in: plan) == nil)
+        withExtendedLifetime(sandbox) {}
     }
 
     @Test
