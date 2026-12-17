@@ -295,7 +295,11 @@ final class ArtistDetailViewController: CatalogPageViewController {
             }
             cell.configure(items: shelfItems(for: section))
             cell.onSelect = { [weak self] album in self?.openAlbum(album) }
-            cell.menuProvider = { [weak self] album in self?.albumMenu(for: album, in: section) }
+            // The full album menu (plan §4.5); Go to Artist leaves out
+            // this page's artist.
+            cell.contextMenuProvider = { [weak self] album in
+                self?.menus.contextMenu(.album(AlbumRef(album)), rowKey: "\(section):\(album.id)")
+            }
             cell.onHoldChange = { [weak self] reason, isActive in
                 if isActive {
                     self?.model.beginHolding(reason)
