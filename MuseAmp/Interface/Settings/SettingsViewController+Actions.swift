@@ -50,18 +50,6 @@ extension SettingsViewController {
         )
     }
 
-    @available(iOS 16.0, macCatalyst 17.0, *)
-    func makeAppleMusicImportObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "music.note.house",
-            title: "Import from Apple Music",
-            explain: "Connect your Apple Music library and import playlists by matching songs against this library.",
-            ephemeralAnnotation: .page { [environment] in
-                AppleMusicImportViewController(environment: environment)
-            },
-        )
-    }
-
     func makeClearPlayHistoryObject() -> ConfigurableObject {
         ConfigurableObject(
             icon: "clock.arrow.circlepath",

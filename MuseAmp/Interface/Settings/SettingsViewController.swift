@@ -86,11 +86,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
 
         addSection(String(localized: "Server"), rows: [makeServerConfigurationView()])
 
-        var transferRows: [UIView] = [makeTransferObject().createView()]
-        if #available(iOS 16.0, macCatalyst 17.0, *) {
-            transferRows.append(makeAppleMusicImportObject().createView())
-        }
-        addSection(String(localized: "Transfer"), rows: transferRows)
+        addSection(String(localized: "Transfer"), rows: [makeTransferObject().createView()])
 
         let downloads = makeDownloadsObject()
         downloadsObject = downloads

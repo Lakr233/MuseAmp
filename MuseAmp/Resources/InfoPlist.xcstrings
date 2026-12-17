@@ -89,25 +89,7 @@
         }
       }
     },
-    "Subsonic Configuration": {},
-    "NSAppleMusicUsageDescription": {
-      "comment": "Privacy - Media Library Usage Description",
-      "extractionState": "extracted_with_value",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "new",
-            "value": "Muse Amp reads your Apple Music playlists so you can import them into this library."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Muse Amp 会读取你的 Apple Music 歌单，以便将它们导入到此资料库。"
-          }
-        }
-      }
-    }
+    "Subsonic Configuration": {}
   },
   "version": "1.2"
 }
