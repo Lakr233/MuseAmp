@@ -15,6 +15,8 @@ struct AlbumDeletionTests {
 
             delete.handler(delete, UIView()) { _ in }
 
+            // The alert counts the album's songs, which are read first.
+            await waitUntil("the alert shows") { controller.presentedViewController is UIAlertController }
             let alert = try #require(controller.presentedViewController as? UIAlertController)
             #expect(alert.preferredAction?.style == .destructive)
             let remainingTracks = try environment.libraryDatabase.allTracks()
@@ -39,7 +41,7 @@ struct AlbumDeletionTests {
     }
 
     private func withAlbumList(
-        _ body: @MainActor (SongLibraryViewController, AppEnvironment) throws -> Void,
+        _ body: @MainActor (SongLibraryViewController, AppEnvironment) async throws -> Void,
     ) async throws {
         let sandbox = TestLibrarySandbox()
         let environment = sandbox.makeEnvironment()
@@ -55,7 +57,7 @@ struct AlbumDeletionTests {
             controller.reloadAlbums(animatingDifferences: false)
             await waitUntil("the album is listed") { controller.tableView.numberOfSections > 0 }
             window.layoutIfNeeded()
-            try body(controller, environment)
+            try await body(controller, environment)
         }
         withExtendedLifetime(sandbox) {}
     }

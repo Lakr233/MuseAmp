@@ -31,7 +31,6 @@ final class SongLibraryViewController: LibraryListViewController {
         viewController: self,
         importer: environment.audioFileImporter,
     )
-    lazy var albumMenuProvider = AlbumContextMenuProvider(environment: environment, menus: menus)
     lazy var importButton = UIBarButtonItem(
         image: UIImage(systemName: "plus"),
         primaryAction: UIAction { [weak self] _ in
@@ -54,6 +53,10 @@ final class SongLibraryViewController: LibraryListViewController {
             ),
         )
         title = String(localized: "Library")
+        // An album deleted from its menu or swipe leaves the list at once.
+        menus.onLibraryChange = { [weak self] in
+            self?.reloadAlbums()
+        }
     }
 
     @available(*, unavailable)

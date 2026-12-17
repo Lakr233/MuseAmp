@@ -1204,8 +1204,6 @@ MENU_HOST = "MuseAmp/Backend/Menus/MenuHost.swift"
 # their entries; nothing may be added, and an entry above its file's count
 # fails until it is lowered.
 MENUS_THROUGH_HOST_ALLOWLIST: dict[str, tuple[int, str]] = {
-    "MuseAmp/Interface/Browse/Albums/SongLibraryViewController+Table.swift": (3, "album rows; phase 3"),
-    "MuseAmp/Interface/Browse/Artists/ArtistsViewController.swift": (1, "artist rows; phase 3"),
     "MuseAmp/Interface/Browse/Support/AlbumShelfCell.swift": (1, "shelf covers; phase 3"),
     "MuseAmp/Interface/NowPlaying/LyricTimeline/LyricTimelineView+Delegate.swift": (1, "lyric lines keep their own menu (plan 4.4)"),
     "MuseAmp/Interface/Playlist/PlaylistDetailViewController+Table.swift": (1, "playlist page drag; phase 5"),

@@ -21,7 +21,6 @@ final class ArtistsViewController: LibraryListViewController {
         viewController: self,
         importer: environment.audioFileImporter,
     )
-    lazy var artistMenuProvider = ArtistContextMenuProvider(environment: environment, menus: menus)
     lazy var importButton = UIBarButtonItem(
         image: UIImage(systemName: "plus"),
         primaryAction: UIAction { [weak self] _ in
@@ -90,13 +89,9 @@ final class ArtistsViewController: LibraryListViewController {
         open(artist)
     }
 
-    override func contextMenuConfiguration(for item: LibraryListItem, at indexPath: IndexPath) -> UIContextMenuConfiguration? {
+    override func contextMenuConfiguration(for item: LibraryListItem, at _: IndexPath) -> UIContextMenuConfiguration? {
         guard let artist = artistsByKey[item.identifier] else { return nil }
-        return UIContextMenuConfiguration(identifier: indexPath as NSIndexPath, previewProvider: nil) { [weak self] _ in
-            guard let self else { return nil }
-            let reference = ArtistRowContent(artist: artist).reference
-            return artistMenuProvider.menu(for: reference) { [weak self] in self?.open(artist) }
-        }
+        return menus.contextMenu(.artist(ArtistRowContent(artist: artist).reference), rowKey: item.identifier)
     }
 
     override func libraryDidSync() {
