@@ -4,7 +4,7 @@ import Foundation
 import MuseAmpDatabaseKit
 import Testing
 
-@Suite(.serialized)
+@Suite(.serialized, .longExportTimeout)
 struct SyncPreparedTrackBuilderTests {
     @Test
     func `prepare batch embeds metadata and builds manifest`() async throws {

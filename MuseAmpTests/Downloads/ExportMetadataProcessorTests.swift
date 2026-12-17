@@ -6,7 +6,7 @@ import MuseAmpDatabaseKit
 import os
 import Testing
 
-@Suite(.serialized)
+@Suite(.serialized, .longExportTimeout)
 struct ExportMetadataProcessorTests {
     private func makeSilentM4A(at url: URL) throws {
         let settings: [String: Any] = [

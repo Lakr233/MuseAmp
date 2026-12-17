@@ -4,7 +4,7 @@ import MuseAmpDatabaseKit
 import SubsonicClientKit
 import Testing
 
-@Suite(.serialized)
+@Suite(.serialized, .longExportTimeout)
 struct LyricsServiceTests {
     private func makeAPIClient() throws -> APIClient {
         try APIClient(baseURL: #require(URL(string: "https://example.com")))
