@@ -9,12 +9,6 @@ import Foundation
 import MuseAmpDatabaseKit
 
 final class LyricsReloadService {
-    nonisolated struct RebuildAllLyricsIndexResult: Sendable, Equatable {
-        let tracksProcessed: Int
-        let tracksSucceeded: Int
-        let tracksFailed: Int
-    }
-
     private let apiClient: APIClient
     private let lyricsCacheStore: LyricsCacheStore
     private let database: MusicLibraryDatabase
@@ -82,48 +76,6 @@ final class LyricsReloadService {
         return fetched
     }
 
-    /// Re-fetches lyrics for every track. Tracks whose fetch fails keep their current lyrics
-    /// (see `reloadLyrics`); cache entries for tracks no longer in the library are removed.
-    func rebuildAllLyricsIndex(
-        progressCallback: (@Sendable (_ current: Int, _ total: Int, _ trackTitle: String) -> Void)? = nil,
-    ) async throws -> RebuildAllLyricsIndexResult {
-        let tracks = try LibrarySortOrder.sortedTracks(
-            database.allTracks(),
-            by: .artist,
-            trackLastPlayedDates: [:],
-        )
-
-        AppLog.info(self, "rebuildAllLyricsIndex started total=\(tracks.count)")
-        removeOrphanedLyrics(keeping: tracks.map(\.trackID))
-
-        var tracksSucceeded = 0
-        var tracksFailed = 0
-
-        for (index, track) in tracks.enumerated() {
-            progressCallback?(index, tracks.count, track.title)
-            do {
-                _ = try await reloadLyrics(for: track.trackID, forceRemoteFetch: true)
-                tracksSucceeded += 1
-            } catch {
-                tracksFailed += 1
-                AppLog.error(
-                    self,
-                    "rebuildAllLyricsIndex track failed trackID=\(track.trackID) error=\(error.localizedDescription)",
-                )
-            }
-        }
-
-        AppLog.info(
-            self,
-            "rebuildAllLyricsIndex completed total=\(tracks.count) success=\(tracksSucceeded) failed=\(tracksFailed)",
-        )
-        return RebuildAllLyricsIndexResult(
-            tracksProcessed: tracks.count,
-            tracksSucceeded: tracksSucceeded,
-            tracksFailed: tracksFailed,
-        )
-    }
-
     /// Lyrics the track already has after a failed or empty fetch: its non-empty cached lyrics,
     /// or else its embedded lyrics, which are cached so the lyric page and search find them.
     private func keepLocalLyrics(for trackID: String, fileURL: URL?) async -> String? {
@@ -142,25 +94,6 @@ final class LyricsReloadService {
             return nil
         }
         return embedded
-    }
-
-    private func removeOrphanedLyrics(keeping trackIDs: [String]) {
-        let directory = database.paths.lyricsCacheDirectory
-        let keptFileNames = Set(trackIDs.map { database.paths.lyricsCacheURL(for: $0).lastPathComponent })
-        let fileNames: [String]
-        do {
-            fileNames = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        } catch {
-            AppLog.warning(self, "removeOrphanedLyrics listing failed error=\(error.localizedDescription)")
-            return
-        }
-        for fileName in fileNames where !keptFileNames.contains(fileName) {
-            do {
-                try FileManager.default.removeItem(at: directory.appendingPathComponent(fileName))
-            } catch {
-                AppLog.error(self, "removeOrphanedLyrics remove failed file=\(fileName) error=\(error.localizedDescription)")
-            }
-        }
     }
 
     private func embedLyricsIfPossible(

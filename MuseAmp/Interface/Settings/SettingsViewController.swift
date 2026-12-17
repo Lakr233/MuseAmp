@@ -17,7 +17,7 @@ final class SettingsViewController: SafeAreaStackScrollController {
     /// pushing from the page that is on screen.
     enum Page {
         case main
-        case diagnostics
+        case advanced
     }
 
     let environment: AppEnvironment
@@ -42,8 +42,8 @@ final class SettingsViewController: SafeAreaStackScrollController {
         switch page {
         case .main:
             title = String(localized: "Settings")
-        case .diagnostics:
-            title = String(localized: "Diagnostics")
+        case .advanced:
+            title = String(localized: "Advanced")
         }
     }
 
@@ -75,22 +75,14 @@ final class SettingsViewController: SafeAreaStackScrollController {
     override func setupContentViews() {
         super.setupContentViews()
 
-        if page == .diagnostics {
-            addSection(rows: [
-                makeLogsObject().createView(),
-                makeRebuildDatabaseObject().createView(),
-                makeRebuildAllLyricsIndexObject().createView(),
-            ])
+        if page == .advanced {
+            setupAdvancedContentViews()
             return
         }
 
         addSection(String(localized: "Server"), rows: [makeServerConfigurationView()])
 
-        var transferRows: [UIView] = [makeTransferObject().createView()]
-        if #available(iOS 16.0, macCatalyst 17.0, *) {
-            transferRows.append(makeAppleMusicImportObject().createView())
-        }
-        addSection(String(localized: "Transfer"), rows: transferRows)
+        addSection(String(localized: "Transfer"), rows: [makeTransferObject().createView()])
 
         let downloads = makeDownloadsObject()
         downloadsObject = downloads
@@ -100,16 +92,24 @@ final class SettingsViewController: SafeAreaStackScrollController {
         addSection(String(localized: "Tweaks"), rows: [
             makeLyricsAutoConvertChineseObject().createView(),
             makeCleanSongTitleObject().createView(),
-            makeClearPlayHistoryObject().createView(),
-            makeDiagnosticsPageObject().createView(),
+            makeAdvancedPageObject().createView(),
         ])
+
+        buildFooter()
+    }
+
+    func setupAdvancedContentViews() {
+        addSection(String(localized: "History"), rows: [
+            makePlayHistoryObject().createView(),
+            makeSearchHistoryObject().createView(),
+        ])
+
+        addSection(String(localized: "Troubleshooting"), rows: [makeLogsObject().createView()])
 
         addSection(String(localized: "About"), rows: [
             makePrivacyPolicyObject().createView(),
             makeOpenSourceLicensesObject().createView(),
         ])
-
-        buildFooter()
     }
 }
 
@@ -188,17 +188,6 @@ extension SettingsViewController {
             explain: downloadsExplain(),
             ephemeralAnnotation: .page { [environment] in
                 DownloadsViewController(environment: environment)
-            },
-        )
-    }
-
-    func makeDiagnosticsPageObject() -> ConfigurableObject {
-        ConfigurableObject(
-            icon: "stethoscope",
-            title: "Diagnostics",
-            explain: "Logs, database rebuild, and lyrics index rebuild for troubleshooting.",
-            ephemeralAnnotation: .page { [environment] in
-                SettingsViewController(environment: environment, page: .diagnostics)
             },
         )
     }

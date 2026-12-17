@@ -129,22 +129,6 @@
         }
       }
     },
-    "%d songs were not found in your library." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d songs were not found in your library."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有 %d 首歌曲未能在你的资料库中找到。"
-          }
-        }
-      }
-    },
     "%lld" : {
       "localizations" : {
         "en" : {
@@ -401,22 +385,6 @@
         }
       }
     },
-    "%lld unreadable files were detected and deleted." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld unreadable files were detected and deleted."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "检测到 %lld 个无法读取的文件,已将其删除。"
-          }
-        }
-      }
-    },
     "... and %lld more" : {
       "localizations" : {
         "en" : {
@@ -637,6 +605,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已添加到队列"
+          }
+        }
+      }
+    },
+    "Advanced" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Advanced"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高级"
           }
         }
       }
@@ -929,22 +913,6 @@
         }
       }
     },
-    "Allow access to your Apple Music library in the Settings app, then try again." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow access to your Apple Music library in the Settings app, then try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在“设置”App 中允许访问你的 Apple Music 资料库，然后重试。"
-          }
-        }
-      }
-    },
     "Allow camera access in Settings or choose an Apple TV from nearby discovery instead." : {
       "localizations" : {
         "en" : {
@@ -1021,38 +989,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "参与作品"
-          }
-        }
-      }
-    },
-    "Apple Music Access Denied" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Music Access Denied"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法访问 Apple Music"
-          }
-        }
-      }
-    },
-    "Apple Music Playlist" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Music Playlist"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Music 歌单"
           }
         }
       }
@@ -1665,38 +1601,6 @@
         }
       }
     },
-    "Clear Play History" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear Play History"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除播放历史"
-          }
-        }
-      }
-    },
-    "Clear Play History?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear Play History?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要清除播放历史吗？"
-          }
-        }
-      }
-    },
     "Close Now Playing" : {
       "localizations" : {
         "en" : {
@@ -1873,22 +1777,6 @@
         }
       }
     },
-    "Connect your Apple Music library and import playlists by matching songs against this library." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect your Apple Music library and import playlists by matching songs against this library."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接你的 Apple Music 资料库，通过歌曲匹配将歌单导入到此资料库。"
-          }
-        }
-      }
-    },
     "Connecting" : {
       "localizations" : {
         "en" : {
@@ -2029,22 +1917,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制此行"
-          }
-        }
-      }
-    },
-    "Could Not Load Playlists" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could Not Load Playlists"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法加载歌单"
           }
         }
       }
@@ -2353,6 +2225,22 @@
         }
       }
     },
+    "Delete Play History?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Play History?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确定要删除播放历史吗？"
+          }
+        }
+      }
+    },
     "Delete Playlist" : {
       "localizations" : {
         "en" : {
@@ -2449,22 +2337,6 @@
         }
       }
     },
-    "Deleted Files" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deleted Files"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已删除的文件"
-          }
-        }
-      }
-    },
     "Deselect All" : {
       "localizations" : {
         "en" : {
@@ -2493,22 +2365,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设备"
-          }
-        }
-      }
-    },
-    "Diagnostics" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diagnostics"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "诊断"
           }
         }
       }
@@ -3105,22 +2961,6 @@
         }
       }
     },
-    "Fetching songs from Apple Music..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fetching songs from Apple Music..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在从 Apple Music 获取歌曲..."
-          }
-        }
-      }
-    },
     "Files that could not be downloaded or imported cleanly." : {
       "localizations" : {
         "en" : {
@@ -3217,22 +3057,6 @@
         }
       }
     },
-    "Force-rescan all local audio files, re-extract artwork, and repair database mismatches." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Force-rescan all local audio files, re-extract artwork, and repair database mismatches."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "强制重新扫描所有本地音频文件、重新提取封面并修复数据库不匹配。"
-          }
-        }
-      }
-    },
     "Go to Album" : {
       "localizations" : {
         "en" : {
@@ -3277,6 +3101,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏边栏"
+          }
+        }
+      }
+    },
+    "History" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史记录"
           }
         }
       }
@@ -3393,22 +3233,6 @@
         }
       }
     },
-    "Import from Apple Music" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import from Apple Music"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从 Apple Music 导入"
-          }
-        }
-      }
-    },
     "Import from File" : {
       "localizations" : {
         "en" : {
@@ -3441,22 +3265,6 @@
         }
       }
     },
-    "Import “%@” from Apple Music? Each song will be matched against your music library." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import “%@” from Apple Music? Each song will be matched against your music library."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要从 Apple Music 导入“%@”吗？每首歌曲都会与你的音乐资料库进行匹配。"
-          }
-        }
-      }
-    },
     "Imported" : {
       "localizations" : {
         "en" : {
@@ -3485,22 +3293,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已导入 “%@”，包含 %lld 首歌曲。"
-          }
-        }
-      }
-    },
-    "Imported %1$d of %2$d songs into “%3$@”." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imported %1$d of %2$d songs into “%3$@”."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已将 %2$d 首歌曲中的 %1$d 首导入到“%3$@”。"
           }
         }
       }
@@ -3565,22 +3357,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在导入 %1$lld / %2$lld..."
-          }
-        }
-      }
-    },
-    "Importing Playlist" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importing Playlist"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在导入歌单"
           }
         }
       }
@@ -3761,6 +3537,22 @@
         }
       }
     },
+    "Keep recent searches and show them on the Search screen. Stored only on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep recent searches and show them on the Search screen. Stored only on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留最近的搜索并显示在搜索页面，只保存在这台设备上。"
+          }
+        }
+      }
+    },
     "Keep the app active on both devices. Transfers stop if either app moves to the background." : {
       "localizations" : {
         "en" : {
@@ -3857,38 +3649,6 @@
         }
       }
     },
-    "List every song, fetch its lyrics again, and rewrite the lyrics index. Songs whose lyrics can't be fetched keep the lyrics they have." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "List every song, fetch its lyrics again, and rewrite the lyrics index. Songs whose lyrics can't be fetched keep the lyrics they have."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "列出所有歌曲、重新获取歌词，并重写歌词索引。无法获取歌词的歌曲会保留现有歌词。"
-          }
-        }
-      }
-    },
-    "Listing songs..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Listing songs..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在列出歌曲..."
-          }
-        }
-      }
-    },
     "Local Network Access Required" : {
       "localizations" : {
         "en" : {
@@ -3933,22 +3693,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日志"
-          }
-        }
-      }
-    },
-    "Logs, database rebuild, and lyrics index rebuild for troubleshooting." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logs, database rebuild, and lyrics index rebuild for troubleshooting."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日志、重建数据库和歌词索引，用于排查问题。"
           }
         }
       }
@@ -4001,38 +3745,6 @@
         }
       }
     },
-    "Lyrics Rebuild Complete" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lyrics Rebuild Complete"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "歌词索引重建完成"
-          }
-        }
-      }
-    },
-    "Lyrics Rebuild Failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lyrics Rebuild Failed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "歌词索引重建失败"
-          }
-        }
-      }
-    },
     "Make sure both devices are on the same local network." : {
       "localizations" : {
         "en" : {
@@ -4077,22 +3789,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手动连接"
-          }
-        }
-      }
-    },
-    "Matching songs %d/%d..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Matching songs %d/%d..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在匹配歌曲 %1$d/%2$d..."
           }
         }
       }
@@ -4451,38 +4147,6 @@
         }
       }
     },
-    "No Matches Found" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Matches Found"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未找到匹配歌曲"
-          }
-        }
-      }
-    },
-    "No Playlists Found" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Playlists Found"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未找到歌单"
-          }
-        }
-      }
-    },
     "No Playlists Yet" : {
       "localizations" : {
         "en" : {
@@ -4703,22 +4367,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有要下载的曲目。"
-          }
-        }
-      }
-    },
-    "None of the %1$d songs in “%2$@” were found in your music library." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "None of the %1$d songs in “%2$@” were found in your music library."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%2$@”中的 %1$d 首歌曲均未能在你的音乐资料库中找到。"
           }
         }
       }
@@ -5203,18 +4851,18 @@
         }
       }
     },
-    "Play History Cleared" : {
+    "Play History" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Play History Cleared"
+            "value" : "Play History"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "播放历史已清除"
+            "value" : "播放历史"
           }
         }
       }
@@ -5247,6 +4895,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放/暂停"
+          }
+        }
+      }
+    },
+    "Play and search history, logs, privacy policy, and licenses." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play and search history, logs, privacy policy, and licenses."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放和搜索历史、日志、隐私政策和开源许可证。"
           }
         }
       }
@@ -5603,38 +5267,6 @@
         }
       }
     },
-    "Processed %d, refreshed %d, failed %d" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Processed %d, refreshed %d, failed %d"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "共处理 %1$d 首，已刷新 %2$d 首，失败 %3$d 首"
-          }
-        }
-      }
-    },
-    "Processing %d/%d..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Processing %d/%d..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在处理 %1$d/%2$d..."
-          }
-        }
-      }
-    },
     "Progress" : {
       "localizations" : {
         "en" : {
@@ -5807,118 +5439,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已就绪"
-          }
-        }
-      }
-    },
-    "Rebuild" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建"
-          }
-        }
-      }
-    },
-    "Rebuild All Lyrics Index" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild All Lyrics Index"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建所有歌词索引"
-          }
-        }
-      }
-    },
-    "Rebuild Complete" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild Complete"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建完成"
-          }
-        }
-      }
-    },
-    "Rebuild Database" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild Database"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建数据库"
-          }
-        }
-      }
-    },
-    "Rebuild Failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuild Failed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重建失败"
-          }
-        }
-      }
-    },
-    "Rebuilding Database" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuilding Database"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在重建数据库"
-          }
-        }
-      }
-    },
-    "Rebuilding Lyrics Index" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rebuilding Lyrics Index"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在重建歌词索引"
           }
         }
       }
@@ -6111,22 +5631,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在刷新"
-          }
-        }
-      }
-    },
-    "Refreshing %d/%d...\n%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Refreshing %d/%d...\n%@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在刷新 %1$d/%2$d...\n%3$@"
           }
         }
       }
@@ -6643,38 +6147,6 @@
         }
       }
     },
-    "Scanned %1$lld, updated %2$lld, removed %3$lld." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scanned %1$lld, updated %2$lld, removed %3$lld."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已扫描 %1$lld,更新 %2$lld,移除 %3$lld。"
-          }
-        }
-      }
-    },
-    "Scanning local files..." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scanning local files..."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在扫描本地文件…"
-          }
-        }
-      }
-    },
     "Scanning saved songs..." : {
       "localizations" : {
         "en" : {
@@ -6719,6 +6191,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索"
+          }
+        }
+      }
+    },
+    "Search History" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search History"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索历史"
           }
         }
       }
@@ -8195,6 +7683,22 @@
         }
       }
     },
+    "The play history on this device is deleted, and new plays are not recorded while this is off. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The play history on this device is deleted, and new plays are not recorded while this is off. This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将删除这台设备上的播放历史，关闭期间不会记录新的播放。此操作不可撤销。"
+          }
+        }
+      }
+    },
     "The playlist session metadata was invalid." : {
       "localizations" : {
         "en" : {
@@ -8787,22 +8291,6 @@
         }
       }
     },
-    "This removes your play history from this device, and Recently Played sorting goes back to the original order. This cannot be undone." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This removes your play history from this device, and Recently Played sorting goes back to the original order. This cannot be undone."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这会从这台设备移除播放历史，“最近播放”排序会回到原来的顺序。此操作不可撤销。"
-          }
-        }
-      }
-    },
     "This sender is using an incompatible transfer protocol version." : {
       "localizations" : {
         "en" : {
@@ -8831,22 +8319,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这会从这台设备移除已保存的服务器地址、用户名和密码。"
-          }
-        }
-      }
-    },
-    "This will rescan all local audio files, re-extract artwork, and rebuild the library database. Unreadable files will be removed." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This will rescan all local audio files, re-extract artwork, and rebuild the library database. Unreadable files will be removed."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这将重新扫描所有本地音频文件、重新提取封面并重建资料库数据库。无法读取的文件将被移除。"
           }
         }
       }
@@ -9023,6 +8495,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "传输中"
+          }
+        }
+      }
+    },
+    "Troubleshooting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troubleshooting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "故障排除"
           }
         }
       }
@@ -9363,22 +8851,6 @@
         }
       }
     },
-    "View Deleted Files" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "View Deleted Files"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看已删除的文件"
-          }
-        }
-      }
-    },
     "View Logs" : {
       "localizations" : {
         "en" : {
@@ -9555,22 +9027,6 @@
         }
       }
     },
-    "Your Apple Music library has no playlists to import." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your Apple Music library has no playlists to import."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的 Apple Music 资料库中没有可导入的歌单。"
-          }
-        }
-      }
-    },
     "already existed" : {
       "localizations" : {
         "en" : {
@@ -9615,22 +9071,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iPhone 传输完成"
-          }
-        }
-      }
-    },
-    "“%@” has no songs." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@” has no songs."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”中没有歌曲。"
           }
         }
       }

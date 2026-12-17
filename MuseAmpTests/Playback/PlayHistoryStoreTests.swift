@@ -1,3 +1,4 @@
+import ConfigurableKit
 import Foundation
 @testable import MuseAmp
 import MuseAmpDatabaseKit
@@ -6,8 +7,15 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct PlayHistoryStoreTests {
+    /// The Settings switch of these stores; other suites may turn the app's
+    /// own switch off while these run.
+    private let enabledKey = "PlayHistoryStoreTests-\(UUID().uuidString)"
+
     private func makeStore(_ sandbox: TestLibrarySandbox) -> PlayHistoryStore {
-        PlayHistoryStore(fileURL: LibraryPaths(baseDirectory: sandbox.baseDirectory).playHistoryURL)
+        PlayHistoryStore(
+            fileURL: LibraryPaths(baseDirectory: sandbox.baseDirectory).playHistoryURL,
+            enabledKey: enabledKey,
+        )
     }
 
     // MARK: - Threshold
@@ -135,6 +143,35 @@ struct PlayHistoryStoreTests {
         #expect(dates["A"] == base.addingTimeInterval(300))
         #expect(dates["B"] == base.addingTimeInterval(100))
         #expect(dates.count == 2)
+    }
+
+    @Test
+    func `nothing is recorded while play history is off, and recording resumes when it is back on`() {
+        defer { UserDefaults.standard.removeObject(forKey: enabledKey) }
+        let sandbox = TestLibrarySandbox()
+        let store = makeStore(sandbox)
+        #expect(store.isRecordingEnabled)
+
+        ConfigurableKit.set(value: false, forKey: enabledKey)
+        let counter = NotificationCounter()
+        NotificationCenter.default.addObserver(
+            counter,
+            selector: #selector(NotificationCounter.receive),
+            name: .playHistoryDidChange,
+            object: store,
+        )
+        store.recordPlay(trackID: "t1", albumID: "al1")
+        NotificationCenter.default.removeObserver(counter)
+
+        #expect(!store.isRecordingEnabled)
+        #expect(store.isEmpty)
+        #expect(counter.count == 0)
+        #expect(!FileManager.default.fileExists(atPath: store.fileURL.path))
+
+        ConfigurableKit.set(value: true, forKey: enabledKey)
+        store.recordPlay(trackID: "t1", albumID: "al1")
+        #expect(store.entries["t1"]?.playCount == 1)
+        #expect(makeStore(sandbox).entries["t1"]?.albumID == "al1")
     }
 
     @Test
