@@ -57,8 +57,7 @@ extension AlbumDetailViewController {
         )
         var primaryActions = menus.playback.songPrimaryActions(
             trackProvider: { [weak self] in
-                guard let self else { return nil }
-                return track.playbackTrack(apiClient: apiClient)
+                self?.playbackTrack(for: track)
             },
             queueProvider: { [weak self] in self?.albumPlaybackTracks() ?? [] },
             sourceProvider: { [weak self] in .album(id: self?.album.id ?? "") },
