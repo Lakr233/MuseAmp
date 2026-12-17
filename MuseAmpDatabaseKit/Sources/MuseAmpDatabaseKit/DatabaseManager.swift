@@ -100,9 +100,18 @@ public final class DatabaseManager: @unchecked Sendable {
         browseStatus.state
     }
 
-    public convenience init(baseDirectory: URL? = nil, dependencies: RuntimeDependencies, logSink: LogSink? = nil) {
+    /// `includesSongsInBackup` is the app's Include Songs in Backups
+    /// setting; bootstrap applies it with the library folders (see
+    /// `LibraryPaths.applyBackupExclusion(includingSongs:)`).
+    public convenience init(
+        baseDirectory: URL? = nil,
+        includesSongsInBackup: Bool = false,
+        dependencies: RuntimeDependencies,
+        logSink: LogSink? = nil,
+    ) {
         self.init(
             baseDirectory: baseDirectory,
+            includesSongsInBackup: includesSongsInBackup,
             dependencies: dependencies,
             logSink: logSink,
             changeCoalescer: LibraryChangeCoalescer(),
@@ -111,11 +120,12 @@ public final class DatabaseManager: @unchecked Sendable {
 
     init(
         baseDirectory: URL?,
+        includesSongsInBackup: Bool = false,
         dependencies: RuntimeDependencies,
         logSink: LogSink?,
         changeCoalescer coalescer: LibraryChangeCoalescer,
     ) {
-        paths = LibraryPaths(baseDirectory: baseDirectory, logSink: logSink)
+        paths = LibraryPaths(baseDirectory: baseDirectory, includesSongsInBackup: includesSongsInBackup, logSink: logSink)
         let subject = PassthroughSubject<LibraryEvent, Never>()
         lyricsCacheStore = LyricsCacheStore(paths: paths, logSink: logSink) { trackIDs in
             subject.send(.lyricsCacheChanged(trackIDs: trackIDs))
@@ -224,6 +234,9 @@ public final class DatabaseManager: @unchecked Sendable {
 
         var report = DatabaseRecoveryReport.clean
         let indexStore = try openIndexStore(report: &report)
+        if paths.isRestoreCheckPending {
+            scheduleRestoreCheck(indexStore)
+        }
 
         let stateStore: StateStore
         do {
@@ -253,6 +266,22 @@ public final class DatabaseManager: @unchecked Sendable {
         recoveryLock.unlock()
         logger.info("DatabaseManager", "bootstrap completed")
         return (indexStore, stateStore)
+    }
+
+    /// The databases came back from a backup, and the songs may not match
+    /// them: a backup copies file by file, while downloads and imports run.
+    /// The background pass (`maintainBrowseIndexIfNeeded()`) rebuilds the
+    /// index from the song files once, as after damage: it drops the rows
+    /// of songs whose file did not come back and adds songs that have no
+    /// row, keeps every file, and leaves playlists alone.
+    private func scheduleRestoreCheck(_ indexStore: IndexStore) {
+        do {
+            try indexStore.setMeta("1", for: BrowseIndexMeta.needsRebuildKey)
+            paths.finishRestoreCheck()
+            logger.info("DatabaseManager", "restored library, the index is checked against the song files in the background")
+        } catch {
+            logger.error("DatabaseManager", "restore check scheduling failed error=\(error.localizedDescription)")
+        }
     }
 
     /// Opens and migrates the index. Damage sets the file aside and starts

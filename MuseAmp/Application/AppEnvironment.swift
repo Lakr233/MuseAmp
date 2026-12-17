@@ -25,6 +25,8 @@ final class AppEnvironment {
     let playlistStore: PlaylistStore
     let downloadStore: DownloadStore
     let downloadManager: DownloadManager
+    /// The Include Songs in Backups switch in Settings.
+    let libraryBackupStore: LibraryBackupStore
     let playbackController: PlaybackController
     let playHistoryStore: PlayHistoryStore
     let lyricsService: LyricsService
@@ -98,6 +100,7 @@ final class AppEnvironment {
                 screenAwakeCoordinator.setActive(shouldKeepAwake, for: .downloadsActive)
             },
         )
+        libraryBackupStore = LibraryBackupStore(paths: paths)
         let playHistoryStore = PlayHistoryStore(fileURL: paths.playHistoryURL)
         self.playHistoryStore = playHistoryStore
         playbackController = PlaybackController(

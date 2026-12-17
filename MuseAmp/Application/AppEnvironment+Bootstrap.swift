@@ -13,7 +13,7 @@ extension AppEnvironment {
     /// Opens the journal in the default library at launch, so work that runs
     /// before the library boots is written to it instead of dropped.
     static func bootstrapLogging() {
-        AppLog.bootstrap(with: LibraryPaths())
+        AppLog.bootstrap(with: LibraryPaths(includesSongsInBackup: AppPreferences.isSongsInBackupEnabled()))
     }
 
     static func initializeDatabaseManagerSynchronously(
@@ -27,11 +27,15 @@ extension AppEnvironment {
     /// The manager, not opened yet: `initialize()` opens the databases and
     /// runs any upgrade or recovery on the database actor.
     static func makeDatabaseManager(baseDirectory: URL? = nil) -> DatabaseManager {
-        let paths = LibraryPaths(baseDirectory: baseDirectory)
+        let paths = LibraryPaths(
+            baseDirectory: baseDirectory,
+            includesSongsInBackup: AppPreferences.isSongsInBackupEnabled(),
+        )
         AppLog.bootstrap(with: paths)
         let metadataReader = EmbeddedMetadataReader()
         return DatabaseManager(
             baseDirectory: paths.baseDirectory,
+            includesSongsInBackup: paths.includesSongsInBackup,
             dependencies: makeRuntimeDependencies(
                 metadataReader: metadataReader,
                 paths: paths,

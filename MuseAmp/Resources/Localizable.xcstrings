@@ -4001,6 +4001,22 @@
         }
       }
     },
+    "Include Songs in Backups" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include Songs in Backups"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份时包含歌曲"
+          }
+        }
+      }
+    },
     "Info" : {
       "localizations" : {
         "en" : {
@@ -10271,6 +10287,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要搜索什么？"
+          }
+        }
+      }
+    },
+    "When on, downloaded songs (%@) are included in Time Machine backups and use the same amount of backup space." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, downloaded songs (%@) are included in Time Machine backups and use the same amount of backup space."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，已下载的歌曲（共 %@）会随时间机器备份一起备份，会占用同样多的备份空间。"
+          }
+        }
+      }
+    },
+    "When on, downloaded songs (%@) are included in iCloud and computer backups and use the same amount of backup space." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, downloaded songs (%@) are included in iCloud and computer backups and use the same amount of backup space."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，已下载的歌曲（共 %@）会随 iCloud 或电脑备份一起备份，会占用同样多的备份空间。"
+          }
+        }
+      }
+    },
+    "When on, downloaded songs are included in Time Machine backups and use the same amount of backup space." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, downloaded songs are included in Time Machine backups and use the same amount of backup space."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，已下载的歌曲会随时间机器备份一起备份，会占用同样多的备份空间。"
+          }
+        }
+      }
+    },
+    "When on, downloaded songs are included in iCloud and computer backups and use the same amount of backup space." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, downloaded songs are included in iCloud and computer backups and use the same amount of backup space."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，已下载的歌曲会随 iCloud 或电脑备份一起备份，会占用同样多的备份空间。"
           }
         }
       }
