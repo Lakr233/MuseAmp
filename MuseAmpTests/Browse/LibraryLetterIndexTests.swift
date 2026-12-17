@@ -67,7 +67,7 @@ struct LibraryLetterIndexTests {
         #expect(label.adjustsFontForContentSizeCategory)
     }
 
-    /// A pinned header is drawn over the section index: an opaque header
+    /// A header is drawn over the section index: an opaque header
     /// background hid the letters under it, so only the content view, which
     /// stops where the index starts, may be opaque.
     @Test @MainActor
@@ -77,5 +77,55 @@ struct LibraryLetterIndexTests {
         #expect(background.cgColor.alpha == 0)
         #expect(header.backgroundView == nil)
         #expect(header.contentView.backgroundColor == .systemBackground)
+    }
+
+    /// A letter's header moves with its rows: once the list scrolls past
+    /// it, it leaves the top instead of staying there with the rows passing
+    /// under it.
+    @Test @MainActor
+    func `letter headers scroll away with their rows`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let database = try sandbox.makeDatabase()
+        let environment = AppEnvironment(databaseManager: database.databaseManager)
+        for letter in ["A", "B", "C"] {
+            for number in 1 ... 14 {
+                let trackID = "\(letter.lowercased())-\(number)"
+                try await sandbox.ingestTrack(
+                    makeMockTrack(
+                        trackID: trackID,
+                        relativePath: "Artist/Album/\(trackID).m4a",
+                        title: "\(letter) Song \(number)",
+                    ),
+                    into: environment.libraryDatabase,
+                )
+            }
+        }
+
+        let page = SongsViewController(environment: environment)
+        page.sortOption = .title
+        try await withWindow(showing: page) { _ in
+            let tableView = page.tableView
+            await waitUntil("the songs are grouped under A, B and C") {
+                page.showsLetterIndex && tableView.numberOfSections == 3
+            }
+            tableView.layoutIfNeeded()
+            let headerB = tableView.rectForHeader(inSection: 1)
+            #expect(headerB.height > 0)
+
+            // The top of the list is halfway down the B header.
+            tableView.contentOffset.y = headerB.midY - tableView.adjustedContentInset.top
+            tableView.layoutIfNeeded()
+            let shown = try #require(tableView.headerView(forSection: 1))
+            #expect(shown.frame.minY == headerB.minY)
+
+            // The top is among the B rows: the B header has left the top.
+            tableView.contentOffset.y = headerB.maxY + 100 - tableView.adjustedContentInset.top
+            tableView.layoutIfNeeded()
+            let top = tableView.contentOffset.y + tableView.adjustedContentInset.top
+            if let header = tableView.headerView(forSection: 1) {
+                #expect(header.frame.maxY <= top)
+            }
+        }
+        withExtendedLifetime(sandbox) {}
     }
 }
