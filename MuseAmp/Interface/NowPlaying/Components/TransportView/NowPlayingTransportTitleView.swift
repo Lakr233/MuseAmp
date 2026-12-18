@@ -71,7 +71,9 @@ final class NowPlayingTransportTitleView: UIView {
         let label = AnimatedTextLabel()
         label.font = font
         label.textColor = NowPlayingTransportView.Palette.primaryText
-        label.textAlignment = .center
+        // Leading, like the progress bar and time row below it; the relaxed
+        // layout's "…" sits at the row's trailing end.
+        label.textAlignment = .natural
         label.numberOfLines = 0
         label.lineBreakMode = .byWordWrapping
         label.clipsToBounds = false

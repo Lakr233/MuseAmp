@@ -49,6 +49,36 @@ struct NowPlayingCenterSectionLayoutTests {
         #expect(transportFrame.minY >= artworkFrame.maxY)
         #expect(transportFrame.maxY <= columnSize.height)
     }
+
+    @Test
+    func `The title and artist start at the progress bar edge and stop before More`() async throws {
+        let sandbox = TestLibrarySandbox()
+        let environment = sandbox.makeEnvironment()
+        let transportView = NowPlayingRelaxedTransportView(environment: environment)
+        let centerSectionView = NowPlayingCenterSectionView(
+            environment: environment,
+            transportContentView: transportView,
+        )
+
+        let titleLabels = labels(in: transportView.titleView)
+        #expect(titleLabels.count == 2)
+        try await waitUntilTextIsSet(on: titleLabels)
+        for label in titleLabels {
+            #expect(label.textAlignment == .natural)
+        }
+
+        centerSectionView.frame = CGRect(x: 0, y: 0, width: 633.5, height: 780)
+        centerSectionView.layoutIfNeeded()
+
+        let moreButton = try #require(
+            transportView.subviews.first { $0.accessibilityIdentifier == "nowPlaying.more" },
+        )
+        let titleFrame = transportView.titleView.frame
+        #expect(titleFrame.minX == transportView.progressColumn.frame.minX)
+        #expect(titleFrame.maxX <= moreButton.frame.minX)
+        #expect(abs(moreButton.frame.maxX - transportView.bounds.maxX) < 0.5)
+        #expect(abs(moreButton.frame.midY - titleFrame.midY) < 0.5)
+    }
 }
 
 private func labels(in view: UIView) -> [UILabel] {
