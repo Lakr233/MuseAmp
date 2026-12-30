@@ -829,7 +829,9 @@ final class MenuCommandCenter {
             return state(for: payload)?.isEnabled
         }
         if action == MenuCommands.performSelector {
-            return false
+            // The Mac menu bar asks with its own item, which has no payload;
+            // `validate(_:)` then turns the command on or off.
+            return sender != nil && !(sender is UICommand)
         }
         guard let edit = MenuCommands.editAction(for: action) else {
             return nil
