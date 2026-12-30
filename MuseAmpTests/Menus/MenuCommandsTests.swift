@@ -348,6 +348,8 @@ struct MenuCommandsTests {
         #expect(harness.center.canPerform(#selector(UIResponderStandardEditActions.copy(_:)), sender: nil) == nil)
         // Ours without a payload does nothing.
         #expect(harness.center.canPerform(MenuCommands.performSelector, sender: nil) == false)
+        // The Mac menu bar asks with its own item, not the command.
+        #expect(harness.center.canPerform(MenuCommands.performSelector, sender: NSObject()) == true)
     }
 
     // MARK: Performing
